@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const { QueryTypes, Op } = require('sequelize');
 const p = require('./superAdmin.policy');
-const { accountControl, assertAccountAccess } = require('./adminAccountAccess.service');
+const { accountControl } = require('./adminAccountAccess.service');
 const { toSafeTeacherProfile } = require('./teacherAuth.service');
 const { toSafeDepartmentStaffProfile } = require('./staffAuth.service');
 const { resolveAdminPrincipal, stampMatches, credentialStamp } = require('./teacherAdminGrant.service');

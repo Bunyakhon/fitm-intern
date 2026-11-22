@@ -1,6 +1,151 @@
 # FITM-INTERN PROJECT HANDOFF
 
-## CURRENT HANDOFF — Immutable History Root Cause / Retention Diagnostics — 22 November 2026
+## CURRENT HANDOFF — Student Database Cleanup — SUCCESS (2026-11-22)
+
+**อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** บันทึกผล Cleanup ที่ผู้ใช้ดำเนินการสำเร็จจริง พร้อมวิธีการและข้อจำกัดสำหรับอ้างอิง และแก้ Expected PK ใน `backend/scripts/deleteTwoStudents.sql` ให้ตรง Model. งานรอบนี้เป็น Documentation/Script Correction เท่านั้น; **ห้ามรัน SQL ลบซ้ำ** และไม่มีการเชื่อมต่อ/เปลี่ยนแปลง Database โดย Codex.
+
+**USER-VERIFIED RESULTS — 22 NOVEMBER 2026:** ผู้ใช้ Execute SQL เองผ่าน pgAdmin และรายงาน `COMMIT`, `Query returned successfully in 580 msec.` พร้อมข้อความ `Planned Students deleted: 2; retained row contents unchanged; original guards restored.` แหล่งหลักฐานคือผลที่ผู้ใช้ส่งในคำสั่ง “Record Successful Student Account Cleanup in HANDOFF”; ไม่ใช่การรันหรือทดสอบของ Codex. Environment ที่ผู้ใช้รายงาน: Database `intern_system`, PostgreSQL `16.15`, Server IP ภายใน Docker `172.18.0.5`, Port `5432`; เป็น Target ในวันที่ดำเนินการ ไม่ใช่ค่าที่อนุญาตให้นำไปใช้กับฐานอื่นโดยไม่ตรวจใหม่.
+
+**เป้าหมายและผลการลบ:** ลบ Student 2 บัญชีและข้อมูลที่เกี่ยวข้องในขอบเขตที่ยืนยัน Ownership ได้ โดยเก็บบุคลากร Companies และข้อมูลส่วนกลาง. จำนวนแถวตามรายงานผู้ใช้:
+
+| Table | Deleted Rows |
+| --- | ---: |
+| students | 2 |
+| student_profiles | 2 |
+| student_addresses | 2 |
+| student_close_friends | 1 |
+| student_education_records | 3 |
+| student_skills | 8 |
+| student_files | 10 |
+| coop_requests | 5 |
+| coop_request_reviews | 12 |
+| coop_request_delivery_methods | 15 |
+| coop_request_prerequisite_courses | 25 |
+| coop_projects | 2 |
+| coop_project_links | 4 |
+| coop_project_advisor_requests | 4 |
+| coop_topic_documents | 2 |
+| **Total** | **97** |
+
+**Protected Data — BEFORE / AFTER (ผู้ใช้รายงาน):**
+
+| Data | Before | After |
+| --- | ---: | ---: |
+| Teachers | 23 | 23 |
+| Department Heads | 1 | 1 |
+| Department Staffs | 2 | 2 |
+| Super Admins | 1 | 1 |
+| Companies | 3 | 3 |
+
+หัวหน้าภาคเป็นบทบาทย่อยของ Teachers จึงไม่นับซ้ำเป็นบัญชีเพิ่ม. Counts ชุดนี้เป็นผลของการดำเนินการที่ผู้ใช้ยืนยันครั้งนี้; ไม่ใช้ Counts จาก Maintenance เก่าแทนหลักฐานปัจจุบัน.
+
+**Final Independent Verification — ผู้ใช้รัน SELECT เองหลัง COMMIT:** `students = 0`, `student_profiles = 0`, `coop_requests = 0`, `teachers = 23`, `department_staffs = 2`, `super_admins = 1`, `companies = 3`. **ตามผลล่าสุดที่ผู้ใช้ยืนยัน ไม่มีบัญชีนักศึกษาเหลืออยู่; Cleanup สำเร็จแล้ว ไม่จำเป็นและห้ามรันซ้ำในงานนี้.** สถานะนี้แทน Current เดิมที่ระบุ Database Outcome Unknown/รอผู้ใช้ Execute; เก็บบันทึกเดิมด้านล่างเป็นประวัติ ณ เวลานั้น ไม่ใช่งานลบที่ยังค้าง.
+
+**วิธีการ Cleanup ที่เก็บเป็นประวัติอ้างอิง:** ใช้ Transaction เดียว `BEGIN ... COMMIT`; ตรวจ Database/PG Version และ Student ต้องมี 2 บัญชีพอดีก่อนเริ่ม; ตรวจ Schema/PK/FK และสร้าง Dependency Graph ของแถวจริงเพื่อเรียง Child → Parent ทุกระดับ รวม Composite FK และ Self-reference. ให้ข้อยกเว้น Immutable Trigger Functions เฉพาะแถวในแผนลบ ภายใน Database/Session/Transaction/Active Row ที่กำหนด แล้วคืน Function Definitions เดิมก่อน COMMIT. เปรียบเทียบทุกแถวที่ต้องเก็บด้วย PK/SHA-256 Digests และตรวจ Counts บุคลากร/บริษัทก่อนและหลัง; Error ต้อง Rollback ทั้งชุด. ไม่ปิด Trigger/FK ทั้งระบบ ไม่ใช้ `TRUNCATE CASCADE`, `sequelize.sync({ force: true })`, Reset หรือแก้ PostgreSQL Schema/Constraints ให้ผ่าน.
+
+**Critical Fix / SQL Correction:** Expected PK เดิมใช้ Default `id` กับ `coop_request_academic_states` ซึ่งผิด; Source `backend/src/models/coopRequestAcademicState.model.js` กำหนด `coop_request_id` เป็น `primaryKey: true`. Working Tree ยังขาดข้อยกเว้นนี้ จึงเพิ่มต่อจากชุด Expected PK เดิมใน SQL เท่านั้น:
+
+```sql
+UPDATE _fitm_expected_tables
+SET keys = ARRAY['coop_request_id']
+WHERE name = 'coop_request_academic_states';
+```
+
+คง Logic ส่วนอื่นทั้งหมด ไม่แก้ Model หรือ Database. ผลสำเร็จด้านบนมาจากการดำเนินการและ SELECT ของผู้ใช้; SQL Source หลังเพิ่มบรรทัดนี้ไม่ได้ถูก Codex Execute ซ้ำหรืออ้างเป็นผลตรวจใหม่.
+
+**ข้อจำกัด / คำเตือนสำหรับครั้งถัดไป:** ไม่มี Backup ในการดำเนินการครั้งนี้. Physical Uploads ใน Storage ไม่ได้ถูกลบ; Central Admin Audit และ Google Challenges ที่ไม่มี Owner Relation ชัดเจนยังคงอยู่. นี่เป็นตัวอย่าง Development Cleanup ไม่ใช่ Production Account Deletion API. Script บังคับ `students = 2` จึงไม่สามารถรันสำเร็จกับฐานปัจจุบันที่ผู้ใช้ยืนยัน `students = 0`; ไม่ลด/ข้าม Guard เพื่อรันซ้ำ. การ Cleanup ในอนาคตต้องตรวจ Schema, Target Accounts, Server/Database และข้อมูลจริงใหม่ทุกครั้ง ห้ามนำ SQL ที่เคยสำเร็จไปใช้กับฐานอื่นโดยไม่ตรวจสอบ.
+
+**UPDATED FILES / GIT:** แก้ `HANDOFF_fitm-intern.md` โดยเพิ่มสถานะ/ผลผู้ใช้/ประวัติวิธีการนี้และเปลี่ยน Current เดิมเป็น Previous; แก้ `backend/scripts/deleteTwoStudents.sql` เฉพาะเพิ่ม Expected PK 1 บรรทัด. เพิ่มไฟล์ 0 / ลบไฟล์ 0; SQL ยังเป็น Untracked จาก Baseline เดิม. ก่อน/หลังรอบนี้ **10 Modified / 3 Deleted / 3 Untracked** เท่าเดิม; รักษางานเก่าทั้งหมด ไม่ Commit/Push.
+
+**RULES APPLIED / NOT MODIFIED:** ใช้ FITM-INTERN Workflow, User-Owned Testing, Source Model เป็นหลักฐาน PK และแยก User Results จาก Codex Execution. ไม่แตะ Database/Data/Schema/Constraints, Models, Backend API, Frontend/Dist, Docker, Storage, Secrets, README หรือ Backend Audit Report; รายงาน Audit/Retention ในประวัติคงวันที่และบริบทเดิม.
+
+**TESTS:** **Tests: NOT RUN — USER-OWNED TESTING.** Codex ไม่รัน SQL/SELECT/Tests/Build/Lint/Syntax/Automated Validation/Health Check; อ่าน Source/เอกสาร/Git Status/Diff เท่านั้น. ผล pgAdmin/COMMIT/Independent SELECT ด้านบนเป็น **USER-VERIFIED RESULTS — 22 NOVEMBER 2026** ไม่ใช่ Codex Test Results หรือหลักฐานว่า Workflow อื่นผ่าน Manual Acceptance.
+
+**PENDING DECISIONS / BLOCKERS:** ไม่มี Blocker ค้างสำหรับบันทึกผลและแก้ Expected PK ในขอบเขตนี้. **REMAINING ISSUES:** Physical Uploads/Retained Shared History ยังอยู่ตามข้อจำกัด; การลบเพิ่มเติมไม่ได้รับมอบหมาย. งาน Frontend Manual Acceptance/Build และ Backend Review จากประวัติไม่เปลี่ยนสถานะด้วยผล Cleanup นี้. **NEXT TASK:** ไม่มี Cleanup ที่ต้องรันต่อ; รอคำสั่งงานใหม่หรือผล Acceptance ที่ผู้ใช้รายงาน แล้วแก้เฉพาะงานที่ได้รับมอบหมาย.
+
+## PREVIOUS HANDOFF — Two-Student SQL Cleanup Prepared / NOT EXECUTED — 22 November 2026
+
+**อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** สร้าง `backend/scripts/deleteTwoStudents.sql` ให้ผู้ใช้เปิด pgAdmin แล้ว Execute ทั้งไฟล์เพื่อลบ Student 2 บัญชีและข้อมูลที่ยืนยัน Ownership ได้ใน PostgreSQL `intern_system`; เก็บบุคลากร Companies และข้อมูลส่วนกลางทั้งหมด. ไม่สร้าง Backup, ไม่รัน SQL จริง/Tests/Build/Lint/Reset, ไม่ Commit/Push. ใช้ FITM-INTERN Workflow และ Postgres Best Practices เฉพาะ Transaction/Locking.
+
+**สถานะจริง:** **SCRIPT PREPARED — NOT EXECUTED — DATABASE OUTCOME UNKNOWN.** อ่าน Models, Aggregate Registrar/Factories, Associations, `models/schemaIntegrity.js`, `db/postgresIntegrity.js`, `coopAcademicIntegrity.js`, Integrity Modules ที่รวมเข้ามา, Initializer และ `scripts/studentDataCleanup.cjs` เป็นหลักฐาน Source. ไม่เชื่อมต่อ DB/Docker และไม่ยก Counts/ผล Maintenance ในประวัติมาเป็นผลรอบนี้. การตรวจ Catalog/Counts/Content ใน SQL จะเกิดเมื่อผู้ใช้รันเองเท่านั้น; ไม่อ้างว่า Schema ฐานจริงปัจจุบันตรวจผ่านแล้ว.
+
+**IMPLEMENTATION / TARGET CONTRACT**
+
+- Script ใช้ Transaction เดียว `BEGIN` → Preflight/Lock/Plan/Delete/Restore/Compare → `COMMIT`; Error ยกเลิก DO block ทั้งชุด รวม DELETE และ Function DDL แล้วทำให้ Transaction Commit การเปลี่ยนแปลงไม่ได้. หาก pgAdmin หยุดก่อนท้ายไฟล์ ให้ผู้ใช้ `ROLLBACK` เพื่อปิด Failed Transaction. ไม่มี Backup/Dump/Export/TRUNCATE/Reset/Force Sync/Disable Trigger/Replication-role Bypass/Grant.
+- เป้าหมายคือ **Student ทั้ง 2 บัญชีที่มีอยู่ในฐานตอน Execute เท่านั้น**: ตรวจ `public.students` ต้องมีทั้งหมดเท่ากับ 2 ภายใต้ Table Locks จึงสร้าง Root Set; ไม่มี `LIMIT 2`, ไม่เลือกตาม Email และไม่รองรับเลือก 2 จากฐานที่มีมากกว่านั้น. ตรวจ UUID ชนกับบุคลากร/Google Subject ที่ใช้ร่วมกับ Actor อื่นแล้วหยุดก่อนลบ. ผู้ใช้ต้องเลือก Local Development Server ที่ถูกต้องเอง; SQL ตรวจชื่อ DB/PG16/Writable/Origin/Isolation ได้ แต่พิสูจน์ Docker Context หรือ Server คนละเครื่องที่ชื่อ DB เหมือนกันไม่ได้.
+- ใช้ Advisory Lock เดียวกับ Model-driven Initializer และ Lock Public Tables ตามลำดับชื่อด้วย SHARE ROW EXCLUSIVE ระหว่าง Transaction; มี Lock/Statement/Idle Timeout. เปรียบเทียบ Table/PK/FK Signatures จาก Source กับ Catalog จริงแบบสองทิศทาง; หยุดเมื่อ Unknown/Missing Table/FK, RLS/Partition/Inheritance/Rule/Event Trigger, Disabled Trigger, Dangling FK, Guard Drift หรือ Dependency Cycle. ไม่แก้ Schema Drift ให้ผ่านเอง.
+- สร้าง Graph ของแถวผ่าน FK จริงทุกเส้น/ทุก Delete Action รวม Composite Ownership FK และ Self-reference `student_files.supersedes_file_id`; วาง Child-first Order ครบก่อนเริ่ม DELETE. ครอบคลุม Profile/Aggregate/Files, Requests/Reviews/Delivery/Snapshots/Academic State/History, Project/Advisor/Links/CO-09, Documents/Revisions/Company Responses/History, Student-owned Mentors/Tokens/Evaluations, Internship และ Supervision ทุกระดับ. Follow เฉพาะ Parent → Dependent ไม่ไล่ขึ้นไปลบ Teacher/Staff/Company Parents. AccountControl ที่ไม่มี Polymorphic FK เลือกเฉพาะ `actor_type='student'` และ `actor_id` ตรงเป้าหมาย.
+- ข้อยกเว้น Immutable/Delete Guards ใช้เฉพาะ Function/Trigger/Body ที่ตรง Source และตารางที่มีแถวในแผน; จำกัด Database, Backend PID, Transaction ID, Current/Session User, Trigger Depth, Table, Exact PK, Active Delete Row และ SHA-256 ของแถวเดิม. Operation อื่นยังเข้าตรรกะ Function เดิม. เก็บ `pg_get_functiondef` และ Function Catalog Metadata ไว้ชั่วคราว คืน Definition เดิมทั้งหมดและเปรียบเทียบ Attributes/Trigger/FK ก่อน COMMIT; ไม่ปิดการป้องกันทั้งระบบ. **คำสั่งผู้ใช้รอบนี้อนุญาตข้อยกเว้น Purge เฉพาะ SQL นี้ แทน Retention Blocker จากข้อห้ามรอบก่อนสำหรับงานนี้เท่านั้น**; ไม่แก้/รัน Legacy Cleanup หรือ `studentDataCleanup.cjs` และไม่เปลี่ยน Runtime Retention/Authentication Policy.
+- ก่อน/หลังเก็บ Counts ของ Teachers/Heads/Department Staffs/Super Admins/Companies และเปรียบเทียบ SHA-256 พร้อม PK ของ **ทุกแถวที่ต้องเก็บในทุก Public Table**; แถวหาย/เพิ่ม/เนื้อหาเปลี่ยนนอกแผนหรือ Student เหลือ ทำให้ Rollback. Temp Tables มี Keys/Digests/Schema Metadata ไม่เก็บ Recoverable Student Payload และ Drop เมื่อ Commit. Messages แสดงเฉพาะจำนวน/ชื่อ Table/Phase/SQLSTATE ไม่พิมพ์ Account Identity/Credentials.
+
+**UPDATED FILES / GIT:** เพิ่ม `backend/scripts/deleteTwoStudents.sql`; แก้ `HANDOFF_fitm-intern.md` เฉพาะเพิ่มสถานะนี้และเปลี่ยน Current เดิมเป็น Previous; ลบ 0. Baseline **10 Modified / 3 Deleted / 2 Untracked** จากงานเดิม → หลังรอบนี้ **10 Modified / 3 Deleted / 3 Untracked**. งานเดิมทั้งหมดคงไว้ รวม Frontend/Backend Audit และ Source Cleanup; ไม่แก้ Index/Commit/Push.
+
+**NOT MODIFIED / RETAINED:** Frontend/Dist, Backend Runtime/Models/Integrity/Seeder/Config/Secrets, `studentDataCleanup.cjs`, README, Companies/Job Catalogs/Academic Catalogs/Activities/Settings, บุคลากรและ Shared Auth Controls. Admin Audit เป็น Central append-only history จึงคงไว้แม้มี Target Metadata ของ Student; Google Auth Requests ไม่มี Student Owner ID/FK จึงคงไว้ทั้งหมด ไม่ลบด้วย Role อย่างเดียว. การลบ DB File Metadata ไม่ลบ Physical Uploads/Docker Volumes; SQL ไม่เข้าถึง Filesystem และไม่อ้างว่าข้อมูลนอก PostgreSQL ถูกลบแล้ว.
+
+**TESTS:** **Tests: NOT RUN — USER-OWNED TESTING.** ไม่มี Tests/Build/Lint/Typecheck/Syntax Check/Automated Validation/Health Check/Database Query/SQL Execution. อ่าน Source/SQL Content และ Git Diff/Status เพื่อทบทวนขอบเขตเท่านั้น. ยังไม่ยืนยัน Runtime Syntax/Permissions/Schema Compatibility/Actual Commit/Counts จากฐานจริง.
+
+**PENDING DECISIONS / BLOCKERS:** ไม่พบ Source Blocker ที่ต้องลบข้อมูลนอกกลุ่มเพื่อจัดทำ Script. Runtime Preflight/Privileges/Target ยังไม่ยืนยัน; Role ที่รันต้องอ่าน/ลบ/Lock ตาราง ใช้ TEMP และเป็นเจ้าของ Guard Functions หรือ DBA ที่มีสิทธิ์จริง. หาก Preflight ต่างจาก Source ต้องหยุดและส่ง Phase/SQLSTATE ให้ทบทวน ไม่ข้าม Guards. การลบ Central Audit/Ownerless Challenge/Physical Files ไม่อยู่ใน Script นี้และไม่ควรอนุมานขยายสิทธิ์เอง. **REMAINING ISSUES:** รอผู้ใช้ Execute/ยืนยันผลจริง; งาน Frontend Manual Acceptance/Build และ Backend Review เดิมยังคงค้างตามประวัติ. **NEXT TASK:** ผู้ใช้ตรวจ Development Server เปิด SQL ใน pgAdmin Query Tool แล้ว Execute ทั้งไฟล์ ตรวจ Protected Counts BEFORE/AFTER และผล Final COMMIT; ส่ง Error/ผลจริงที่ไม่มี Credentials เพื่อแก้เฉพาะปัญหาที่พบ. ไม่เริ่มรัน/ลบ/ทดสอบเอง.
+
+## PREVIOUS HANDOFF — Remaining Frontend Source Cleanup Complete — 22 November 2026
+
+**อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ปิด Source Issues ที่ระบุจาก Frontend Cleanup: Broken Company Search Links 3 จุด, ตัดสินใจ Job Matching Explanation, ยืนยัน First Password Source/Build Input, รักษา Unified/Google/Session/Legacy Login และงาน Backend ล่าสุด. แก้เฉพาะ Frontend Source/รายงานเดิม/Root Handoff; No Questions/Tests/Build/Browser/API/DB/Lint/Syntax/Health/Commit/Push. ผู้ใช้ยืนยันไม่ให้แตะ `frontend/dist/` ระหว่างพัฒนา.
+
+**สถานะ:** **SOURCE CLEANUP COMPLETE — MANUAL TESTING PENDING — BUILD PENDING USER DEPLOYMENT.** แก้ Source Links/Navigation จริง; ไม่อ้างผลคลิก/Runtime/Provider/Responsive หรือผล Build ที่ยังไม่ได้รัน. เพิ่ม 0 / ลบ 0 / แก้ 7 Paths ที่มีอยู่แล้วในรอบนี้.
+
+**SOURCE CHANGES / WORKFLOW**
+
+- `frontend/index.html` สองจุด และ `frontend/src/recruit_student/recruit_student.html` หนึ่งจุด เปลี่ยนจาก `search_company.html` ที่ไม่มี ไป `/src/student_coop/student_coop.html#panel-job-matching`. Existing Student Job Browser มี Search/Filters/Pagination/Company details จริงและเรียก Protected `GET /api/job-matches/me/jobs`; ไม่สร้าง Public API/หน้าค้นหาปลอม/ผล Hardcoded.
+- `frontend/src/pages/student_coop.js`: Existing live account/Co-op/Session checks สำเร็จและ Token เดิมยังตรง/ไม่ Logout จึงเปิด Requested Panel ผ่าน Sidebar button เดิม รักษา Access/Draft Confirmation/API guards. Guest/Expired Session ที่ถือ Fragment นี้ไป `/login.html?next=student-job-search`; Network Retry/BFCache ใช้ Checks เดิมแล้วเปิด Panel เมื่อสำเร็จเท่านั้น. Consume เฉพาะ Fixed Fragment หลัง Navigation เพื่อไม่บังคับ Panel ซ้ำ.
+- `frontend/src/auth/loginSession.js`: Backend redirect/role/actor/JWT checks และ Session persistence/revocation เดิมอยู่ครบ. หลังสำเร็จ เฉพาะ Backend-authorized Student และ Fixed `next=student-job-search` ได้ Fragment ของ Job Search ต่อท้าย Dashboard เดิม. ไม่รับ arbitrary URL จาก Query; Role อื่น/Forced First Password Change ไป Dashboard เดิม. Email/Password และ Google ใช้ Adapter เดิมนี้ร่วมกัน ไม่เพิ่ม Authentication.
+- `frontend/src/pages/login.js`: แสดงคำแนะนำให้ใช้ Student Co-op account สำหรับ Search ใน Login Message เดิม พร้อมอธิบายว่าบทบาทอื่นไปพื้นที่งานตามสิทธิ์; ไม่มี Role Selector/Shared UI redesign.
+- `frontend/src/pages/jobMatchingExplanation.js`: **KEEP — REVIEW CLOSED.** Handoff ประวัติ “Top 10 / Development Publication / Recommendation UI — 8 November 2026”, ข้อ UX/UI / Technical Noise และ Files Changed ระบุให้เก็บ Technical renderer/Backend explanation metadata เดิมไว้แม้หน้าไม่ Import. Source ปัจจุบันตรง: Summary renderer แยกจาก Detailed renderer, Backend ยังคืน analysis/explanation และ CSS เดิมอยู่. ไม่ลบ/รวม/นำ Technical UI กลับมา และคงคำเตือน/ข้อจำกัดคะแนนใน UI เดิม.
+- `frontend/src/teacher_coop/first_password_change.html` มี Source เดิมและ `teacherFirstPassword` Vite Input แล้ว: **Source Ready — Build Pending User Deployment**. ไม่แก้ Source/Vite เพิ่มและไม่อ้างว่ามีไฟล์ใน dist ใหม่. ก่อน Deploy ผู้ใช้รันเอง `cd frontend && npm run build`; Codex ไม่รัน.
+
+**CONTINUITY / UPDATED FILES / GIT**
+
+- Frontend Cleanup รอบแรก: ลบ Legacy Login JS 3 ไฟล์ที่ไม่มี Entry caller และลบ unused Imports 2 จุด; Redirect HTML/legacyLogin.js ยังอยู่. รอบนี้ค้น Static Source references ไม่พบ Import/Script ไปไฟล์ที่ลบ; ไม่สร้างคืน/ลบ Redirects.
+- Backend Cleanup รอบล่าสุด: Services ลบ unused require Bindings 2 จุด, ลบไฟล์ 0 และเก็บ Historical Scripts/SQL/Prepared README ที่ยังมีหน้าที่ไว้; Backend Source/รายงาน/Retention Decision ไม่ถูกแก้ในรอบนี้.
+- รอบนี้แก้: `frontend/index.html`, `frontend/src/recruit_student/recruit_student.html`, `frontend/src/pages/student_coop.js`, `frontend/src/auth/loginSession.js`, `frontend/src/pages/login.js`, `frontend/FRONTEND_CLEANUP_AUDIT.md`, `HANDOFF_fitm-intern.md`. รายงานเดิมเพิ่ม Current Closure/KEEP decision/Manual Acceptance โดยเก็บ Original Inventory เป็นประวัติ ไม่สร้างรายงานซ้ำ.
+- Baseline **5 Modified / 3 Deleted / 2 Untracked** → หลัง **10 Modified / 3 Deleted / 2 Untracked**. เพิ่ม Modified tracked Paths 5; Handoff/Frontend Report แก้ต่อจาก Baseline. Deleted 3 Paths เป็นรอบแรกเดิม ไม่ใช่การลบรอบนี้. รักษา Uncommitted Work ทั้งหมด ไม่แก้ Index/Commit/Push/Reset/Stash/Clean.
+
+**RULES / NOT MODIFIED:** คง Branding/Header/Logo/Layout/CSS, Backend API/Identity/Auth policies/Google config/nonce/subject linking, actual role detection, Remember Me/JWT expiry/Cross-tab/Logout/live RBAC, Co-op eligibility/Profile/Project Drafts และ Teacher First Password flow. ไม่แก้ Backend/Database/Models/Sequelize/Docker/Environment/Secrets/Credential Storage/Seeders/Migrations, `frontend/dist/`, `frontend/node_modules/`, `frontend/test/`, Package/Vite config, Google provider implementation หรือ Legacy Redirect HTML. Navigation Intent ไม่ใช่หลักฐานสิทธิ์และไม่เปิด Protected API สู่ Public.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/References/Git Diff/Status และทบทวน UTF-8 เท่านั้น ไม่ Unit/Integration/E2E/API/DB/Browser/Build/Lint/Typecheck/Syntax/Health หรือ Automated Validation. ไม่มีผล PASS/FAIL/Manual Acceptance ใหม่; ผลในประวัติแยกวัน/ที่มาเดิม.
+
+**MANUAL ACCEPTANCE / REMAINING ISSUES:** ผู้ใช้คลิก Links ทั้งสามแบบ Guest/Student Co-op/Expired session; Email/Password/Google ทุกบทบาท, Nonstudent/Forced Password destination เดิม, `next` อื่นไม่ Redirect, Google disabled ไม่เรียก Provider/Challenge/Login, Job Search/Filter/Pagination/Contact/Empty/Error/Retry, Remember Me/Logout/cross-tab/BFCache และ Draft preservation. ตรวจ Matching Summary/ข้อจำกัดคะแนน/Resume/Request actions และ Responsive 1280/390/320px. First Password Page ใน Deployment ต้องตรวจหลังผู้ใช้ Build เอง; dist เดิมยังไม่ใช่หลักฐาน Source ใหม่.
+
+**PENDING DECISIONS / BLOCKERS:** ไม่มี Source blocker สำหรับ Links/Explanation/Build separation รอบนี้. Runtime/Manual Acceptance และ Deployment Build ยังรอผู้ใช้; Retention/Backend Review จากงานก่อนยังคงเดิมและอยู่นอกขอบเขต. **NEXT TASK:** ผู้ใช้ทำ Manual Acceptance/Build เมื่อ Deploy แล้วส่ง Confirmed Results; แก้ Bug ที่ยืนยันเท่านั้น ไม่เริ่มโมดูล/เปลี่ยน Policy/DB/Deploy เอง.
+
+## PREVIOUS HANDOFF — Backend File Audit / Safe Require Binding Cleanup — 22 November 2026
+
+**อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** Complete Backend File Audit & Safe Source Cleanup; เปรียบเทียบ GitHub `main` กับ Local รวม Hidden/Ignored/Untracked, ตรวจ Runtime/CLI/Models/SQL/Seeders/Fonts/Storage dependencies แล้วลบเฉพาะสิ่งที่พิสูจน์ว่าไม่จำเป็น. อนุญาตแก้เฉพาะ `backend/` และ Handoff เพื่อบันทึกงาน; รักษางาน Frontend เดิมทั้งหมด. ห้าม Tests/Build/Lint/Typecheck/Syntax/Browser/Health/Database/Seeder/Cleanup execution, Secrets/Stored Files, Commit/Push.
+
+**สถานะจริง:** Source/Reference Audit และการลบ Dead Require Bindings เสร็จในขอบเขต. **ลบไฟล์ 0 / ลบ Directory 0 / นำ Binding ที่ไม่ใช้ออก 2 จุด**. ไม่พบหลักฐานเพียงพอให้ลบ Source file ทั้งไฟล์อย่างปลอดภัย; ไม่ถือว่าไม่มี Caller เท่ากับเลิกใช้ CLI/Preparation/Recovery tool. ไม่มี Database connection, Docker command, App/CLI import หรือ Storage/Account mutation ในรอบนี้.
+
+**IMPLEMENTATION / EVIDENCE**
+
+- GitHub recursive Tree อ่านครบไม่ truncated: Backend **282 tracked files**, Snapshot/Local HEAD/`origin/main` ตรงกันที่ `b491653830d5e36c83408b586d184d1e9c20f3f5`; เทียบ Index blob identities ต่าง 0 Paths. Local Source/Config/Assets รวม `.env` Metadata **283 files**, Dependencies **5,230 files**, รวม Backend **5,513 → 5,514 files** หลังเพิ่มรายงาน. Source text 274 ไฟล์อ่านเพื่อ Reference/Symbol analysis; Font binaries 8 ไฟล์ตรวจ Metadata/ความเหมือน; `.env` ไม่อ่านค่า. Package Source ไม่อ่านตามข้อยกเว้นของงาน.
+- `backend/src/services/coopTopicExam.service.js:1`: ลบเฉพาะ Named Require Binding `QueryTypes` ซึ่งไม่มี usage; คง `Op`/`Transaction`, Sequelize load, Transaction/Lock/Manager/Document guards เดิม.
+- `backend/src/services/superAdmin.service.js:4`: ลบเฉพาะ Named Require Binding `assertAccountAccess` ซึ่งไม่มี usage ในไฟล์นี้; คง `accountControl`, การโหลด Module เดิม, Guard export และ callers อื่นทั้งหมด. ไม่ลด Authorization/RBAC ที่ทำงานจริง.
+- เพิ่ม `backend/BACKEND_CLEANUP_AUDIT.md`: Inventory ทุก Backend Source/Dependency Path, Caller/Local dependencies/Status/เหตุผล, Runtime/CLI/Frontend API graph, Model associations, SQL/Script/Seeder decisions, Export candidates, ข้อจำกัดและ User-owned checks. เป็น Source/Text evidence ไม่ใช่ Runtime coverage หรือผลทดสอบ.
+- Registry โหลด **53 `*.model.js` files** และ Aggregate factories/associations; Source มี Association declarations 94 รายการ. Text graph จาก `app.js` เชื่อมถึง 200 Source/Asset Paths; Controller/Service ระบบหลักยังเชื่อมอยู่. ไม่พบ Missing local require candidate จากการอ่านข้อความ; Dynamic loaders พิจารณาแยก ไม่อ้าง semantic proof ทุก Branch.
+- SQL **4 ไฟล์มี JavaScript caller โดยตรง**: CO-09 preview, Super Admin development, Teacher admin membership และ Development Account Columns. Manual/Preview/Down SQL อีก 4 ไฟล์เก็บ REVIEW เพื่อรักษา Deployment/Rollback purpose. `migrations/` มีจริงแต่ว่าง; `prepared/` มี 2 tracked README เก็บ REVIEW เนื่องจากเป็น Historical migration continuity และมี Installer references ที่ไม่มี Source ปัจจุบัน. Workflow ปัจจุบันยัง Model-driven ไม่ใช้ Umzug.
+- `prepareSyntheticCleanup.cjs`, `analyzeSyntheticCleanup.cjs`, `finalDevelopmentCleanup.cjs` เก็บ REVIEW: Historical documentation ระบุ DB step จบ แต่ File Step ยังไม่ยืนยันว่าจบครบ; Private receipts/Artifacts ไม่ได้เปิดเพื่อตัดสิน Retirement. Final Script มี Trigger replacement เก่าที่ไม่อนุญาตในข้อตกลงปัจจุบัน; การเก็บ Source ไม่ใช่คำอนุญาตให้รัน. `studentDataCleanup.cjs` เก็บ KEEP ตาม Current Maintenance และ Retention issue เดิม; ไม่รัน Dry-run/Execute.
+- คง Seeders/Provisioning/Fixture/PowerShell ทั้ง 23 ไฟล์ รวม Master roster และ Credential infrastructure. คง Fonts/Licenses/Private Storage contracts/Dependencies. `backend/storage/` Local มี Directory แต่ไม่มี Local files ใน Inventory; Docker named volume/DB **NOT READ** และไม่อ้างว่าข้อมูลระบบเป็นศูนย์. ไม่พบ `backend/logs/` Local.
+
+**UPDATED FILES:** แก้ `backend/src/services/coopTopicExam.service.js`, `backend/src/services/superAdmin.service.js`, `HANDOFF_fitm-intern.md`; เพิ่ม `backend/BACKEND_CLEANUP_AUDIT.md`; ลบ 0. Baseline **2 Modified / 3 Deleted / 1 Untracked** เป็นงาน Frontend เดิมทั้งหมด; หลังรอบนี้ **5 Modified / 3 Deleted / 2 Untracked**. ไม่แก้ Index/Commit/Push และไม่เขียนทับงานเดิม. รายงาน Audit ไฟล์เดียวตามคำสั่ง ไม่สร้าง Backup/รายงานซ้ำ.
+
+**RULES APPLIED / WORKFLOWS PRESERVED:** AGENTS/Project Skill และขอบเขต Backend Audit รอบนี้. คง API endpoints/body/error contracts, Unified/Legacy Login, Google flags/domain/nonce/subject/ownership policy, JWT/Remember Me/Session/Cross-tab/Logout/live RBAC, Teacher/Head/Staff/Admin permissions, Student Draft/Revision/Profile/Academic Immutable History และ Advisor→Head approval, Mentor/Company/Recruitment/CO-09 workflows. ไม่เปลี่ยน Policy/Schema เพื่อให้ลบ Source ได้มากขึ้น.
+
+**NOT MODIFIED:** Frontend ทั้งหมดรวม `dist` และรายงาน Cleanup/Import edits/Legacy deletions จากงานก่อน, README, Docker/Compose/Root Config, AGENTS/Skill, Environment/Secrets/Vault, Package metadata/Lock/Dependencies, SQL/Models/Associations/Integrity definitions/Database/บัญชี/Stored User Files. ไม่สร้างบัญชี/สิทธิ์/Receipt หรือรัน Tools เพื่อให้ตรวจผ่าน.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ทำ Source/Filesystem/Git Diff/Git Status reads เท่านั้น; ไม่รัน Unit/Integration/E2E/API/DB/Browser/Build/Lint/Typecheck/Syntax/Automated Runtime Validation/Health Checks หรือ Database/Seeder/Cleanup/Provisioning CLI. ไม่มีผล PASS/FAIL/Manual Acceptance ใหม่. Source Diff และ UTF-8 content review ไม่ใช่ผล Runtime. หลักฐาน Maintenance เก่าในส่วนถัดไปคงวันที่และที่มาเดิม.
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ต้องมีหลักฐาน Retirement ที่ครอบคลุม Pending File/Recovery workflow ก่อนลบ Historical Cleanup Scripts; 4 Manual SQL/2 Prepared READMEs ยังเก็บ REVIEW. Export candidates หลายตัวเป็น Local factory/CLI/Public Contract ไม่ลบจากการไม่พบ Identifier ภายนอกเพียงอย่างเดียว. Package `main` ยังชี้ `index.js` ที่ไม่มี (Startup ใช้ `src/app.js`); Diagnostic README มี Test-path references ที่ไม่มีใน Source ปัจจุบัน รายงานไว้โดยไม่เปลี่ยน Package/Test contracts. Retention Policy ของ Immutable Student History จากงานก่อนยังค้าง ไม่แก้/Execute ในรอบนี้. ไม่มี Permission Blocker สำหรับ Source work ที่ทำ; ไม่ได้ใช้สิทธิ์ Docker/DB เพื่อทดสอบ Source หรือยืนยัน Private artifacts.
+
+**NEXT TASK:** ผู้ใช้ทำ Manual Acceptance ของ Login/Google/Session/RBAC, CO-09 Schedule/Review/Documents และ Admin Accounts/Settings/Permissions รวม Regression ตาม Checklist เดิม แล้วส่ง Confirmed Bugs. การลบ Historical Tools/ปรับ Prepared Documentation หรือ Resume Database Maintenance ต้องเป็นงานที่มี Requirement/หลักฐานเพิ่มเติม; ไม่เริ่มเอง.
+
+## PREVIOUS HANDOFF — Immutable History Root Cause / Retention Diagnostics — 22 November 2026
 
 **อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** Fix Student Data Cleanup Blocker โดยตรวจ Existing Lifecycle/Trigger/FK และปรับ Maintenance Script เท่าที่ทำได้อย่างปลอดภัย; ห้ามแก้/ปิด/หลบ Trigger, เปลี่ยน Schema/FK, Force/Pseudo-delete, Backup หรือแตะ Protected Accounts. No Questions/External Tasks/Tests/Commit/Push; Password UX/UI และ Source Features Week 1 คงเดิม.
 

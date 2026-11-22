@@ -1,5 +1,5 @@
 import { workspaceFields, ProfileSectionDraft, validateProfileDocument, canonicalWorkspaceValue, safeFriendFacebookUrl, profileGenderForPrefix } from "./studentProfileWorkspaceDraft.js";
-import { updateMyStudentProfile, updateStudentInfo, createStudentProfileRecord, updateStudentProfileRecord, deleteStudentProfileRecord,
+import { updateMyStudentProfile, updateStudentInfo, createStudentProfileRecord, updateStudentProfileRecord,
   uploadStudentProfileDocument, updateStudentProfileDocument, deleteStudentProfileDocument, downloadStudentProfileDocument, updateStudentProfileAggregate } from "../api/studentProfile.api.js";
 import { showToast, showConfirmModal, setButtonLoading } from "../ui/feedback.js";
 import { profileMessage, profileFieldError, clearProfileFieldError, clearProfileErrors, notifyProfileChange } from "./studentProfileFeedback.js";

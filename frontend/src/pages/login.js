@@ -23,6 +23,10 @@ function setLoginMessage(message, type = "") {
   }
 }
 
+if (new URLSearchParams(window.location.search).get("next") === "student-job-search") {
+  setLoginMessage("กรุณาเข้าสู่ระบบด้วยบัญชีนักศึกษาสหกิจศึกษาเพื่อค้นหาประกาศ บัญชีอื่นจะเข้าสู่พื้นที่งานตามสิทธิ์เดิม");
+}
+
 // ==============================
 // แสดง / ซ่อนรหัสผ่าน
 // ==============================

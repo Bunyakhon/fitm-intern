@@ -293,6 +293,7 @@ async function checkAuthentication() {
       }
       await loadStudentCoopProjectSections();
     }
+    return !studentLogoutCompleted && getStudentToken() === token;
   } catch (error) {
     if (getStudentToken() !== token) { handleStudentSessionChange(); return; }
     if (error.status === 401 || (!authenticated && [403, 404].includes(error.status))) {
@@ -303,7 +304,7 @@ async function checkAuthentication() {
     }
     // Offline/timeout/5xx cannot prove the session invalid. Keep credentials and
     // drafts; do not render the cached account before backend verification.
-    showActionModal({ title: authenticated ? "ยังโหลดข้อมูลไม่ครบ" : "ยังตรวจสอบการเข้าสู่ระบบไม่ได้", message: "การเชื่อมต่อขัดข้อง กรุณาลองอีกครั้ง", actionLabel: "ลองอีกครั้ง", onAction: checkAuthentication });
+    showActionModal({ title: authenticated ? "ยังโหลดข้อมูลไม่ครบ" : "ยังตรวจสอบการเข้าสู่ระบบไม่ได้", message: "การเชื่อมต่อขัดข้อง กรุณาลองอีกครั้ง", actionLabel: "ลองอีกครั้ง", onAction: () => checkAuthentication().then(openRequestedJobSearch) });
   }
 }
 
@@ -1996,7 +1997,8 @@ document.getElementById("studentAccountProfileEdit")?.addEventListener("click", 
 });
 
 function redirectToLogin() {
-  window.location.replace("/login.html");
+  window.location.replace(window.location.hash === "#panel-job-matching"
+    ? "/login.html?next=student-job-search" : "/login.html");
 }
 
 logoutBtn?.addEventListener(
@@ -4795,12 +4797,20 @@ function clearMessage(
 // Initial
 // ==============================
 
+function openRequestedJobSearch(authenticated) {
+  // Opening the panel waits for the existing live account/session checks.
+  if (authenticated !== true || studentLogoutCompleted || !getStudentToken()
+    || window.location.hash !== "#panel-job-matching") return;
+  document.querySelector('.sidebar-item[data-target="panel-job-matching"]')?.click();
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+}
+
 document.addEventListener(
   "DOMContentLoaded",
   () => {
     renderMentor();
     subscribeStudentSession(handleStudentSessionChange);
-    checkAuthentication();
+    checkAuthentication().then(openRequestedJobSearch);
 
     const activityPanel = document.getElementById("panel-activities");
     if (activityPanel && !activityPanel.hidden) {
@@ -4810,4 +4820,4 @@ document.addEventListener(
 );
 
 // Browser history may restore the existing document without DOMContentLoaded.
-window.addEventListener("pageshow", event => { if (event.persisted) checkAuthentication(); });
+window.addEventListener("pageshow", event => { if (event.persisted) checkAuthentication().then(openRequestedJobSearch); });

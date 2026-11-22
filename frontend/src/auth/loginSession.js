@@ -31,5 +31,8 @@ export function acceptLoginSession(result, { remember = false, saveStudent = sav
   clearStudent(); clearRole("teacher"); clearRole("department_staff"); clearRole('super_admin');
   if (type === "student") saveStudent({ token: result.token, student: profile, remember });
   else saveRole(type, { token: result.token, profile, remember });
+  // Only a fixed Student panel can follow a login request; never accept a URL.
+  if (result.role === "student" && typeof window !== "undefined"
+    && new URLSearchParams(window.location?.search || "").get("next") === "student-job-search") return `${destination}#panel-job-matching`;
   return destination;
 }

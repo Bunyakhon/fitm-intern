@@ -1,4 +1,4 @@
-const { Op, QueryTypes, Transaction } = require('sequelize');
+const { Op, Transaction } = require('sequelize');
 const r = require('./coopTopicExam.rules');
 const { uuid } = require('../validators/roleWorkflow.validator');
 const { createTopicDocumentStorage } = require('./coopTopicDocumentStorage');
