@@ -1,0 +1,93 @@
+export function mountAdminWorkspaces({ document, target, request, failure, has }) {
+  const get = id => document.getElementById(id);
+  const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  let workspace = 'teacher', resource = null, page = 1, serial = 0, detailSerial = 0;
+  const urls = new Set();
+  function clearFiles() { for (const url of urls) target.URL.revokeObjectURL(url); urls.clear(); }
+  const run = action => Promise.resolve().then(action).catch(failure);
+  function reset() { ++serial; ++detailSerial; clearFiles(); resource = null; page = 1; get('adminWorkspaceRows').replaceChildren(); get('adminWorkspaceDetail').replaceChildren(); get('adminWorkspaceModules').replaceChildren(); get('adminWorkspacePrevious').disabled = get('adminWorkspaceNext').disabled = true; get('adminWorkspacePage').textContent = ''; }
+  function controls() { get('adminWorkspace').disabled = !has('accounts.read') || !has('overview.read'); }
+  async function detail(id, ticket) {
+    const current = resource, detailTicket = ++detailSerial;
+    get('adminWorkspaceDetail').replaceChildren(node('p', 'กำลังโหลดรายละเอียด...'));
+    let result;
+    try { result = await request(`/workspaces/${workspace}/${current}/${encodeURIComponent(id)}`); }
+    catch (error) { if (ticket !== serial || detailTicket !== detailSerial) return; get('adminWorkspaceDetail').replaceChildren(node('p', 'โหลดรายละเอียดไม่ได้ กรุณาเลือกรายการอีกครั้ง', 'admin-pending')); throw error; }
+    if (ticket !== serial || current !== resource || detailTicket !== detailSerial) return;
+    clearFiles();
+    const root = get('adminWorkspaceDetail'); root.className = 'admin-workspace-detail'; root.replaceChildren(node('h3', result.title || 'รายละเอียด'));
+    const dl = node('dl');
+    for (const field of result.fields || []) { const pair = node('div'); pair.append(node('dt', field.label), node('dd', field.value ?? 'ไม่ระบุ')); dl.append(pair); }
+    root.append(dl);
+    for (const section of result.sections || []) { root.append(node('h4', section.title)); for (const text of section.items) root.append(node('p', text)); }
+    for (const link of result.links || []) {
+      try { const url = new URL(link.url); if (url.protocol !== 'https:' || url.username || url.password) continue; const a = node('a', link.label, 'admin-button secondary'); a.href = url.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; root.append(a); } catch { /* Invalid external links never become actions. */ }
+    }
+    for (const file of result.files || []) {
+      const button = node('button', `ดาวน์โหลด ${file.kind} เพื่อตรวจสอบ`, 'admin-button secondary'); button.type = 'button'; root.append(button);
+      button.addEventListener('click', () => run(async () => {
+        button.disabled = true;
+        try {
+          const blob = await request(`/workspace-files/${file.student_id}/${file.kind}/${file.id}?` + new URLSearchParams({ revision: file.revision }), { responseType: 'blob' });
+          if (detailTicket !== detailSerial || ticket !== serial) return;
+          if (!['application/pdf', 'image/png', 'image/jpeg'].includes(blob.type)) throw Error('รูปแบบไฟล์ไม่ถูกต้อง');
+          const url = target.URL.createObjectURL(blob), a = node('a'); urls.add(url); a.href = url; a.download = (file.name || 'document').replace(/[\\/\u0000-\u001f\u007f]/g, '_'); document.body.append(a); a.click(); a.remove();
+          target.setTimeout(() => { target.URL.revokeObjectURL(url); urls.delete(url); }, 30000);
+        } finally { button.disabled = false; }
+      }));
+    }
+    for (const letter of result.letters || []) {
+      const button = node('button', `อ่าน ${letter.type} ฉบับ ${letter.version}`, 'admin-button secondary'); button.type = 'button'; root.append(button);
+      button.addEventListener('click', () => run(async () => {
+        button.disabled = true;
+        try {
+          const value = await request(`/workspace-letters/${letter.request_id}/${letter.type}?` + new URLSearchParams({ version: letter.version }));
+          if (detailTicket !== detailSerial || ticket !== serial) return;
+          if (typeof value.html !== 'string') throw Error('ยังไม่มีเนื้อหาเอกสาร');
+          root.querySelector('iframe')?.remove(); const frame = node('iframe'); frame.title = `เอกสาร ${letter.type}`; frame.className = 'admin-letter-preview'; frame.setAttribute('sandbox', ''); frame.referrerPolicy = 'no-referrer';
+          frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${value.html}`; root.append(frame);
+        } finally { button.disabled = false; }
+      }));
+    }
+    if (result.notice) root.append(node('p', result.notice, 'admin-pending'));
+    root.focus({ preventScroll: true }); root.scrollIntoView({ block: 'start' });
+  }
+  async function rows() {
+    if (!resource) return;
+    const ticket = ++serial, current = resource;
+    ++detailSerial; clearFiles();
+    const root = get('adminWorkspaceRows'); root.replaceChildren(node('p', 'กำลังโหลดข้อมูล...', 'admin-empty')); get('adminWorkspaceDetail').replaceChildren(); get('adminWorkspacePrevious').disabled = get('adminWorkspaceNext').disabled = true;
+    try {
+      const result = await request(`/workspaces/${workspace}/${current}?` + new URLSearchParams({ search: get('adminWorkspaceQuery').value, page: String(page) }));
+      if (ticket !== serial || current !== resource) return;
+      const wrapper = node('div', undefined, 'admin-table-wrap'), table = node('table', undefined, 'admin-table'), head = node('thead'), header = node('tr'), body = node('tbody'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', 'ข้อมูลพื้นที่ทำงาน เลื่อนแนวนอนเพื่อดูทุกคอลัมน์');
+      for (const column of [...result.columns, { label: 'รายละเอียด' }]) { const th = node('th', column.label); th.scope = 'col'; header.append(th); } head.append(header);
+      for (const row of result.rows) { const tr = node('tr'); for (const column of result.columns) tr.append(node('td', row[column.key] ?? 'ไม่ระบุ')); const td = node('td'), button = node('button', 'ดูรายละเอียด', 'admin-button secondary'); button.type = 'button'; button.addEventListener('click', () => run(() => detail(row.id, ticket))); td.append(button); tr.append(td); body.append(tr); }
+      if (!result.rows.length) { const tr = node('tr'), td = node('td', 'ไม่พบข้อมูลตามเงื่อนไข', 'admin-empty'); td.colSpan = result.columns.length + 1; tr.append(td); body.append(tr); }
+      table.append(node('caption', result.title), head, body); wrapper.append(table); root.replaceChildren(wrapper);
+      get('adminWorkspacePage').textContent = `หน้า ${result.page} · ${result.total} รายการ`; get('adminWorkspacePrevious').disabled = result.page <= 1; get('adminWorkspaceNext').disabled = result.page * result.limit >= result.total;
+    } catch (error) { if (ticket === serial) { root.replaceChildren(node('p', 'โหลดข้อมูลไม่ได้ กรุณาค้นหาหรือโหลดอีกครั้ง', 'admin-pending')); throw error; } }
+  }
+  async function load() {
+    workspace = get('adminWorkspace').value === 'system' ? 'teacher' : get('adminWorkspace').value;
+    get('adminWorkspace').value = workspace;
+    const ticket = ++serial; get('adminWorkspaceModules').replaceChildren(node('p', 'กำลังโหลดพื้นที่ทำงาน...'));
+    let result;
+    try { result = await request(`/workspaces/${workspace}`); }
+    catch (error) { if (ticket !== serial) return; get('adminWorkspaceModules').replaceChildren(node('p', 'เปิดพื้นที่ทำงานไม่ได้ กรุณาโหลดข้อมูลอีกครั้ง', 'admin-pending')); throw error; }
+    if (ticket !== serial) return;
+    get('adminWorkspaceTitle').textContent = result.title; get('adminWorkspaceModules').replaceChildren();
+    const available = result.modules.filter(item => item.available);
+    if (!available.some(item => item.id === resource)) resource = available[0]?.id || null;
+    for (const item of result.modules) {
+      const article = node('article', undefined, 'admin-module'), button = node('button', item.available ? 'เปิดโมดูล' : 'ยังไม่รองรับการดำเนินการนี้', 'admin-button secondary'); button.type = 'button'; button.disabled = !item.available; if (item.id === resource) button.setAttribute('aria-pressed', 'true');
+      article.append(node('span', item.access, 'admin-badge'), node('h4', item.label), node('p', item.description), button);
+      button.addEventListener('click', () => { if (item.route === '#data') { target.location.hash = '#data'; return; } resource = item.id; page = 1; for (const b of get('adminWorkspaceModules').querySelectorAll('[aria-pressed]')) b.removeAttribute('aria-pressed'); button.setAttribute('aria-pressed', 'true'); run(rows); }); get('adminWorkspaceModules').append(article);
+    }
+    if (resource) await rows(); else get('adminWorkspaceRows').replaceChildren(node('p', 'ไม่มีโมดูลที่ได้รับสิทธิ์', 'admin-empty'));
+  }
+  get('adminWorkspace').addEventListener('change', () => { reset(); page = 1; get('adminWorkspaceSearch').reset(); if (get('adminWorkspace').value === 'system') target.location.hash = '#overview'; else if (target.location.hash === '#workspaces') run(load); else target.location.hash = '#workspaces'; });
+  get('adminWorkspaceSearch').addEventListener('submit', event => { event.preventDefault(); page = 1; run(rows); });
+  get('adminWorkspacePrevious').addEventListener('click', () => { if (page > 1) page--; run(rows); }); get('adminWorkspaceNext').addEventListener('click', () => { page++; run(rows); });
+  return { load, reset, controls };
+}

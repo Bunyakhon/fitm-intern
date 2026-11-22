@@ -21,15 +21,16 @@ function safeLink(raw, provider, legacy = false) {
   }
 }
 
-function createTeacherProjectDocumentsService(m, { storage = defaultStorage, topicStorage = createTopicDocumentStorage(storage.STORAGE_ROOT) } = {}) {
+function createTeacherProjectDocumentsService(m, { storage = defaultStorage, topicStorage = createTopicDocumentStorage(storage.STORAGE_ROOT), adminClaims = null } = {}) {
   const files = createStudentCoopProjectService(m, storage);
   async function teacher(id) {
+    if (adminClaims) return require('./superAdminWorkspaceAccess').authorizeAdminWorkspace(m, adminClaims);
     uuid(id);
     if (!await m.Teacher.findOne({ where: { id, status: 'active' }, attributes: ['id'], useMaster: true })) fail(403, 'DOCUMENTS_FORBIDDEN', 'บัญชีอาจารย์ไม่มีสิทธิ์ใช้งาน');
   }
   async function owner(teacherId, studentId) {
     uuid(studentId); await teacher(teacherId);
-    const student = await m.Student.findOne({ where: { id: studentId, track: 'co_op', coop_advisor_teacher_id: teacherId }, attributes: ['id'], useMaster: true });
+    const student = await m.Student.findOne({ where: { id: studentId, track: 'co_op', ...(!adminClaims ? { coop_advisor_teacher_id: teacherId } : {}) }, attributes: ['id'], useMaster: true });
     if (!student) fail(404, 'DOCUMENTS_STUDENT_NOT_FOUND', 'ไม่พบนักศึกษาในความดูแลหรือสิทธิ์เข้าถึงเปลี่ยนแล้ว');
   }
   async function ready() {
@@ -77,7 +78,7 @@ function createTeacherProjectDocumentsService(m, { storage = defaultStorage, top
     object(query, ['search','year','semester','major','sort','offset','limit','metadata'], { empty: true });
     const result = await teacherPage(m, 'documents', teacherId, query, async (ids, transaction) => {
       // Five bounded bulk queries for one page. No per-student DB/detail calls.
-      const students = await m.Student.findAll({ where: { id: { [Op.in]: ids }, track: 'co_op', coop_advisor_teacher_id: teacherId }, attributes: ['id','student_id','first_name','last_name','major'], transaction });
+      const students = await m.Student.findAll({ where: { id: { [Op.in]: ids }, track: 'co_op', ...(!adminClaims ? { coop_advisor_teacher_id: teacherId } : {}) }, attributes: ['id','student_id','first_name','last_name','major'], transaction });
       const projects = await m.CoopProject.findAll({ where: { student_id: { [Op.in]: ids } }, attributes: ['student_id','topic'], transaction });
       const storedFiles = await m.StudentFile.findAll({ where: { student_id: { [Op.in]: ids }, file_type: { [Op.in]: ['coop_project_book','coop_poster'] } }, attributes: ['id','student_id','file_type','original_name','mime_type','file_size','storage_path','createdAt','updatedAt'], transaction });
       const links = await m.CoopProjectLink.findAll({ where: { student_id: { [Op.in]: ids }, category: { [Op.in]: ['project-book','poster'] } }, transaction });
@@ -89,7 +90,7 @@ function createTeacherProjectDocumentsService(m, { storage = defaultStorage, top
           links.find(row => row.student_id === student.id && row.category === kind), detailed);
         return { ...student.toJSON(), topic: projects.find(row => row.student_id === student.id)?.topic || '', documents };
       }));
-    }, { studentId });
+    }, { studentId, adminClaims });
     return result;
   }
   async function detail(teacherId, studentId, query = {}) {

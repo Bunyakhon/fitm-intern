@@ -5,15 +5,16 @@ const { accountControl } = require('./adminAccountAccess.service');
 const { toSafeTeacherProfile } = require('./teacherAuth.service');
 const { toSafeDepartmentStaffProfile } = require('./staffAuth.service');
 const { resolveAdminPrincipal, stampMatches, credentialStamp } = require('./teacherAdminGrant.service');
+const { isThaiPersonName } = require('../validators/personName.validator');
 const ADMIN_LOCK = 'SELECT pg_advisory_xact_lock(63828018)';
 const BASE_FIELDS = ['id', 'first_name', 'last_name', 'email'];
 const ACCOUNT_UNION = `
- SELECT id,email,first_name,last_name,'student'::text AS actor_type,'student'::text AS role,true AS native_active FROM public.students
- UNION ALL SELECT id,email,first_name,last_name,'teacher',CASE WHEN is_department_head THEN 'department_head' ELSE 'teacher' END,status='active' FROM public.teachers
- UNION ALL SELECT id,email,first_name,last_name,'department_staff','department_staff',is_active FROM public.department_staffs
- UNION ALL SELECT id,email,first_name,last_name,'super_admin','super_admin',is_active FROM public.super_admins WHERE teacher_id IS NULL`;
+ SELECT id,email,first_name,last_name,student_id::text AS student_id,major::text AS major,year_level,NULL::text AS department,NULL::text AS position,'student'::text AS actor_type,'student'::text AS role,true AS native_active FROM public.students
+ UNION ALL SELECT id,email,first_name,last_name,NULL::text,NULL::text,NULL::integer,department::text,position::text,'teacher',CASE WHEN is_department_head THEN 'department_head' ELSE 'teacher' END,status='active' FROM public.teachers
+ UNION ALL SELECT id,email,first_name,last_name,NULL::text,NULL::text,NULL::integer,department::text,position::text,'department_staff','department_staff',is_active FROM public.department_staffs
+ UNION ALL SELECT id,email,first_name,last_name,NULL::text,NULL::text,NULL::integer,NULL::text,NULL::text,'super_admin','super_admin',is_active FROM public.super_admins WHERE teacher_id IS NULL`;
 const ACCOUNT_VIEW = `SELECT a.*,a.native_active AND COALESCE(c.enabled,true) AS active,g.id AS admin_grant_id,
- COALESCE(g.is_active,false) AS admin_enabled FROM (${ACCOUNT_UNION}) a LEFT JOIN public.admin_account_controls c ON c.actor_type=a.actor_type AND c.actor_id=a.id
+ COALESCE(g.is_active,false) AS admin_enabled, (a.actor_type='teacher' AND EXISTS(SELECT 1 FROM public.students s WHERE s.coop_advisor_teacher_id=a.id)) AS project_advisor FROM (${ACCOUNT_UNION}) a LEFT JOIN public.admin_account_controls c ON c.actor_type=a.actor_type AND c.actor_id=a.id
  LEFT JOIN public.super_admins g ON a.actor_type='teacher' AND g.teacher_id=a.id`;
 function createSuperAdminService({ models = require('../models'), now = Date.now } = {}) {
   const db = models.sequelize;
@@ -26,30 +27,55 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     const [counts] = await select(`SELECT count(*)::int AS total,count(*) FILTER(WHERE actor_type='student')::int AS students,
       count(*) FILTER(WHERE actor_type='teacher')::int AS teachers,count(*) FILTER(WHERE role='department_head')::int AS department_heads,
       count(*) FILTER(WHERE actor_type='department_staff')::int AS department_staff,count(*) FILTER(WHERE actor_type='super_admin' OR admin_enabled)::int AS super_admins,
-      count(*) FILTER(WHERE active)::int AS active,count(*) FILTER(WHERE NOT active)::int AS inactive FROM (${ACCOUNT_VIEW}) a`);
-    return counts;
+      count(*) FILTER(WHERE actor_type='super_admin')::int AS native_super_admins,
+      count(*) FILTER(WHERE active)::int AS active,count(*) FILTER(WHERE NOT active)::int AS inactive,
+      (SELECT count(*)::int FROM public.companies) AS companies,
+      (SELECT COALESCE(json_object_agg(status,total),'{}'::json) FROM
+        (SELECT status,count(*)::int AS total FROM public.coop_requests GROUP BY status) request_counts) AS request_statuses,
+      CURRENT_TIMESTAMP AS snapshot_at FROM (${ACCOUNT_VIEW}) a`);
+    // A single SELECT gives all counters the same statement snapshot. Counts
+    // describe requests, not an approval capability or a queue assigned to Admin.
+    const pendingStatuses = ['submitted', 'staff_review', 'advisor_review', 'department_head_review'];
+    for (const status of pendingStatuses) counts.request_statuses[status] ??= 0;
+    return { ...counts, coop_requests: Object.values(counts.request_statuses).reduce((total, count) => total + count, 0),
+      pending_requests: pendingStatuses.reduce((total, status) => total + counts.request_statuses[status], 0) };
   }
   async function accounts(query) {
     const q = p.listQuery(query, await pageSize());
-    const where = `(:role = 'all' OR role = :role OR (:role = 'super_admin' AND admin_grant_id IS NOT NULL)) AND (:active = 'all' OR active = CAST(NULLIF(:active,'all') AS boolean))
-      AND (:search = '' OR concat_ws(' ',first_name,last_name,email) ILIKE :pattern ESCAPE '!')`;
-    const replacements = { ...q, pattern: `%${q.search.replace(/[!%_]/g, '!$&')}%` };
-    const [count] = await select(`SELECT count(*)::int AS total FROM (${ACCOUNT_VIEW}) a WHERE ${where}`, replacements);
-    const rows = await select(`SELECT id,email,first_name,last_name,actor_type,role,active,admin_grant_id,admin_enabled FROM (${ACCOUNT_VIEW}) a WHERE ${where} ORDER BY role,email NULLS LAST,id LIMIT :limit OFFSET :offset`, replacements);
-    return { rows, total: count.total, page: q.page, limit: q.limit };
+    // Sequelize v6 requires a token delimiter after named replacements;
+    // keep whitespace before '=' so :role is replaced in both queries.
+    const where = `(:role = 'all' OR role = :role OR (:role = 'super_admin' AND admin_grant_id IS NOT NULL) OR (:role = 'project_advisor' AND project_advisor)) AND (:active = 'all' OR active = CAST(NULLIF(:active,'all') AS boolean))
+      AND (:actor = 'all' OR actor_type = :actor OR (:actor = 'super_admin' AND admin_grant_id IS NOT NULL))
+      AND (:major = 'all' OR major = :major) AND (:year = 'all' OR year_level = CAST(NULLIF(:year,'all') AS integer))
+      AND (:department = '' OR department ILIKE :department_pattern ESCAPE '!') AND (:position = '' OR position ILIKE :position_pattern ESCAPE '!')
+      AND (:search = '' OR concat_ws(' ',first_name,last_name,email,student_id) ILIKE :pattern ESCAPE '!')`;
+    const pattern = value => `%${value.replace(/[!%_]/g, '!$&')}%`;
+    const replacements = { ...q, pattern: pattern(q.search), department_pattern: pattern(q.department), position_pattern: pattern(q.position) };
+    // Count and rows must describe one snapshot when another Admin creates or
+    // removes an account between these SELECTs. Missing controls/membership
+    // storage remains an error; never omit its live status to render a list.
+    return db.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      const [count] = await select(`SELECT count(*)::int AS total FROM (${ACCOUNT_VIEW}) a WHERE ${where}`, replacements, transaction);
+      const page = Math.min(q.page, Math.max(1, Math.ceil(count.total / q.limit)));
+      const rows = await select(`SELECT id,email,first_name,last_name,student_id,major,year_level,department,position,actor_type,role,active,admin_grant_id,admin_enabled,project_advisor FROM (${ACCOUNT_VIEW}) a WHERE ${where} ORDER BY role,email NULLS LAST,id,actor_type LIMIT :limit OFFSET :offset`, { ...replacements, offset: (page - 1) * q.limit }, transaction);
+      return { rows, total: count.total, page, limit: q.limit };
+    });
   }
   async function detail(type, id, transaction) {
-    p.uuid(id); const row = await model(type).findByPk(id, { transaction, ...(transaction ? { lock: transaction.LOCK.UPDATE } : {}) });
+    p.uuid(id); const Model = model(type);
+    const row = await (type === 'student' ? Model.unscoped() : Model).findByPk(id, { transaction,
+      ...(type === 'student' ? { attributes: [...BASE_FIELDS, 'student_id', 'major', 'year_level', 'track', 'status', 'advisor_teacher_id', 'coop_advisor_teacher_id', 'profile_data_revision', 'updatedAt'] } : {}),
+      ...(transaction ? { lock: transaction.LOCK.UPDATE } : {}) });
     if (!row) p.fail('ไม่พบบัญชี', 404);
     if (type === 'super_admin' && row.teacher_id) p.fail('Membership นี้ใช้ Teacher Identity เดิม กรุณาเปิดบัญชีอาจารย์', 409);
     const grant = type === 'teacher' && models.SuperAdmin.rawAttributes?.teacher_id ? await models.SuperAdmin.findOne({ where: { teacher_id: id }, transaction, ...(transaction ? { lock: transaction.LOCK.UPDATE } : {}) }) : null;
     const control = await accountControl(models, type, id, transaction);
     const data = type === 'teacher' ? toSafeTeacherProfile(row) : type === 'department_staff' ? toSafeDepartmentStaffProfile(row)
-      : type === 'super_admin' ? p.safeAdmin(row) : Object.fromEntries([...BASE_FIELDS, 'student_id', 'major', 'track', 'status'].map(key => [key, row[key]]));
+      : type === 'super_admin' ? p.safeAdmin(row) : Object.fromEntries([...BASE_FIELDS, 'student_id', 'major', 'year_level', 'track', 'status', 'advisor_teacher_id', 'coop_advisor_teacher_id'].map(key => [key, row[key]]));
     const nativeActive = type === 'teacher' ? row.status === 'active' : type === 'student' ? true : row.is_active;
     const result = { ...data, actor_type: type, role: type === 'teacher' && row.is_department_head ? 'department_head' : type, active: !!nativeActive && control?.enabled !== false };
     if (grant) Object.assign(result, { teacher_id: row.id, admin_grant_id: grant.id, admin_enabled: grant.is_active, permissions: grant.permissions });
-    const version = '"' + createHash('sha256').update(JSON.stringify({ data: result, updatedAt: row.updatedAt, grant_version: grant?.session_version, control: control ? { version: control.version, enabled: control.enabled, revoked_before: control.revoked_before } : null })).digest('hex') + '"';
+    const version = '"' + createHash('sha256').update(JSON.stringify({ data: result, updatedAt: row.updatedAt, ...(type === 'student' ? { profile_revision: row.profile_data_revision } : {}), grant_version: grant?.session_version, control: control ? { version: control.version, enabled: control.enabled, revoked_before: control.revoked_before } : null })).digest('hex') + '"';
     return { data: result, version, row, control, grant };
   }
   const publicDetail = ({ data, version }) => ({ data, version });
@@ -66,9 +92,12 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
       await db.query(ADMIN_LOCK, { transaction });
       const actor = await resolveAdminPrincipal(models, claims, { transaction, lock: transaction.LOCK.UPDATE });
       if (!actor) p.fail('Admin Session ถูกเพิกถอนแล้ว', 401);
+      if (!Number.isFinite(claims.exp) || claims.exp <= now() / 1000) p.fail('Admin Session หมดอายุ กรุณาเข้าสู่ระบบใหม่', 401);
       if (permission) p.requirePermission(actor, permission);
       if (!await actor.comparePassword(body.password)) p.fail('รหัสผ่านยืนยันไม่ถูกต้อง', 403);
-      return operation(actor, transaction);
+      const result = await operation(actor, transaction);
+      if (claims.exp <= now() / 1000) p.fail('Admin Session หมดอายุระหว่างดำเนินการ กรุณาเข้าสู่ระบบใหม่', 401);
+      return result;
     });
   }
   async function protectGovernance(transaction) {
@@ -86,15 +115,16 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   async function update(claims, type, id, body, version) {
     return privileged(claims, 'accounts.write', body, ['changes'], async (admin, transaction) => {
       const current = await detail(type, id, transaction); expected(current.version, version);
-      const fields = type === 'student' ? [] : type === 'teacher' ? ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'position']
+      const fields = type === 'student' ? ['first_name', 'last_name'] : type === 'teacher' ? ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'position']
         : type === 'department_staff' ? ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'position'] : ['first_name', 'last_name'];
-      if (!fields.length) p.fail('การแก้ Student Profile เป็น Pending: ต้องผ่าน owner aggregate revision และ validation เดิม', 409);
       p.object(body.changes, fields);
       const changes = {}, values = {};
       for (const [key, value] of Object.entries(body.changes)) {
         values[key] = value === null && !['first_name', 'last_name'].includes(key) ? null : p.text(value, key, type === 'super_admin' || type === 'department_staff' && ['first_name', 'last_name'].includes(key) ? 100 : 255);
+        if (type === 'student' && !isThaiPersonName(values[key])) p.fail('ชื่อและนามสกุลนักศึกษาต้องผ่านกฎชื่อภาษาไทยเดิม');
         changes[key] = { before: current.row[key] ?? null, after: values[key] };
       }
+      if (type === 'student') values.profile_data_revision = Number(current.row.profile_data_revision) + 1;
       await current.row.update(values, { transaction });
       await audit(admin, 'account.update', type, id, changes, transaction);
       return publicDetail(await detail(type, id, transaction));
@@ -102,6 +132,7 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   async function status(claims, type, id, body, version) {
     return privileged(claims, 'accounts.status', body, ['enabled'], async (admin, transaction) => {
+      management.notSelf(admin, type, id);
       if (typeof body.enabled !== 'boolean') p.fail('สถานะต้องเป็น boolean');
       // Owner Profile/Advisor writers lock Student before checking Teacher.
       // This table lock follows that order and closes the assignment race
@@ -125,6 +156,7 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   async function changePermissions(claims, id, body, version, type = 'super_admin') {
     return privileged(claims, 'permissions.write', body, ['permissions'], async (admin, transaction) => {
+      management.notSelf(admin, type, id);
       const value = p.permissions(body.permissions), current = await detail(type, id, transaction); expected(current.version, version);
       const grant = current.grant || (type === 'super_admin' ? current.row : null);
       if (!grant) p.fail('ไม่พบ Admin membership', 404);
@@ -151,8 +183,17 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     });
   }
   async function logs(query) {
-    p.object(query, ['page', 'limit'], { empty: true }); const q = p.listQuery(query);
-    const result = await models.AdminAuditLog.findAndCountAll({ attributes: ['id', 'actor_id', 'action', 'target_type', 'target_id', 'changes', 'createdAt'], order: [['createdAt', 'DESC'], ['id', 'DESC']], limit: q.limit, offset: q.offset });
+    p.object(query, ['page', 'limit', 'action', 'target_type'], { empty: true });
+    const q = p.listQuery(Object.fromEntries(['page', 'limit'].filter(key => query[key] !== undefined).map(key => [key, query[key]])));
+    const actions = ['account.create', 'account.delete', 'account.roles', 'account.update', 'account.status', 'account.permissions', 'membership.status', 'setting.update', 'account.password', 'session.logout'];
+    const targets = ['student', 'teacher', 'department_staff', 'super_admin', 'setting'];
+    const where = {};
+    for (const [key, allowed] of [['action', actions], ['target_type', targets]]) {
+      if (query[key] === undefined || query[key] === 'all') continue;
+      if (typeof query[key] !== 'string' || !allowed.includes(query[key])) p.fail('ตัวกรองประวัติไม่ถูกต้อง');
+      where[key] = query[key];
+    }
+    const result = await models.AdminAuditLog.findAndCountAll({ attributes: ['id', 'actor_id', 'action', 'target_type', 'target_id', 'changes', 'createdAt'], where, order: [['createdAt', 'DESC'], ['id', 'DESC']], limit: q.limit, offset: q.offset });
     return { rows: result.rows, total: result.count, page: q.page, limit: q.limit };
   }
   async function ownPassword(claims, body, version) {
@@ -195,6 +236,7 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   async function membershipStatus(claims, id, body, version) {
     return privileged(claims, 'accounts.status', body, ['enabled'], async (admin, transaction) => {
+      management.notSelf(admin, 'teacher', id);
       if (typeof body.enabled !== 'boolean') p.fail('สถานะต้องเป็น boolean');
       const current = await detail('teacher', id, transaction); expected(current.version, version);
       if (!current.grant) p.fail('ไม่พบ Admin membership', 404);
@@ -205,6 +247,8 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
       return publicDetail(await detail('teacher', id, transaction));
     });
   }
-  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, changePermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout };
+  const management = require('./superAdminManagement.service').createSuperAdminManagement({ models, privileged, detail, publicDetail, expected, audit, protectGovernance, revokeTeacher });
+  const deletion = require('./superAdminDeletion.service').createSuperAdminDeletion({ models, privileged, detail, expected, audit, protectGovernance, notSelf: management.notSelf });
+  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, changePermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
 }
 module.exports = { createSuperAdminService, ADMIN_LOCK };

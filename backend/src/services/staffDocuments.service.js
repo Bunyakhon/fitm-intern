@@ -3,6 +3,8 @@ const { Op, fn, col, where: sqlWhere } = require('sequelize');
 const { uuid, object, page, WorkflowError } = require('../validators/roleWorkflow.validator');
 const { TEMPLATE_VERSION, TITLES, renderDevelopmentLetter } = require('./coopDocumentTemplate');
 const { responseValues, placementEligibility } = require('./companyResponseRules');
+const { reviewReadOptions, normalizeReview } = require('./coopRequestReview.compat');
+const { documentApprovalCompatibility } = require('./coopApprovalSnapshot.compat');
 const ELIGIBLE = ['approved', 'document_issued', 'in_progress'];
 const STUDENT_FIELDS = ['id', 'student_id', 'first_name', 'last_name', 'major', 'email', 'advisor_teacher_id', 'coop_advisor_teacher_id'];
 const DOC_FIELDS = ['id', 'coop_request_id', 'document_type', 'status', 'version', 'document_number', 'metadata', 'snapshot', 'template_version', 'content_sha256', 'generated_at', 'created_by', 'updated_by', 'createdAt', 'updatedAt'];
@@ -41,14 +43,18 @@ function requireComplete(snapshot) {
   if (fields.length) fail(400, 'ไม่สามารถสร้างเอกสารได้ เนื่องจากข้อมูลยังไม่ครบ', { code: 'DOCUMENT_MISSING_DATA', missing_fields: fields });
 }
 const publicDocument = row => Object.fromEntries(DOC_FIELDS.map(key => [key, row.get ? row.get(key) : row[key]]));
-function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {}) {
+function createStaffDocumentsService(m, { render = renderDevelopmentLetter, adminClaims = null } = {}) {
   async function responseSchemaReady(transaction) {
     const [[schema]] = await m.sequelize.query("SELECT to_regclass('company_responses') IS NOT NULL AND to_regclass('company_response_history') IS NOT NULL AS ready", { transaction });
     return schema.ready === true;
   }
   const schemaBlocker = { available: false, code: 'COMPANY_RESPONSE_SCHEMA_REQUIRED', message: 'ระบบยังไม่พร้อมบันทึกผลตอบกลับ ต้องตรวจสอบและติดตั้ง migration 017 โดยผู้ดูแลก่อน' };
   async function requireResponseSchema(transaction) { if (!await responseSchemaReady(transaction)) fail(409, schemaBlocker.message, { code: schemaBlocker.code }); }
-  async function actor(id, transaction) {
+  async function actor(id, transaction, readOnly = false) {
+    if (adminClaims) {
+      if (!readOnly) fail(409, 'การเขียนเอกสารต้องรองรับผู้บันทึก Super Admin ใน Schema ก่อน ไม่บันทึกแทน Staff');
+      return require('./superAdminWorkspaceAccess').authorizeAdminWorkspace(m, adminClaims, { transaction });
+    }
     uuid(id, 'staff id');
     const record = await m.DepartmentStaff.findOne({ where: { id, is_active: true }, attributes: ['id'], transaction, ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) });
     if (!record) fail(403, 'Department staff authorization is required');
@@ -63,9 +69,9 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {
     if (!ELIGIBLE.includes(request.status)) fail(409, 'จัดการเอกสารได้เฉพาะคำร้องที่ผ่านการอนุมัติแล้ว', { code: 'REQUEST_NOT_APPROVED' });
     return { student, request };
   }
-  const reviewInclude = [{ model: m.Teacher, as: 'teacher', attributes: ['id', 'academic_title', 'first_name', 'last_name'] }];
   async function reviews(id, transaction) {
-    return m.CoopRequestReview.findAll({ where: { coop_request_id: id }, attributes: ['id', 'actor_role', 'teacher_id', 'from_status', 'to_status', 'decision', 'reason', 'createdAt'], include: reviewInclude, order: [['created_at', 'ASC'], ['id', 'ASC']], transaction });
+    const rows = await m.CoopRequestReview.findAll({ where: { coop_request_id: id }, ...reviewReadOptions(m), order: [['created_at', 'ASC'], ['id', 'ASC']], transaction });
+    return rows.map(normalizeReview);
   }
   function snapshot(request, student, history) {
     const approval = (role, from, to) => {
@@ -79,7 +85,7 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {
     };
   }
   async function list(staffId, query = {}) {
-    await actor(staffId);
+    await actor(staffId, undefined, true);
     const hasResponseSchema = await responseSchemaReady();
     object(query, ['status', 'search', 'document_status', 'offset', 'limit'], { empty: true });
     const { limit, offset } = page(query);
@@ -103,7 +109,7 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {
       order: [['submitted_at', 'DESC'], ['id', 'ASC']], limit, offset, subQuery: false });
   }
   async function detail(staffId, id) {
-    uuid(id, 'request id'); await actor(staffId);
+    uuid(id, 'request id'); await actor(staffId, undefined, true);
     const request = await m.CoopRequest.findByPk(id, { include: [{ model: m.Student, as: 'student', attributes: STUDENT_FIELDS }, { model: m.CoopRequestDeliveryMethod, as: 'deliveryMethods', attributes: ['method'] }, { model: m.JobPosting, as: 'jobPosting', attributes: ['id', 'title', 'description'] }] });
     if (!request) fail(404, 'ไม่พบคำร้อง');
     const history = await reviews(id);
@@ -117,7 +123,7 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {
     const savedPlacement = documents.find(doc => doc.document_type === 'placement');
     const placementFields = savedPlacement ? missing(savedPlacement.snapshot) : [...new Set([...fields, ...missing(snapshot(request, request.student, history))])];
     if (placement.available && placementFields.length) Object.assign(placement, { available: false, code: 'DOCUMENT_MISSING_DATA', message: 'ข้อมูลเอกสารยังไม่ครบ', missing_fields: placementFields });
-    return { request, reviews: history, documents, revisions, missing_fields: fields, eligible: ELIGIBLE.includes(request.status), company_response: company.response, company_response_history: company.history, company_response_ready: hasResponseSchema, company_response_editable: hasResponseSchema && ELIGIBLE.includes(request.status) && savedCooperation?.status === 'generated' && !documents.some(doc => doc.document_type === 'placement'), placement, template: { version: TEMPLATE_VERSION, official: false, format: 'html' } };
+    return { request, reviews: history, documents, revisions, document_approval_compatibility: documents.map(doc => ({ document_id: doc.id, document_type: doc.document_type, ...documentApprovalCompatibility(doc) })), missing_fields: fields, eligible: ELIGIBLE.includes(request.status), company_response: company.response, company_response_history: company.history, company_response_ready: hasResponseSchema, company_response_editable: hasResponseSchema && ELIGIBLE.includes(request.status) && savedCooperation?.status === 'generated' && !documents.some(doc => doc.document_type === 'placement'), placement, template: { version: TEMPLATE_VERSION, official: false, format: 'html' } };
   }
   const RESPONSE_FIELDS = ['id', 'coop_request_id', 'status', 'responded_at', 'note', 'version', 'department_staff_id', 'cooperation_document_id', 'cooperation_version', 'createdAt', 'updatedAt'];
   const staffInclude = [{ model: m.DepartmentStaff, as: 'staff', attributes: ['id', 'first_name', 'last_name'] }];
@@ -218,7 +224,7 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter } = {
     });
   }
   async function content(staffId, id, documentType, query = {}) {
-    uuid(id, 'request id'); type(documentType); object(query, ['version'], { empty: true }); await actor(staffId);
+    uuid(id, 'request id'); type(documentType); object(query, ['version'], { empty: true }); await actor(staffId, undefined, true);
     const document = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: documentType } });
     if (!document) fail(404, 'ไม่พบเอกสาร');
     let current = document;

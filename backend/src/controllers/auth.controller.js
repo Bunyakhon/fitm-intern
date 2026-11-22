@@ -3,8 +3,7 @@ const models = require("../models");
 const { Student, sequelize } = models;
 const { assertAccountAccess } = require("../services/adminAccountAccess.service");
 const { applicationSession, authorizeActor } = require("../services/unifiedAuth.service");
-const { studentIdFromEmail } = require("../services/studentIdentity");
-const { MAX_PERSON_NAME_LENGTH, isThaiPersonName } = require("../validators/personName.validator");
+const { studentRegistrationValues } = require('../validators/studentRegistration.validator');
 
 // ==============================
 // Register Student
@@ -12,42 +11,8 @@ const { MAX_PERSON_NAME_LENGTH, isThaiPersonName } = require("../validators/pers
 
 exports.registerStudent = async (req, res) => {
   try {
-    const {
-      first_name,
-      last_name,
-      email,
-      password,
-    } = req.body || {};
-
-    // ตรวจข้อมูลที่จำเป็น
-    if (
-      !req.body || Array.isArray(req.body) ||
-      Object.keys(req.body).some(key => !["first_name", "last_name", "email", "password"].includes(key)) ||
-      [email, password].some(value => typeof value !== "string" || !value.trim()) ||
-      email.length > 254 ||
-      password.length < 8 || Buffer.byteLength(password, "utf8") > 72
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "กรุณากรอกข้อมูลให้ครบถ้วน",
-      });
-    }
-
-    for (const [name, label] of [[first_name, "ชื่อ"], [last_name, "นามสกุล"]]) {
-      if (!isThaiPersonName(name)) {
-        const message = typeof name === "string" && [...name.trim()].length > MAX_PERSON_NAME_LENGTH
-          ? `${label}ต้องมีความยาวไม่เกิน ${MAX_PERSON_NAME_LENGTH} อักขระ`
-          : `กรุณากรอก${label}เป็นภาษาไทยเท่านั้น`;
-        return res.status(400).json({ success: false, message });
-      }
-    }
-
-    // Derive the identifier on the server; never accept a client-supplied Student ID.
-    const normalizedEmail = email.trim().toLowerCase();
-    const studentId = studentIdFromEmail(normalizedEmail);
-    if (!studentId) {
-      return res.status(400).json({ success: false, message: "กรุณาใช้อีเมล s ตามด้วยรหัสนักศึกษา 13 หลัก @kmutnb.ac.th หรือโดเมนนักศึกษาเดิมที่ระบบรองรับ" });
-    }
+    const values = studentRegistrationValues(req.body);
+    const { first_name, last_name, password, email: normalizedEmail, student_id: studentId } = values;
 
     // ตรวจอีเมลซ้ำ
     const existingEmail = await Student.findOne({
@@ -96,6 +61,7 @@ exports.registerStudent = async (req, res) => {
       message: "สมัครสมาชิกสำเร็จ",
     });
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({ success: false, message: error.message });
 
     // Sequelize validation
     if (error.name === "SequelizeValidationError") {

@@ -2,7 +2,7 @@ const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflo
 const PERMISSIONS = Object.freeze({
   'topic-exams.manage': 'จัดการเอกสารและตารางสอบหัวข้อโครงการ CO-09',
   'overview.read': 'ดูภาพรวมระบบ', 'accounts.read': 'ดูข้อมูลบัญชีพื้นฐาน',
-  'accounts.write': 'แก้ไขชื่อและตำแหน่งบัญชีที่รองรับ', 'accounts.status': 'เปิด/ปิดบัญชี',
+  'accounts.write': 'เพิ่มและแก้ไขบัญชีที่รองรับ (การลบต้องใช้ accounts.status ร่วมด้วย)', 'accounts.status': 'เปิด/ปิดบัญชีและลบเฉพาะบัญชีที่ไม่มีข้อมูลผูกพัน',
   'permissions.write': 'จัดการสิทธิ์ Super Admin', 'settings.write': 'แก้ไขค่าระบบที่อนุญาต',
   'audit.read': 'ดูประวัติการดำเนินการ',
 });
@@ -32,13 +32,16 @@ function privilegedBody(body, extra = []) {
   return body;
 }
 function listQuery(query, defaultLimit = 25) {
-  object(query, ['search', 'role', 'active', 'page', 'limit'], { empty: true });
+  object(query, ['search', 'role', 'active', 'page', 'limit', 'actor', 'major', 'year', 'department', 'position'], { empty: true });
   const integer = (value, fallback, max) => { if (value === undefined) return fallback; if (typeof value !== 'string' || !/^[1-9]\d{0,5}$/.test(value) || Number(value) > max) fail('Pagination ไม่ถูกต้อง'); return Number(value); };
   const page = integer(query.page, 1, 10000), limit = integer(query.limit, defaultLimit, 100);
   if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 100)) fail('คำค้นหายาวเกินกำหนด');
   const role = query.role || 'all', active = query.active || 'all';
-  if (!['all', 'student', 'teacher', 'department_head', 'department_staff', 'super_admin'].includes(role) || !['all', 'true', 'false'].includes(active)) fail('ตัวกรองไม่ถูกต้อง');
-  return { page, limit, offset: (page - 1) * limit, search: query.search?.trim() || '', role, active };
+  if (!['all', 'student', 'teacher', 'project_advisor', 'department_head', 'department_staff', 'super_admin'].includes(role) || !['all', 'true', 'false'].includes(active)) fail('ตัวกรองไม่ถูกต้อง');
+  const actor = query.actor === undefined ? 'all' : query.actor, major = query.major === undefined ? 'all' : query.major, year = query.year === undefined ? 'all' : query.year;
+  if (!['all', 'student', 'teacher', 'department_staff', 'super_admin'].includes(actor) || !['all', 'IT', 'INE'].includes(major) || !['all', '1', '2', '3', '4'].includes(year)) fail('ตัวกรองประเภทบัญชี/สาขา/ชั้นปีไม่ถูกต้อง');
+  const filterText = key => { const value = query[key]; if (value === undefined) return ''; if (typeof value !== 'string' || value.length > 255) fail('ตัวกรองภาควิชาหรือตำแหน่งไม่ถูกต้อง'); return value.trim(); };
+  return { page, limit, offset: (page - 1) * limit, search: query.search?.trim() || '', role, active, actor, major, year, department: filterText('department'), position: filterText('position') };
 }
 const safeAdmin = row => Object.fromEntries(['id', 'email', 'first_name', 'last_name', 'is_active', 'permissions', 'createdAt', 'updatedAt'].map(key => [key, row[key]]));
 module.exports = { PERMISSIONS, ALL_PERMISSIONS, GOVERNANCE, SETTINGS, fail, developmentOnly, permissions, allowed, requirePermission, strongPassword, settingValue, privilegedBody, listQuery, safeAdmin, object, text, uuid };

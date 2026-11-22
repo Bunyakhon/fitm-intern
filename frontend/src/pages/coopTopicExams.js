@@ -175,5 +175,6 @@ export function mountTopicExams({ document, container, role = 'student', client 
 
 if (typeof document !== 'undefined') {
   const staff = document.body.dataset.workflowRole === 'department_staff';
-  if (staff || document.body.classList.contains('super-admin-page')) mountTopicExams({ document, container: document.getElementById('co09Manager'), role: staff ? 'staff' : 'admin' });
+  // Super Admin mounts this module lazily after its live permission check.
+  if (staff) mountTopicExams({ document, container: document.getElementById('co09Manager'), role: 'staff' });
 }

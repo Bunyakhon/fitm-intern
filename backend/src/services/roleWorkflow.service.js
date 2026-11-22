@@ -18,11 +18,9 @@ const { toSafeDepartmentStaffProfile } = require("./staffAuth.service");
 const {prerequisiteInclude} = require('./coopPrerequisites');
 const { createAcademicService } = require('./coopAcademic.service');
 const { teacherPage } = require('./teacherSearch.service');
+const { ROLE_APPROVAL_STAGES: STAGES } = require('./coopRequestApproval.rules');
+const { reviewReadOptions, normalizeReview } = require('./coopRequestReview.compat');
 
-const STAGES = {
-  teacher: { from: ["advisor_review"], next: "department_head_review" },
-  department_head: { from: ["department_head_review"], next: "approved" },
-};
 const REQUEST_STATUSES = [
   "submitted",
   "staff_review",
@@ -60,9 +58,16 @@ const STUDENT_FIELDS = [
   "coop_advisor_teacher_id",
 ];
 
-function createRoleWorkflowService(m = models) {
+function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
   const academic = createAcademicService(m);
   async function actor(role, id, transaction, lock) {
+    // An Admin read context must never be reused as a Teacher/Staff writer.
+    if (adminClaims && (role !== 'super_admin' || id !== adminClaims.id))
+      throw new WorkflowError('Admin workspace cannot act as another business actor', 403);
+    if (role === 'super_admin') {
+      const { authorizeAdminWorkspace } = require('./superAdminWorkspaceAccess');
+      return authorizeAdminWorkspace(m, adminClaims, { transaction, lock });
+    }
     uuid(id, "actor id");
     const record =
       role === "department_staff"
@@ -120,8 +125,7 @@ function createRoleWorkflowService(m = models) {
   function reviewInclude() {
     return {
       model: m.CoopRequestReview, as: "reviews", separate: true,
-      attributes: ["id", "actor_role", "teacher_id", "from_status", "to_status", "decision", "reason", "createdAt"],
-      include: [{ model: m.Teacher, as: "teacher", attributes: ["id", "academic_title", "first_name", "last_name"] }],
+      ...reviewReadOptions(m),
       order: [["created_at", "ASC"], ["id", "ASC"]],
     };
   }
@@ -167,7 +171,11 @@ function createRoleWorkflowService(m = models) {
       ],
       ...page(query),
     });
-    return academic.attach(role === 'department_staff' ? requests.map(request => ({ ...request.toJSON(), cancellation: cancellationState(request) })) : requests);
+    return academic.attach(requests.map(request => {
+      const row = request.toJSON();
+      return { ...row, ...(row.reviews ? { reviews: row.reviews.map(normalizeReview) } : {}),
+        ...(role === 'department_staff' ? { cancellation: cancellationState(request) } : {}) };
+    }));
   }
   async function requestDetail(role, actorId, id) {
     uuid(id);
@@ -194,17 +202,13 @@ function createRoleWorkflowService(m = models) {
       const reviews = await m.CoopRequestReview.findAll({
         transaction,
         where: { coop_request_id: id },
-        ...(['teacher', 'department_head'].includes(role) ? { attributes: reviewInclude().attributes, include: reviewInclude().include } : {}),
-        ...(role === 'department_staff' ? { include: [
-          { model: m.DepartmentStaff, as: 'staff', attributes: ['id', 'first_name', 'last_name'] },
-          { model: m.Teacher, as: 'teacher', attributes: ['id', 'academic_title', 'first_name', 'last_name'] },
-        ] } : {}),
+        ...reviewReadOptions(m),
         order: [
           ["created_at", "ASC"],
           ["id", "ASC"],
         ],
       });
-      return { request: (await academic.attach([request], { history: true, transaction }))[0], reviews, ...(role === 'department_staff' ? { cancellation: cancellationState(request) } : {}) };
+      return { request: (await academic.attach([request], { history: true, transaction }))[0], reviews: reviews.map(normalizeReview), ...(role === 'department_staff' ? { cancellation: cancellationState(request) } : {}) };
     });
   }
   async function reviewRequest(role, actorId, id, decision, body) {

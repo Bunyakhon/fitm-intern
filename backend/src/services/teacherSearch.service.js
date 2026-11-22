@@ -30,14 +30,15 @@ function filters(query = {}, { allowUnknownYear = false, listPagination = false 
 // All SQL fragments below are fixed server-owned strings. User input is bound.
 // Period predicates share one request row, so historical year+semester cannot
 // accidentally match two different placements for the same student.
-async function teacherPage(m, kind, teacherId, query, hydrate, { studentId } = {}) {
+async function teacherPage(m, kind, teacherId, query, hydrate, { studentId, adminClaims = null } = {}) {
+  if (adminClaims) await require('./superAdminWorkspaceAccess').authorizeAdminWorkspace(m, adminClaims);
   const documents = kind === 'documents';
   const f = filters(query, { allowUnknownYear: documents, listPagination: !documents }), supervised = kind === 'students' || documents, advisor = kind === 'advisor';
   if (!['students', 'advisor', 'coop', 'documents'].includes(kind)) throw new Error('Unsupported teacher list');
   const from = supervised ? 'students s' : advisor
     ? 'coop_project_advisor_requests r JOIN students s ON s.id=r.student_id'
     : 'coop_requests r JOIN students s ON s.id=r.student_id';
-  const scope = supervised ? `s.coop_advisor_teacher_id=$teacher AND s.track='co_op'${documents && studentId ? ' AND s.id=$student' : ''}`
+  const scope = adminClaims ? `s.track='co_op'${documents && studentId ? ' AND s.id=$student' : ''}` : supervised ? `s.coop_advisor_teacher_id=$teacher AND s.track='co_op'${documents && studentId ? ' AND s.id=$student' : ''}`
     : advisor ? 'r.requested_advisor_teacher_id=$teacher' : 's.advisor_teacher_id=$teacher';
   const period = `($year::int IS NULL OR p.academic_year=$year::int) AND ($semester::int IS NULL OR p.semester=$semester::int)`;
   const placement = `SELECT 1 FROM coop_requests cr LEFT JOIN coop_academic_periods p ON p.id=cr.academic_period_id
