@@ -18,6 +18,7 @@ const ACCOUNT_VIEW = `SELECT a.*,a.native_active AND COALESCE(c.enabled,true) AS
  LEFT JOIN public.super_admins g ON a.actor_type='teacher' AND g.teacher_id=a.id`;
 function createSuperAdminService({ models = require('../models'), now = Date.now } = {}) {
   const db = models.sequelize;
+  const lifecycleWriter = require('./teacherAccountLifecycle.service').createTeacherAccountLifecycle(models, now);
   const types = { student: models.Student, teacher: models.Teacher, department_staff: models.DepartmentStaff, super_admin: models.SuperAdmin };
   const select = (sql, replacements = {}, transaction) => db.query(sql, { type: QueryTypes.SELECT, replacements, transaction });
   function model(type) { if (!Object.hasOwn(types, type)) p.fail('ประเภทบัญชีไม่ถูกต้อง'); return types[type]; }
@@ -131,28 +132,111 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     });
   }
   async function status(claims, type, id, body, version) {
+    if (type === 'teacher') return teacherStatus(claims, id, body, version);
     return privileged(claims, 'accounts.status', body, ['enabled'], async (admin, transaction) => {
       management.notSelf(admin, type, id);
       if (typeof body.enabled !== 'boolean') p.fail('สถานะต้องเป็น boolean');
-      // Owner Profile/Advisor writers lock Student before checking Teacher.
-      // This table lock follows that order and closes the assignment race
-      // without changing those workflows. Read-only Student pages still work.
-      if (type === 'teacher') await db.query('LOCK TABLE public.students IN EXCLUSIVE MODE', { transaction });
       const current = await detail(type, id, transaction); expected(current.version, version);
       if (current.data.active === body.enabled) p.fail('สถานะตรงกับข้อมูลปัจจุบันแล้ว กรุณาโหลดใหม่', 409);
-      if (type === 'teacher' && !body.enabled && (current.row.is_department_head
-        || await models.Student.count({ where: { [Op.or]: [{ advisor_teacher_id: id }, { coop_advisor_teacher_id: id }] }, transaction })
-        || await models.CoopProjectAdvisorRequest.count({ where: { requested_advisor_teacher_id: id, status: { [Op.in]: ['pending', 'confirmed'] } }, transaction }))) p.fail('บัญชีมีบทบาท Head/Advisor หรือคำขอที่ปรึกษา ต้องจัดการ workflow เดิมก่อนปิดใช้งาน', 409);
-      if (body.enabled && (type === 'teacher' && current.row.status !== 'active' || type === 'department_staff' && !current.row.is_active) && current.control?.enabled !== false) p.fail('สถานะเดิมใน Actor Model ไม่เปิดใช้งาน ต้องผ่าน workflow เดิมก่อน', 409);
+      if (body.enabled && type === 'department_staff' && !current.row.is_active && current.control?.enabled !== false)
+        p.fail('สถานะเดิมใน Actor Model ไม่เปิดใช้งาน ต้องผ่าน workflow เดิมก่อน', 409);
       const control = current.control || await models.AdminAccountControl.create({ actor_type: type, actor_id: id }, { transaction });
       await control.update({ enabled: body.enabled, revoked_before: Math.floor(now() / 1000), version: control.version + 1 }, { transaction });
       if (type === 'super_admin') await current.row.update({ is_active: body.enabled, session_version: current.row.session_version + 1 }, { transaction });
-      if (type === 'teacher') await current.row.update({ status: body.enabled ? 'active' : 'inactive' }, { transaction });
       if (type === 'department_staff') await current.row.update({ is_active: body.enabled }, { transaction });
       await protectGovernance(transaction);
       await audit(admin, 'account.status', type, id, { active: { before: current.data.active, after: body.enabled } }, transaction);
       return publicDetail(await detail(type, id, transaction));
     });
+  }
+  async function teacherRecoveryState(id, transaction) {
+    let current = await detail('teacher', id, transaction);
+    if (current.control) {
+      await current.control.reload({ transaction, lock: transaction.LOCK.UPDATE });
+      current = await detail('teacher', id, transaction);
+    }
+    if (!models.StaffAccountAuditLog) p.fail('ยังอ่าน Staff Audit สำหรับตรวจการกู้คืนไม่ได้ กรุณาตรวจ Deployment', 503);
+    const central = await models.AdminAuditLog.findOne({ where: { target_type: 'teacher', target_id: id, action: 'account.status' },
+      attributes: ['id','changes','createdAt'], order: [['createdAt','DESC'],['id','DESC']], transaction });
+    const staff = await models.StaffAccountAuditLog.findOne({ where: { target_id: id,
+      action: { [Op.in]: ['CREATE_TEACHER','DEACTIVATE_TEACHER','REACTIVATE_TEACHER'] } },
+      attributes: ['id','action','createdAt'], order: [['createdAt','DESC'],['id','DESC']], transaction });
+    // Expose only relevant status evidence, never arbitrary audit changes/PII.
+    const centralStatus = central ? { id: central.id, at: central.createdAt,
+      before: typeof central.changes?.active?.before === 'boolean' ? central.changes.active.before : null,
+      after: typeof central.changes?.active?.after === 'boolean' ? central.changes.active.after : null } : null;
+    const staffStatus = staff ? { id: staff.id, action: staff.action, at: staff.createdAt } : null;
+    const control = current.control ? { present: true, enabled: current.control.enabled, version: current.control.version,
+      revoked_before: String(current.control.revoked_before) } : { present: false, enabled: null, version: null, revoked_before: null };
+    const origin = !control.present ? 'missing_control' : control.enabled ? 'control_enabled'
+      : centralStatus?.after === false ? 'central_hold' : 'disabled_origin_unknown';
+    const reason = current.row.is_department_head || current.grant
+      ? 'บัญชี Head/Admin ได้รับการป้องกัน ไม่รองรับการกู้คืนผ่านรายการอาจารย์ทั่วไปนี้'
+      : typeof current.row.department !== 'string' || !current.row.department.trim()
+        ? 'ยังไม่ยืนยันภาควิชาของบัญชีเป้าหมาย ไม่อนุญาตให้กู้คืนโดยกำหนดภาควิชาแทน'
+        : current.data.active ? 'บัญชีเปิดใช้งานอยู่แล้ว กรุณาโหลดสถานะล่าสุด' : '';
+    const data = { teacher: current.data, native_status: current.row.status, control, origin,
+      history: { latest_central_status: centralStatus, latest_staff_lifecycle: staffStatus },
+      recovery_available: !reason, recovery_reason: reason, requires_hold_release: control.enabled === false,
+      review_required: !control.present || control.enabled === false };
+    // History is append-only. A new receipt or target/control/grant change
+    // invalidates this review, even if effective active remains unchanged.
+    const version = '"' + createHash('sha256').update(JSON.stringify({ target: current.version, data })).digest('hex') + '"';
+    return { current, data, version };
+  }
+  async function teacherRecoveryPlan(claims, id) {
+    p.developmentOnly();
+    return db.transaction(async transaction => {
+      await db.query("SET LOCAL lock_timeout = '5s'", { transaction });
+      await db.query(ADMIN_LOCK, { transaction });
+      const actor = await resolveAdminPrincipal(models, claims, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!actor || !Number.isFinite(claims.exp) || claims.exp <= now() / 1000) p.fail('Admin Session ถูกเพิกถอนหรือหมดอายุแล้ว', 401);
+      p.requirePermission(actor, 'accounts.read'); p.requirePermission(actor, 'accounts.status');
+      management.notSelf(actor, 'teacher', id);
+      const state = await teacherRecoveryState(id, transaction);
+      if (claims.exp <= now() / 1000) p.fail('Admin Session หมดอายุระหว่างตรวจข้อมูล', 401);
+      return { data: state.data, version: state.version };
+    });
+  }
+  async function teacherStatus(claims, id, body, version, forceReview = false) {
+    return privileged(claims, 'accounts.status', body, ['enabled','reviewed','expected_department','release_control_hold'], async (admin, transaction) => {
+      p.requirePermission(admin, 'accounts.read'); management.notSelf(admin, 'teacher', id);
+      if (typeof body.enabled !== 'boolean' || body.release_control_hold !== undefined && typeof body.release_control_hold !== 'boolean'
+        || body.reviewed !== undefined && typeof body.reviewed !== 'boolean') p.fail('ข้อมูลคำสั่งเปลี่ยนสถานะไม่ถูกต้อง');
+      // Same Student-before-Teacher order as existing advisor/status writers.
+      await db.query('LOCK TABLE public.students IN EXCLUSIVE MODE', { transaction });
+      const state = body.enabled ? await teacherRecoveryState(id, transaction) : null;
+      const current = state ? state.current : await detail('teacher', id, transaction);
+      const needsReview = !!state && (forceReview || state.data.review_required);
+      if (state && (needsReview || version === state.version)) expected(state.version, version);
+      else expected(current.version, version);
+      if (state && !state.data.recovery_available) p.fail(state.data.recovery_reason, 409);
+      if (needsReview && (body.reviewed !== true || body.expected_department !== current.row.department
+        || state.data.requires_hold_release !== (body.release_control_hold === true)))
+        p.fail('กรุณาตรวจสถานะและประวัติของบัญชีนี้ แล้วอนุมัติเปิดในปุ่ม เปิดใช้งานบัญชี ไม่ต้องรอให้เจ้าหน้าที่เปิด Actor ก่อน', 409);
+      if (body.expected_department !== undefined && body.expected_department !== current.row.department)
+        p.fail('ภาควิชาบัญชีเป้าหมายเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่', 409);
+      if (!body.enabled && (current.row.is_department_head
+        || await models.Student.count({ where: { [Op.or]: [{ advisor_teacher_id: id }, { coop_advisor_teacher_id: id }] }, transaction })
+        || await models.CoopProjectAdvisorRequest.count({ where: { requested_advisor_teacher_id: id, status: { [Op.in]: ['pending','confirmed'] } }, transaction })))
+        p.fail('บัญชีมีบทบาท Head/Advisor หรือคำขอที่ปรึกษา ต้องจัดการ workflow เดิมก่อนปิดใช้งาน', 409);
+      const changed = await lifecycleWriter.transition({ teacher: current.row, enabled: body.enabled, authority: 'super_admin',
+        hasAdminMembership: !!current.grant, transaction,
+        releaseControlAuthorized: needsReview && body.reviewed === true && body.release_control_hold === true,
+        missingControlAuthorized: needsReview && body.reviewed === true });
+      await protectGovernance(transaction);
+      await audit(admin, 'account.status', 'teacher', id, { active: { before: current.data.active, after: body.enabled },
+        operation: needsReview ? 'teacher.lifecycle.recover' : body.enabled ? 'teacher.lifecycle.activate' : 'teacher.lifecycle.deactivate',
+        reason: needsReview ? 'ADMIN_REVIEWED_ACCOUNT_RECOVERY' : 'ADMIN_ACCOUNT_STATUS', before: changed.before, after: changed.after,
+        ...(state ? { evidence: { origin: state.data.origin, central_receipt_id: state.data.history.latest_central_status?.id || null,
+          staff_receipt_id: state.data.history.latest_staff_lifecycle?.id || null } } : {}), sessions_revoked: true }, transaction);
+      return { ...publicDetail(await detail('teacher', id, transaction)), sessions_revoked: true, login_required: true };
+    });
+  }
+  async function recoverTeacher(claims, id, body, version) {
+    // Compatibility endpoint; no second state-changing implementation.
+    p.privilegedBody(body, ['reviewed','expected_department','release_control_hold']);
+    return teacherStatus(claims, id, { ...body, enabled: true }, version, true);
   }
   async function changePermissions(claims, id, body, version, type = 'super_admin') {
     return privileged(claims, 'permissions.write', body, ['permissions'], async (admin, transaction) => {
@@ -249,6 +333,6 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   const management = require('./superAdminManagement.service').createSuperAdminManagement({ models, privileged, detail, publicDetail, expected, audit, protectGovernance, revokeTeacher });
   const deletion = require('./superAdminDeletion.service').createSuperAdminDeletion({ models, privileged, detail, expected, audit, protectGovernance, notSelf: management.notSelf });
-  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, changePermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
+  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, teacherRecoveryPlan, recoverTeacher, changePermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
 }
 module.exports = { createSuperAdminService, ADMIN_LOCK };

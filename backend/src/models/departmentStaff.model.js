@@ -17,6 +17,7 @@ module.exports = (sequelize) => {
       const values = { ...this.get() };
       delete values.password_hash;
       delete values.password;
+      delete values.profile_image;
       return values;
     }
   }
@@ -54,6 +55,7 @@ module.exports = (sequelize) => {
       last_name_en: { type: DataTypes.STRING(255), allowNull: true, validate: { is: /^[A-Z]+(?:[ '-][A-Z]+)*$/, len: [1, 255] } },
       position: { type: DataTypes.STRING(255), allowNull: true, validate: { len: [1, 255] } },
       department: { type: DataTypes.STRING(255), allowNull: true, validate: { len: [1, 255] } },
+      profile_image: { type: DataTypes.STRING(255), allowNull: true },
       password_hash: {
         type: DataTypes.STRING,
         allowNull: false,
@@ -75,6 +77,9 @@ module.exports = (sequelize) => {
       tableName: "department_staffs",
       underscored: true,
       timestamps: true,
+      // Private reference is opt-in for the image service. Ordinary account
+      // reads also remain compatible while the additive DDL is pending.
+      defaultScope: { attributes: { exclude: ['profile_image'] } },
       hooks: {
         beforeValidate: async (staff) => {
           if (staff.password) {

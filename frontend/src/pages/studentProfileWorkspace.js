@@ -68,10 +68,21 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
         return value ? (alreadyPrefixed ? "" : prefix) + value : "";
       }).filter(Boolean).join(" ");
   }
-  let currentPreview, registeredPreview, currentAddressHelp, lastGeneratedAddress, rebasingCurrentAddress = false;
+  let currentPreview, registeredPreview, currentAddressHelp, registeredAddressHelp, registeredLegacyDetails, registeredLegacyText, lastGeneratedAddress, rebasingCurrentAddress = false;
   function syncCurrentAddress() {
     const registered = entries.get("address-registered");
-    if (registeredPreview && registered) { capture(registered); registeredPreview.value = fullCurrentAddress(registered.draft.values); }
+    if (registeredPreview && registered) {
+      capture(registered);
+      const legacy = entries.get("address-text-registered");
+      if (legacy) capture(legacy);
+      const generated = fullCurrentAddress(registered.draft.values), original = String(legacy?.draft.values.hometown_address ?? "");
+      registeredPreview.value = generated || original;
+      registeredAddressHelp.textContent = generated ? "สร้างจากช่องย่อยด้านบน โดยไม่เขียนทับข้อความที่อยู่เดิม"
+        : original ? "แสดงข้อความเดิมที่บันทึกไว้ ยังไม่มีที่อยู่แบบแยกส่วน" : "สร้างจากช่องย่อยด้านบน โดยไม่เขียนทับข้อความที่อยู่เดิม";
+      registeredLegacyText.textContent = original;
+      registeredLegacyDetails.hidden = !generated || !original.trim() || addressPart(original) === generated
+        || addressPart(original) === fullCurrentAddress(registered.draft.values, true);
+    }
     const source = entries.get("address-current"), text = entries.get("address-text-current");
     if (rebasingCurrentAddress || !currentPreview || !source || !text) return;
     capture(source);
@@ -693,7 +704,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       if (!entry) return;
       capture(entry); entry.draft.values[field] = value; updateInputs(entry);
       syncCurrentAddress();
-      status(entry.message, "มีการแก้ไขที่ยังไม่บันทึก", "info"); notifyProfileChange(document, "edit");
+      status(entry.message, entry.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "", "info"); notifyProfileChange(document, "edit");
     },
     get busy() { return busy; },
     get savingProfile() { return savingProfile; },
@@ -724,6 +735,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
         else if ((!entry.deleted || entry.draft.revision === ownRevision || entry.draft.revision === result.profile_revision)
           && entry.draft.accept(row || {}, result.profile_revision, { ownRevision })) { updateInputs(entry); clearConflict(entry); }
         if (entry.addressType) entry.id = row?.id;
+        if (!entry.draft.dirty() && entry.message.textContent === "มีการแก้ไขที่ยังไม่บันทึก") status(entry.message, "", "info");
         entry.save.disabled = false; if (entry.message.textContent === "โหลดข้อมูลประวัติก่อนเริ่มแก้ไข") status(entry.message, "ข้อมูลพร้อมแก้ไข");
         for (const input of entry.inputs.values()) input.disabled = !!entry.deleted;
         entry.addressSearch?.refresh();
@@ -808,10 +820,17 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       previewGroup.append(label, currentPreview, currentAddressHelp); group.before(previewGroup);
       syncCurrentAddress();
     } else {
+      // Keep the legacy value in the draft/API mapping without a second editor
+      // or an implicit write. A disclosure preserves access to differing text.
+      const original = text.inputs.get(legacyField);
+      original.readOnly = true; original.closest(".form-group").hidden = true;
       const previewGroup = node("div", undefined, "form-group"), label = node("label", "ตัวอย่างที่อยู่ตามทะเบียนบ้าน");
       registeredPreview = node("textarea"); registeredPreview.id = "profileRegisteredAddressPreview"; registeredPreview.rows = 3; registeredPreview.readOnly = true; label.htmlFor = registeredPreview.id;
-      const help = node("p", "สร้างจากช่องย่อยด้านบน โดยไม่เขียนทับข้อความที่อยู่เดิม", "profile-tab-help"); help.id = "profileRegisteredAddressHelp";
-      registeredPreview.setAttribute("aria-describedby", help.id); previewGroup.append(label, registeredPreview, help);
+      registeredAddressHelp = node("p", "สร้างจากช่องย่อยด้านบน โดยไม่เขียนทับข้อความที่อยู่เดิม", "profile-tab-help"); registeredAddressHelp.id = "profileRegisteredAddressHelp";
+      registeredLegacyDetails = node("details"); registeredLegacyDetails.hidden = true;
+      registeredLegacyText = node("p"); registeredLegacyText.style.whiteSpace = "pre-wrap";
+      registeredLegacyDetails.append(node("summary", "ดูข้อความที่อยู่เดิมที่บันทึกไว้"), registeredLegacyText);
+      registeredPreview.setAttribute("aria-describedby", registeredAddressHelp.id); previewGroup.append(label, registeredPreview, registeredAddressHelp, registeredLegacyDetails);
       text.form.before(previewGroup);
     }
   }

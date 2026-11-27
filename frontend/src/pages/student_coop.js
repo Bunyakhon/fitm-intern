@@ -28,6 +28,7 @@ import {
   updateMyStudentProfile,
   updateStudentInfo,
   uploadStudentProfileImage,
+  deleteStudentProfileImage,
 } from "../api/studentProfile.api.js";
 import { getTeachers } from "../api/teacher.api.js";
 import { getMyCompanyEvaluation, saveMyCompanyEvaluation } from "../api/studentCoop.api.js";
@@ -184,6 +185,9 @@ let currentStudent = null;
 let selectedProfileImageFile = null;
 let selectedProfileImageRevision = null;
 let profileImageObjectUrl = null;
+let selectedProfileImageObjectUrl = null;
+let profileImageLoadSequence = 0;
+let profileImageSessionToken = null;
 
 const profileEditModal =
   document.getElementById("profileEditModal");
@@ -213,11 +217,14 @@ const studentInfoMessage = document.getElementById("studentInfoMessage");
 const profileAvatarButton = document.getElementById("profileAvatarButton");
 const profileAvatarImage = document.getElementById("profileAvatarImage");
 const profileAvatarPlaceholder = document.getElementById("profileAvatarPlaceholder");
+const navProfileImage = document.getElementById("navProfileImage");
+const navProfileImagePlaceholder = document.getElementById("navProfileImagePlaceholder");
 const modalProfileImage = document.getElementById("modalProfileImage");
 const modalProfileImagePlaceholder = document.getElementById("modalProfileImagePlaceholder");
 const profileImageEditorSection = document.getElementById("profileImageEditorSection");
 const profileImageInput = document.getElementById("profileImageInput");
 const uploadProfileImageBtn = document.getElementById("uploadProfileImageBtn");
+const removeProfileImageBtn = document.getElementById("removeProfileImageBtn");
 const profileImageMessage = document.getElementById("profileImageMessage");
 const profilePanel = document.getElementById("panel-profile");
 const profileLoadMessage = document.getElementById("profileLoadMessage");
@@ -314,6 +321,7 @@ async function checkAuthentication() {
 
 async function loadStudentProfile() {
   const loadSequence = typeof studentProfileLoadSequence === "number" ? ++studentProfileLoadSequence : null;
+  const token = getStudentToken();
   setProfileLoading(true);
   profilePanel.dataset.loadState = "loading";
   accountProfileState(document, "loading");
@@ -322,12 +330,14 @@ async function loadStudentProfile() {
   try {
     const result = await getMyStudentProfile();
     if (loadSequence !== null && loadSequence !== studentProfileLoadSequence) return null;
+    if (!token || token !== getStudentToken()) return null;
 
     if (!result.student) {
       throw new Error(
         "ไม่พบข้อมูลประวัตินักศึกษา"
       );
     }
+    profileImageSessionToken = token;
 
     // Capture against the previous snapshot before renderStudent changes it.
     const academicDraft = typeof captureStudentInfoDraft === "function" ? captureStudentInfoDraft() : null;
@@ -466,7 +476,6 @@ function initProfileTabs(tablist, defaultTabId, onSelect = () => {}) {
 const studentProfileTabs = initProfileTabs(document.getElementById("studentProfileTabs"), "profilePersonalTab", id => {
   if (id === "profileDocumentsTab") profileWorkspace?.refreshDocuments();
 });
-const studentProfileEditTabs = initProfileTabs(document.getElementById("studentProfileEditTabs"), "profileEditPersonalTab");
 let profilePdfImport = null;
 const profileWorkspace = typeof mountStudentProfileWorkspace === "function" ? mountStudentProfileWorkspace({
   document, reload: loadStudentProfile,
@@ -500,6 +509,9 @@ function refreshProfileSaveState() {
     if (control) control.disabled = saving || !hasLoadedStudentProfile;
   }
   profileWorkspace?.refreshControls();
+  const imageSessionReady = !!profileImageSessionToken && profileImageSessionToken === getStudentToken();
+  if (uploadProfileImageBtn) uploadProfileImageBtn.disabled = saving || !hasLoadedStudentProfile || !imageSessionReady || !selectedProfileImageFile;
+  if (removeProfileImageBtn) removeProfileImageBtn.disabled = saving || !hasLoadedStudentProfile || !imageSessionReady || !currentStudent?.profile_image;
   const state = profileWorkspace?.savingProfile || isStudentInfoSaving || isStudentProfileSaving ? "saving" : saving ? "working"
     : loadFailed ? "load-error" : profileWorkspace?.hasConflict ? "conflict" : profileWorkspace?.saveFailed ? "error" : profileOutcome === "error" ? "attention"
     : !hasLoadedStudentProfile ? "loading" : dirty ? "unsaved" : profileOutcome === "saved" ? "saved" : "ready";
@@ -524,7 +536,6 @@ for (const type of ["input", "change"]) document.addEventListener(type, event =>
   }
   clearProfileFieldError(event.target);
   profileOutcome = "edit";
-  if (studentInfoForm?.contains(event.target)) showMessage(studentInfoMessage, "มีการแก้ไขที่ยังไม่บันทึก", "info");
   if (document.getElementById("profileEditForm")?.contains(event.target)) showMessage(profileEditMessage, "รูปโปรไฟล์ใช้ปุ่มอัปโหลดรูปเพื่อบันทึกแยก", "info");
   queueMicrotask(refreshProfileSaveState);
 });
@@ -614,6 +625,7 @@ function applyProfileWorkspaceCommit(result, previousRevision) {
     setInputValue("editAge", merged.birth_date ? calculateAge(merged.birth_date) : "");
   }
   if (selectedProfileImageRevision === previousRevision) selectedProfileImageRevision = result.profile_revision;
+  if (studentInfoMessage?.textContent === "มีการแก้ไขที่ยังไม่บันทึก") clearMessage(studentInfoMessage);
   renderStudent(currentStudent); renderStudentProfile(currentStudentProfile); syncCoopPrerequisiteProgram();
 }
 document.querySelector('.sidebar-item[data-target="panel-profile"]')?.addEventListener("click", () => studentProfileTabs?.select("profilePersonalTab"));
@@ -799,54 +811,56 @@ studentAdvisorInput?.addEventListener("change", () => {
 });
 
 function clearProfileImageObjectUrl() {
+  ++profileImageLoadSequence;
   if (profileImageObjectUrl) {
     URL.revokeObjectURL(profileImageObjectUrl);
     profileImageObjectUrl = null;
   }
+  clearSelectedProfileImageUrl();
+  for (const [image, placeholder] of [[profileAvatarImage, profileAvatarPlaceholder], [navProfileImage, navProfileImagePlaceholder], [modalProfileImage, modalProfileImagePlaceholder]]) {
+    setProfileImageTarget(image, placeholder, null);
+  }
+}
+
+function clearSelectedProfileImageUrl() {
+  if (selectedProfileImageObjectUrl) URL.revokeObjectURL(selectedProfileImageObjectUrl);
+  selectedProfileImageObjectUrl = null;
+}
+
+function setProfileImageTarget(image, placeholder, objectUrl) {
+  if (image) {
+    image.onerror = objectUrl ? () => {
+      if (image.getAttribute("src") === objectUrl) setProfileImageTarget(image, placeholder, null);
+    } : null;
+    if (objectUrl) image.src = objectUrl;
+    else image.removeAttribute("src");
+    image.hidden = !objectUrl;
+  }
+  if (placeholder) { placeholder.hidden = !!objectUrl; placeholder.style.display = objectUrl ? "none" : ""; }
+}
+
+function renderCommittedProfileImage() {
+  setProfileImageTarget(profileAvatarImage, profileAvatarPlaceholder, profileImageObjectUrl);
+  setProfileImageTarget(navProfileImage, navProfileImagePlaceholder, profileImageObjectUrl);
+  if (selectedProfileImageFile && !selectedProfileImageObjectUrl) selectedProfileImageObjectUrl = URL.createObjectURL(selectedProfileImageFile);
+  setProfileImageTarget(modalProfileImage, modalProfileImagePlaceholder, selectedProfileImageFile ? selectedProfileImageObjectUrl : profileImageObjectUrl);
 }
 
 function resetProfileImagePreview() {
-  clearProfileImageObjectUrl();
-  if (profileAvatarImage) {
-    profileAvatarImage.onerror = null;
-    profileAvatarImage.removeAttribute("src");
-    profileAvatarImage.hidden = true;
-  }
-  if (profileAvatarPlaceholder) {
-    profileAvatarPlaceholder.hidden = false;
-    profileAvatarPlaceholder.style.display = "flex";
-  }
-  if (modalProfileImage) {
-    modalProfileImage.onerror = null;
-    modalProfileImage.removeAttribute("src");
-    modalProfileImage.hidden = true;
-  }
-  if (modalProfileImagePlaceholder) {
-    modalProfileImagePlaceholder.hidden = false;
-  }
+  if (profileImageObjectUrl) URL.revokeObjectURL(profileImageObjectUrl);
+  profileImageObjectUrl = null;
+  renderCommittedProfileImage();
 }
 
-function showProfileImagePreview(objectUrl) {
-  clearProfileImageObjectUrl();
+function showProfileImagePreview(objectUrl, { selected = false } = {}) {
+  if (selected) {
+    clearSelectedProfileImageUrl(); selectedProfileImageObjectUrl = objectUrl;
+    setProfileImageTarget(modalProfileImage, modalProfileImagePlaceholder, objectUrl);
+    return;
+  }
+  if (profileImageObjectUrl) URL.revokeObjectURL(profileImageObjectUrl);
   profileImageObjectUrl = objectUrl;
-  const fallback = () => { if (profileImageObjectUrl === objectUrl) resetProfileImagePreview(); };
-  if (profileAvatarImage) {
-    profileAvatarImage.onerror = fallback;
-    profileAvatarImage.src = objectUrl;
-    profileAvatarImage.hidden = false;
-  }
-  if (profileAvatarPlaceholder) {
-    profileAvatarPlaceholder.hidden = true;
-    profileAvatarPlaceholder.style.display = "none";
-  }
-  if (modalProfileImage) {
-    modalProfileImage.onerror = fallback;
-    modalProfileImage.src = objectUrl;
-    modalProfileImage.hidden = false;
-  }
-  if (modalProfileImagePlaceholder) {
-    modalProfileImagePlaceholder.hidden = true;
-  }
+  renderCommittedProfileImage();
 }
 
 function profileRequestDiagnostic(error) {
@@ -857,16 +871,20 @@ function profileRequestDiagnostic(error) {
 }
 
 async function loadProfileImage(hasProfileImage) {
-  if (selectedProfileImageFile) return; // Refresh must preserve the selected preview and its snapshot.
+  const ticket = ++profileImageLoadSequence, token = getStudentToken(), reference = currentStudent?.profile_image;
+  if (!token || token !== profileImageSessionToken) return false;
   if (!hasProfileImage) {
     resetProfileImagePreview();
-    return;
+    return true;
   }
 
   try {
     const image = await getStudentProfileImage();
+    if (ticket !== profileImageLoadSequence || token !== getStudentToken() || reference !== currentStudent?.profile_image) return false;
     showProfileImagePreview(URL.createObjectURL(image));
+    return true;
   } catch (error) {
+    if (ticket !== profileImageLoadSequence || token !== getStudentToken()) return false;
     console.error("LOAD PROFILE IMAGE ERROR:", profileRequestDiagnostic(error));
 
     if (error.status === 401) {
@@ -876,6 +894,7 @@ async function loadProfileImage(hasProfileImage) {
     }
 
     resetProfileImagePreview();
+    return false;
   }
 }
 
@@ -892,24 +911,25 @@ function setStudentInfoButtonState(button, isLoading, loadingLabel, defaultLabel
   notifyProfileChange(document);
 }
 
-async function uploadSelectedProfileImage() {
+async function uploadSelectedProfileImage({ remove = false } = {}) {
   if (isProfileImageUploading || isStudentProfileSaving || (typeof isStudentInfoSaving !== "undefined" && isStudentInfoSaving) || (typeof profileWorkspace !== "undefined" && profileWorkspace?.busy) || (typeof profilePdfImport !== "undefined" && profilePdfImport?.busy)) {
     return;
   }
 
   const token = getStudentToken();
-  if (!token) {
+  if (!token || token !== profileImageSessionToken) {
     redirectToLogin();
     return;
   }
 
-  if (!selectedProfileImageFile) {
+  if (!remove && !selectedProfileImageFile) {
     showMessage(profileImageMessage, "กรุณาเลือกรูปโปรไฟล์", "error");
     return;
   }
 
   const formData = new FormData();
-  formData.append("profile_image", selectedProfileImageFile);
+  if (!remove) formData.append("profile_image", selectedProfileImageFile);
+  const revision = remove ? studentProfileRevision : selectedProfileImageRevision;
   isProfileImageUploading = true;
   if (typeof studentProfileLoadSequence === "number") ++studentProfileLoadSequence;
   clearMessage(profileImageMessage);
@@ -922,24 +942,31 @@ async function uploadSelectedProfileImage() {
   );
 
   try {
-    const result = await uploadStudentProfileImage(formData, selectedProfileImageRevision);
-    if (typeof profileWorkspace !== "undefined") profileWorkspace?.acceptSnapshot(result, { ownRevision: selectedProfileImageRevision });
-    studentProfileRevision = result.profile_revision;
+    const result = remove ? await deleteStudentProfileImage(revision) : await uploadStudentProfileImage(formData, revision);
+    if (token !== getStudentToken()) return;
+    if (!result?.student || !result.profile_revision) throw new Error("ยังยืนยันผลบันทึกรูปไม่ได้ กรุณาโหลดประวัติล่าสุด Draft ยังอยู่");
+    // A photo is an aggregate mutation too. Advance every local baseline from
+    // exactly its submitted revision, preserving unsaved fields and real conflicts.
+    applyProfileWorkspaceCommit(result, revision);
+    profileWorkspace?.acceptSnapshot(result, { ownRevision: revision });
 
     selectedProfileImageFile = null;
     selectedProfileImageRevision = null;
+    const selectedPreview = selectedProfileImageObjectUrl;
+    selectedProfileImageObjectUrl = null;
     if (profileImageInput) {
       profileImageInput.value = "";
     }
-    currentStudent = {
-      ...(currentStudent || {}),
-      profile_image: result.profile_image || true,
-    };
-    await loadProfileImage(true);
-    showMessage(profileImageMessage, "อัปโหลดรูปโปรไฟล์สำเร็จ", "success");
+    if (remove) { if (selectedPreview) URL.revokeObjectURL(selectedPreview); resetProfileImagePreview(); }
+    else if (selectedPreview) showProfileImagePreview(selectedPreview);
+    const loaded = await loadProfileImage(Boolean(result.student.profile_image));
+    if (token !== getStudentToken()) return;
+    const message = remove ? "นำรูปโปรไฟล์ออกแล้ว" : "อัปโหลดรูปโปรไฟล์สำเร็จ";
+    showMessage(profileImageMessage, loaded ? message : message + " แต่ยังโหลดรูปแสดงผลไม่ได้ กรุณาเปิดประวัติอีกครั้ง", loaded ? "success" : "info");
     notifyProfileChange(document, "saved");
-    showToast("อัปโหลดรูปโปรไฟล์สำเร็จ", "success");
+    showToast(message, "success");
   } catch (error) {
+    if (token !== getStudentToken()) return;
     console.error("UPLOAD PROFILE IMAGE ERROR:", profileRequestDiagnostic(error));
 
     if (error.status === 401) {
@@ -951,10 +978,11 @@ async function uploadSelectedProfileImage() {
     showMessage(profileImageMessage, error.message || "ไม่สามารถอัปโหลดรูปโปรไฟล์ได้", "error");
     if (error.status === 409) {
       showConfirmModal({
-        title: "ตรวจสอบประวัติล่าสุดก่อนอัปโหลดรูป",
-        message: "ข้อมูลเปลี่ยนจากหน้าต่างอื่น รูปที่เลือกยังอยู่ ต้องการโหลดข้อมูลล่าสุดและใช้รูปนี้ในการอัปโหลดครั้งถัดไปหรือไม่?",
+        title: "ตรวจสอบประวัติล่าสุดก่อนจัดการรูป",
+        message: "ข้อมูลเปลี่ยนจากหน้าต่างอื่น Draft และรูปที่เลือกยังอยู่ ต้องการโหลดข้อมูลล่าสุดเพื่อตรวจสอบก่อนดำเนินการอีกครั้งหรือไม่?",
         confirmLabel: "โหลดล่าสุดและเก็บรูปที่เลือก",
         onConfirm: async () => {
+          if (token !== getStudentToken()) return;
           const latest = await loadStudentProfile();
           if (!latest || !studentProfileRevision) throw new Error("โหลดไม่สำเร็จ รูปที่เลือกยังอยู่");
           selectedProfileImageRevision = studentProfileRevision;
@@ -970,6 +998,7 @@ async function uploadSelectedProfileImage() {
       "",
       '<i class="fa-solid fa-cloud-arrow-up"></i>อัปโหลดรูป'
     );
+    refreshProfileSaveState();
   }
 }
 
@@ -1105,6 +1134,7 @@ profileImageInput?.addEventListener("change", () => {
     selectedProfileImageFile = null;
     selectedProfileImageRevision = null;
     uploadProfileImageBtn.disabled = true;
+    clearSelectedProfileImageUrl(); renderCommittedProfileImage(); notifyProfileChange(document);
     return;
   }
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
@@ -1113,6 +1143,7 @@ profileImageInput?.addEventListener("change", () => {
     selectedProfileImageRevision = null;
     uploadProfileImageBtn.disabled = true;
     showMessage(profileImageMessage, "รองรับเฉพาะ JPG, PNG และ WEBP", "error");
+    clearSelectedProfileImageUrl(); renderCommittedProfileImage();
     return;
   }
   if (file.size > 5 * 1024 * 1024) {
@@ -1121,13 +1152,15 @@ profileImageInput?.addEventListener("change", () => {
     selectedProfileImageRevision = null;
     uploadProfileImageBtn.disabled = true;
     showMessage(profileImageMessage, "ขนาดรูปต้องไม่เกิน 5 MB", "error");
+    clearSelectedProfileImageUrl(); renderCommittedProfileImage();
     return;
   }
 
   selectedProfileImageFile = file;
   selectedProfileImageRevision = studentProfileRevision;
-  showProfileImagePreview(URL.createObjectURL(file));
+  showProfileImagePreview(URL.createObjectURL(file), { selected: true });
   uploadProfileImageBtn.disabled = false;
+  notifyProfileChange(document, "edit");
 });
 
 document.getElementById("editBirthDate")?.addEventListener("change", () => {
@@ -1135,8 +1168,14 @@ document.getElementById("editBirthDate")?.addEventListener("change", () => {
 });
 
 uploadProfileImageBtn?.addEventListener("click", uploadSelectedProfileImage);
+removeProfileImageBtn?.addEventListener("click", () => {
+  if (removeProfileImageBtn.disabled) return;
+  const token = getStudentToken();
+  showConfirmModal({ title: "นำรูปโปรไฟล์ออก?", message: "รูปในหน้าประวัติและ Navbar จะกลับเป็นรูปเริ่มต้น ข้อมูลประวัติที่ยังไม่บันทึกยังอยู่", confirmLabel: "นำรูปออก",
+    onConfirm: () => { if (token && token === getStudentToken()) return uploadSelectedProfileImage({ remove: true }); } });
+});
 studentInfoForm?.addEventListener("submit", event => { event.preventDefault(); profileWorkspace?.saveAll(); });
-window.addEventListener("beforeunload", clearProfileImageObjectUrl);
+window.addEventListener("pagehide", clearProfileImageObjectUrl);
 
 function renderStudent(student) {
   renderProfileAdvisors(document, student, { loaded: isAdvisorLoaded, request: projectAdvisorRequest, confirmed: confirmedProjectAdvisor });
@@ -1438,7 +1477,6 @@ function openProfileEditModal() {
   studentProfileDraft = new StudentProfileDraft(readProfileInputs(document), studentProfileRevision);
   writeProfileInputs(document, profileWorkspace?.profileValues() || {});
 
-  studentProfileEditTabs?.select(studentProfileTabs?.activeId === "profileContactTab" ? "profileEditContactTab" : "profileEditPersonalTab");
 
   clearMessage(
     profileEditMessage
@@ -1457,7 +1495,7 @@ function openProfileEditModal() {
   document.body.style.overflow =
     "hidden";
 
-  document.getElementById(studentProfileEditTabs?.activeId)?.focus();
+  profileImageInput?.focus();
 }
 
 function closeProfileModal() {
@@ -1479,7 +1517,6 @@ function closeProfileModal() {
 
 function openProfileImageEditor() {
   openProfileEditModal();
-  studentProfileEditTabs?.select("profileEditPersonalTab");
 
   window.setTimeout(() => {
     profileImageEditorSection?.scrollIntoView({
@@ -1722,7 +1759,7 @@ async function saveStudentProfile() {
   } catch (error) {
     if (error.field) {
       const input = document.getElementById(PROFILE_INPUTS[error.field]);
-      if (input) { studentProfileEditTabs?.select(input.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby")); profileFieldError(input, error.message); }
+      if (input) { revealProfileSection(input); profileFieldError(input, error.message); }
     }
     showMessage(profileEditMessage, error.message, "error");
     return;
@@ -1787,11 +1824,6 @@ window.addEventListener("beforeunload", event => {
 });
 
 document.getElementById("profileEditForm")?.addEventListener("submit", event => event.preventDefault());
-document.getElementById("profileModalContactLink")?.addEventListener("click", () => {
-  closeProfileModal(); studentProfileTabs?.select("profileContactTab");
-  const section = document.getElementById("profileContactExtras");
-  revealProfileSection(section); section?.querySelector("input, select, textarea")?.focus();
-});
 
 profileAvatarButton?.addEventListener("click", openProfileImageEditor);
 document.getElementById("profileChangePhoto")?.addEventListener("click", openProfileImageEditor);
@@ -1940,7 +1972,8 @@ function clearAuthentication(options) {
       if (sessionStorage.getItem("token") !== null || localStorage.getItem("token") !== null) return false;
     } catch { return false; }
   } else if (!clearStudentSession(options)) return false;
-  for (const cleanup of [revokeStudentProjectSession, () => mentorStatusSync.setActive(false), () => mentorLoadController?.abort(), () => studentOverview.clear()]) {
+  profileImageSessionToken = null;
+  for (const cleanup of [clearProfileImageObjectUrl, revokeStudentProjectSession, () => mentorStatusSync.setActive(false), () => mentorLoadController?.abort(), () => studentOverview.clear()]) {
     try { cleanup(); } catch { /* Keep clearing the remaining Student UI state. */ }
   }
   return true;
@@ -1948,6 +1981,9 @@ function clearAuthentication(options) {
 
 function handleStudentSessionChange() {
   if (studentLogoutCompleted) { redirectToLogin(); return; }
+  profileImageSessionToken = null;
+  clearProfileImageObjectUrl();
+  notifyProfileChange(document);
   revokeStudentProjectSession();
   invalidateJobMatchingSource();
   resetJobBrowser();

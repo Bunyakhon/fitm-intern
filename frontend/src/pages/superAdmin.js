@@ -59,6 +59,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     drawer(false);
     if (!preserveTopic) { topicManager?.revoke(); topicManager = null; get('co09Manager').replaceChildren(); delete get('co09Manager').dataset.co09Mounted; }
     get('adminEditorForm').reset(); get('adminEditorFields').replaceChildren(); editor.close(); closeConfirmation?.();
+    delete document.body.dataset.adminLifecycleIntent;
     for (const id of ['adminStats', 'adminUsers', 'adminDetailBody', 'adminSelf', 'adminAudit', 'adminPermissionList', 'adminSettings', 'adminDistribution', 'adminPending', 'adminQuickActions', 'adminRecent', 'adminDataModules', 'adminRoles']) get(id).replaceChildren();
     get('adminAccountDetail').hidden = true; get('adminName').textContent = 'กรุณาเข้าสู่ระบบใหม่';
     get('adminTeacherDashboard').hidden = true; get('adminUpdated').textContent = ''; access();
@@ -80,10 +81,16 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     const ticket = ++detailSerial; selected = null; management.invalidate(); directory.detailLoading();
     try { const result = await request(`/accounts/${type}/${id}`); if (ticket !== detailSerial || active !== 'accounts' || getToken() !== token) return; selected = result; directory.detailReady(result.data, fields(result.data), catalogue);
       get('adminEditAccount').hidden = !has('accounts.write'); get('adminToggleAccount').hidden = !has('accounts.status'); get('adminToggleAccount').textContent = result.data.active ? 'ปิดใช้งานบัญชี' : 'เปิดใช้งานบัญชี';
+      const teacherRecovery = type === 'teacher' && !result.data.active;
+      get('adminRecoverTeacher').hidden = !teacherRecovery || !has('accounts.read') || !has('accounts.status');
+      get('adminRecoverTeacher').disabled = false;
+      if (teacherRecovery) get('adminToggleAccount').hidden = true;
+      get('adminToggleAccount').classList.toggle('lifecycle-warning', type === 'teacher' && result.data.active);
+      get('adminToggleAccount').classList.toggle('lifecycle-success', type === 'teacher' && !result.data.active);
       get('adminEditPermissions').hidden = !(type === 'super_admin' || result.data.admin_grant_id) || !has('permissions.write'); get('adminEditPermissions').disabled = !catalogue;
       get('adminToggleMembership').hidden = !result.data.admin_grant_id || !has('accounts.status'); get('adminToggleMembership').textContent = result.data.admin_enabled ? 'ระงับสิทธิ์ผู้ดูแล' : 'เปิดสิทธิ์ผู้ดูแล';
       const own = result.data.actor_type === me.data.actor_type && result.data.id === me.data.id;
-      if (own) { get('adminEditPermissions').hidden = get('adminToggleMembership').hidden = get('adminToggleAccount').hidden = true; }
+      if (own) { get('adminEditPermissions').hidden = get('adminToggleMembership').hidden = get('adminToggleAccount').hidden = get('adminRecoverTeacher').hidden = true; }
       management.controls(); get('adminAccountNotice').textContent = type === 'student' ? 'แก้ไขเฉพาะชื่อไทยของบัญชีพร้อมเพิ่ม Profile Revision; ข้อมูล Profile อื่นคงใช้ owner workflow / Draft / If-Match เดิม' : 'ใช้บัญชีเดิม แยก Head flag และ Super Admin membership; ไม่ย้ายตัวตนข้าม Actor'; get('adminAccountDetail').focus();
     } catch (error) { if (ticket === detailSerial) { directory.detailError(error, () => openAccount(type, id)); failure(error); } }
   }
@@ -154,8 +161,9 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     drawer(false); if (me) { get('adminMain').focus({ preventScroll: true }); return load(); }
     resetPanel(active, 'กำลังตรวจสอบสิทธิ์...');
   }
-  function beginEdit(title, description, specs, action) {
+  function beginEdit(title, description, specs, action, { lifecycleIntent = '' } = {}) {
     if (writing) return; directory.close(); editAction = action; get('adminEditorForm').reset(); get('adminEditorFields').replaceChildren(); get('adminEditorError').textContent = ''; get('adminEditorTitle').textContent = title; get('adminEditorDescription').textContent = description;
+    document.body.dataset.adminLifecycleIntent = lifecycleIntent;
     for (const spec of specs) {
       const label = el('label', spec.label), input = el(spec.type === 'select' ? 'select' : 'input'); input.name = spec.key; input.required = !!spec.required;
       if (spec.type === 'select') { for (const [value, text] of spec.options) { const option = el('option', text); option.value = value; input.append(option); } if (spec.value) input.value = spec.value; }
@@ -166,9 +174,21 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     editor.showModal();
   }
   function formValues() { return Object.fromEntries([...get('adminEditorFields').querySelectorAll('input,select')].map(input => [input.name, input.type === 'checkbox' ? input.checked : input.type === 'password' ? input.value : input.value.trim() || null])); }
+  async function refreshLifecycleSummary() {
+    if (!has('overview.read')) return;
+    const ticket = serial, sessionToken = getToken(), actor = me;
+    const live = () => ticket === serial && sessionToken === getToken() && me === actor && has('overview.read');
+    get('adminStats').setAttribute('aria-busy', 'true');
+    try { const summary = await request('/overview'); if (live()) view.overview(summary); }
+    catch (error) {
+      if (!live()) return;
+      if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') { failure(error); return; }
+      for (const id of ['adminStats','adminDistribution','adminPending']) view.empty(id, 'เปลี่ยนสถานะบัญชีแล้ว แต่ยังโหลดข้อมูลสรุปล่าสุดไม่ได้ กรุณาเปิดภาพรวมอีกครั้ง');
+    } finally { if (live()) get('adminStats').setAttribute('aria-busy', 'false'); }
+  }
   get('adminEditorForm').addEventListener('submit', event => {
     event.preventDefault(); if (writing || !editAction) return;
-    let password = get('adminConfirmPassword').value, accountsRefreshed = false; const values = formValues(), action = editAction;
+    let password = get('adminConfirmPassword').value, accountsRefreshed = false; const values = formValues(), action = editAction, lifecycleIntent = document.body.dataset.adminLifecycleIntent;
     const description = get('adminEditorDescription').textContent + (values.actor_type ? ` บัญชีเป้าหมาย: ${roles[values.actor_type]} · ${values.first_name || ''} ${values.last_name || ''} · ${values.email || ''}${values.actor_type === 'student' && values.student_id_preview ? ` · รหัสนักศึกษา ${values.student_id_preview}` : ''}` : '');
     if (values.new_password !== undefined && values.new_password !== values.confirm_password) { get('adminEditorError').textContent = 'ยืนยันรหัสผ่านใหม่ไม่ตรงกัน'; return; }
     if (values.initial_password !== undefined && values.initial_password !== values.confirm_initial_password) { get('adminEditorError').textContent = 'ยืนยันรหัสผ่านบัญชีใหม่ไม่ตรงกัน'; return; }
@@ -177,19 +197,59 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     if (values.actor_type && values.actor_type !== 'student' && !values.department) { get('adminEditorError').textContent = 'กรุณาระบุภาควิชาของบัญชีบุคลากร'; return; }
     if (values.role === 'super_admin' && values.enabled && !values.target_password) { get('adminEditorError').textContent = 'กรุณายืนยันรหัสผ่านเจ้าของ Teacher ก่อนให้สิทธิ์ Super Admin'; return; }
     get('adminConfirmPassword').value = ''; get('adminEditorFields').replaceChildren(); editor.close(); writing = true;
-    closeConfirmation = confirm({ title: 'ยืนยันการเปลี่ยนแปลง', message: description + ' การดำเนินการนี้จะบันทึกประวัติ', returnFocus: active === 'accounts' ? get('adminAccountTabs').querySelector('[aria-selected="true"]') : get('adminReload'), onClose: () => { password = ''; for (const key of Object.keys(values)) values[key] = null; writing = false; closeConfirmation = null; if (me && !accountsRefreshed) navigate(); }, onConfirm: async () => {
+    closeConfirmation = confirm({ title: 'ยืนยันการเปลี่ยนแปลง', message: description + ' การดำเนินการนี้จะบันทึกประวัติ', confirmLabel: lifecycleIntent === 'activate' ? 'เปิดใช้งานบัญชี' : lifecycleIntent === 'deactivate' ? 'ปิดใช้งานบัญชี' : 'ยืนยัน', returnFocus: active === 'accounts' ? get('adminAccountTabs').querySelector('[aria-selected="true"]') : get('adminReload'), onClose: () => { password = ''; for (const key of Object.keys(values)) values[key] = null; writing = false; closeConfirmation = null; delete document.body.dataset.adminLifecycleIntent; if (me && !accountsRefreshed) navigate(); }, onConfirm: async () => {
       if (getToken() !== token) { password = ''; signedOut(); return; }
-      try { const result = await action(password, values); toast('บันทึกการเปลี่ยนแปลงแล้ว', 'success'); if (result?.sign_in_required) { password = ''; signedOut(); return; } if (active === 'accounts') { if (result?.data?.id === me?.data.id && result.data.actor_type === me.data.actor_type) { me = result; get('adminName').textContent = [result.data.first_name, result.data.last_name].filter(Boolean).join(' ') || 'Super Admin'; } await load(); accountsRefreshed = true; } else await boot(); }
-      catch (error) { if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') { password = ''; signedOut(); return; } if (error.status === 409) toast('ข้อมูลเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่', 'warning'); throw error; }
+      try { const result = await action(password, values); toast('บันทึกการเปลี่ยนแปลงแล้ว', 'success'); if (result?.sign_in_required) { password = ''; signedOut(); return; } if (active === 'accounts') { if (result?.data?.id === me?.data.id && result.data.actor_type === me.data.actor_type) { me = result; get('adminName').textContent = [result.data.first_name, result.data.last_name].filter(Boolean).join(' ') || 'Super Admin'; } await load(); accountsRefreshed = true; if (lifecycleIntent) await refreshLifecycleSummary(); } else await boot(); }
+      catch (error) { if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') { password = ''; signedOut(); return; } if (error.status === 409) toast(lifecycleIntent ? error.message || 'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่' : 'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่', 'warning'); throw error; }
     } });
   });
-  get('adminEditorCancel').addEventListener('click', () => editor.close()); editor.addEventListener('close', () => { get('adminEditorForm').reset(); get('adminEditorFields').replaceChildren(); editAction = null; if (!writing && active === 'accounts') get('adminAccountTabs').querySelector('[aria-selected="true"]')?.focus({ preventScroll: true }); });
+  get('adminEditorCancel').addEventListener('click', () => editor.close()); editor.addEventListener('close', () => { get('adminEditorForm').reset(); get('adminEditorFields').replaceChildren(); editAction = null; if (!writing) delete document.body.dataset.adminLifecycleIntent; if (!writing && active === 'accounts') get('adminAccountTabs').querySelector('[aria-selected="true"]')?.focus({ preventScroll: true }); });
   get('adminEditAccount').addEventListener('click', () => {
     if (!selected) return; const current = selected, data = current.data;
     const keys = data.actor_type === 'teacher' ? ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'position'] : data.actor_type === 'department_staff' ? ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'position'] : ['first_name', 'last_name'];
     beginEdit('แก้ไขข้อมูลบัญชี', `เปลี่ยนข้อมูลพื้นฐานของ ${data.email || data.id}`, keys.map(key => ({ key, label: labels[key], value: data[key], required: ['first_name', 'last_name'].includes(key), max: ['first_name', 'last_name'].includes(key) && data.actor_type !== 'teacher' ? 100 : 255 })), (password, changes) => request(`/accounts/${data.actor_type}/${data.id}`, { method: 'PATCH', version: current.version, body: { password, confirmed: true, changes } }));
   });
-  get('adminToggleAccount').addEventListener('click', () => { if (!selected) return; const current = selected, data = current.data; beginEdit('เปลี่ยนสถานะบัญชี', `${data.active ? 'ปิด' : 'เปิด'}ใช้งาน ${data.email || data.id} · Session เดิมจะใช้ต่อไม่ได้`, [], password => request(`/accounts/${data.actor_type}/${data.id}/status`, { method: 'POST', version: current.version, body: { password, confirmed: true, enabled: !data.active } })); });
+  get('adminToggleAccount').addEventListener('click', () => { if (!selected || writing) return; const current = selected, data = current.data;
+    if (data.actor_type === 'teacher' && !data.active) { get('adminRecoverTeacher').click(); return; }
+    const description = data.actor_type === 'teacher' ? `${data.active ? 'ปิด' : 'เปิด'}ใช้งานบัญชี ${[data.first_name,data.last_name].filter(Boolean).join(' ')} · ${data.email || data.id} · Session เดิมจะใช้ต่อไม่ได้` : `${data.active ? 'ปิด' : 'เปิด'}ใช้งาน ${data.email || data.id} · Session เดิมจะใช้ต่อไม่ได้`;
+    beginEdit('เปลี่ยนสถานะบัญชี', description, [], password => request(`/accounts/${data.actor_type}/${data.id}/status`, { method: 'POST', version: current.version, body: { password, confirmed: true, enabled: !data.active } }), { lifecycleIntent: data.actor_type === 'teacher' ? data.active ? 'deactivate' : 'activate' : '' }); });
+  get('adminRecoverTeacher').addEventListener('click', async () => {
+    if (writing || !selected || selected.data.actor_type !== 'teacher' || selected.data.active || !has('accounts.read') || !has('accounts.status')) return;
+    const current = selected, ticket = detailSerial, sessionToken = getToken(), button = get('adminRecoverTeacher');
+    if (button.disabled) return;
+    button.disabled = true; get('adminAccountNotice').textContent = 'กำลังตรวจสถานะบัญชีก่อนเปิดใช้งาน...';
+    const live = () => getToken() === sessionToken && sessionToken === token && selected === current && ticket === detailSerial && active === 'accounts' && !writing;
+    try {
+      const response = await request(`/accounts/teacher/${current.data.id}/recovery`); if (!live()) return;
+      const plan = response.data;
+      if (typeof response.version !== 'string' || plan?.teacher?.id !== current.data.id || typeof plan.recovery_available !== 'boolean' || typeof plan.review_required !== 'boolean' || !plan.control || !plan.history) throw Error('ยังยืนยันสถานะบัญชีไม่ได้ กรุณาโหลดรายละเอียดใหม่');
+      if (!plan.recovery_available) { get('adminAccountNotice').textContent = plan.recovery_reason; return; }
+      const teacher = plan.teacher, central = plan.history.latest_central_status, staff = plan.history.latest_staff_lifecycle;
+      const origins = { central_hold: 'พบประวัติระงับส่วนกลางล่าสุด', disabled_origin_unknown: 'Control ปิดอยู่ แต่ยังยืนยันผู้สั่งไม่ได้', missing_control: 'ไม่มี Control record ต้องอนุมัติสร้างพร้อมกู้คืน', control_enabled: 'Central Control อนุญาต แต่ Actor Status ยังปิด' };
+      const controlLabel = plan.control.present ? plan.control.enabled ? 'อนุญาต' : 'ปิด' : 'ไม่มีข้อมูล';
+      const description = `เปิดบัญชี ${[teacher.first_name,teacher.last_name].filter(Boolean).join(' ')} · ${teacher.email} · ภาควิชา ${teacher.department}\n${plan.review_required ? `${origins[plan.origin] || 'ต้องตรวจสอบสถานะ'} ตรวจประวัติและยืนยันเฉพาะบัญชีนี้ ไม่ถือว่าการไม่มี Audit คือ Staff สั่งปิด\n` : ''}ไม่เปลี่ยนรหัสผ่าน บทบาท หรือภาควิชา และ Session เดิมต้องใช้ต่อไม่ได้`;
+      const specs = [
+        { key: 'target_name', label: 'ชื่อบัญชีเป้าหมาย', value: [teacher.first_name,teacher.last_name].filter(Boolean).join(' '), readOnly: true },
+        { key: 'target_email', label: 'อีเมลบัญชีเป้าหมาย', value: teacher.email, readOnly: true },
+        { key: 'target_role', label: 'บทบาทบัญชีเป้าหมาย', value: roles[teacher.role] || roles[teacher.actor_type] || teacher.actor_type, readOnly: true },
+        { key: 'protected_flags', label: 'ขอบเขตการกู้คืน', value: 'อาจารย์ทั่วไป ไม่ใช่ Head และไม่มี Admin Membership', readOnly: true },
+        { key: 'expected_department', label: 'ภาควิชาที่ตรวจสอบ', value: teacher.department, readOnly: true },
+        { key: 'native_status', label: 'Teacher.status', value: plan.native_status, readOnly: true },
+        { key: 'control_state', label: 'Central Control', value: controlLabel, readOnly: true },
+        { key: 'control_version', label: 'Control Version', value: plan.control.present ? String(plan.control.version) : 'ไม่มีข้อมูล', readOnly: true },
+      ];
+      if (plan.review_required) specs.push(
+        { key: 'central_history', label: 'ประวัติ Central Status ล่าสุด', value: central ? `${central.at} · ${central.after === true ? 'เปิด' : central.after === false ? 'ปิด' : 'ไม่ทราบสถานะ'}` : 'ไม่พบหลักฐาน ห้ามสรุปผู้สั่ง', readOnly: true },
+        { key: 'staff_history', label: 'ประวัติ Staff Lifecycle ล่าสุด', value: staff ? `${staff.at} · ${staff.action}` : 'ไม่พบหลักฐาน', readOnly: true },
+        { key: 'reviewed', label: 'ตรวจบัญชี บทบาท และประวัติแล้ว อนุมัติเปิดเฉพาะบัญชีนี้', type: 'checkbox', required: true });
+      if (plan.requires_hold_release) specs.push({ key: 'release_control_hold', label: 'อนุมัติปลด Control ที่ปิดอยู่สำหรับบัญชีนี้โดยสิทธิ์ Super Admin', type: 'checkbox', required: true });
+      beginEdit('เปิดใช้งานบัญชีอาจารย์', description, specs, (password, values) => request(`/accounts/teacher/${teacher.id}/status`, {
+        method: 'POST', version: response.version, body: { password, confirmed: true, enabled: true, reviewed: values.reviewed === true,
+          expected_department: values.expected_department, release_control_hold: values.release_control_hold === true },
+      }), { lifecycleIntent: 'activate' });
+    } catch (error) { if (live()) { get('adminAccountNotice').textContent = error.message || 'ยังตรวจสถานะบัญชีไม่ได้ กรุณาโหลดใหม่'; if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') failure(error); } }
+    finally { if (live()) button.disabled = false; }
+  });
   get('adminEditPermissions').addEventListener('click', () => { if (!catalogue || !selected || !(selected.data.actor_type === 'super_admin' || selected.data.admin_grant_id)) return; const current = selected; beginEdit('แก้ไขสิทธิ์ Super Admin', `เปลี่ยนสิทธิ์ ${current.data.email} · ต้องเข้าสู่ระบบใหม่หลังเปลี่ยน`, Object.entries(catalogue.permissions).map(([key, label]) => ({ key, label, type: 'checkbox', value: current.data.permissions.includes(key) })), (password, values) => request(`/accounts/${current.data.actor_type}/${current.data.id}/permissions`, { method: 'PUT', version: current.version, body: { password, confirmed: true, permissions: Object.keys(values).filter(key => values[key]) } })); });
   get('adminToggleMembership').addEventListener('click', () => { if (!selected?.data.admin_grant_id) return; const current = selected; beginEdit('เปลี่ยนสิทธิ์ผู้ดูแล', `${current.data.admin_enabled ? 'ระงับ' : 'เปิด'}สิทธิ์ Super Admin ของ ${current.data.email} โดยคง Teacher identity เดิม`, [], password => request(`/memberships/teacher/${current.data.id}/status`, { method: 'POST', version: current.version, body: { password, confirmed: true, enabled: !current.data.admin_enabled } })); });
   get('adminChangePassword').addEventListener('click', () => { if (!me) return; const current = me; beginEdit('เปลี่ยนรหัสผ่านของฉัน', 'ใช้รหัสผ่านเฉพาะบัญชีอย่างน้อย 14 ตัวอักษร เปลี่ยนแล้วต้องเข้าสู่ระบบใหม่', [{ key: 'new_password', label: 'รหัสผ่านใหม่', type: 'password', required: true, max: 72 }, { key: 'confirm_password', label: 'ยืนยันรหัสผ่านใหม่', type: 'password', required: true, max: 72 }], (password, values) => request('/me/password', { method: 'POST', version: current.version, body: { password, confirmed: true, new_password: values.new_password } })); });

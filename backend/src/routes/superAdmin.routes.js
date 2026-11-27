@@ -48,6 +48,8 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
   router.get('/accounts/:type/:id', handle('accounts.read', req => service.detail(req.params.type, req.params.id)));
   router.patch('/accounts/:type/:id', handle('accounts.write', req => service.update(req.user, req.params.type, req.params.id, req.body, req.get('If-Match'))));
   router.post('/accounts/:type/:id/status', handle('accounts.status', req => service.status(req.user, req.params.type, req.params.id, req.body, req.get('If-Match'))));
+  router.get('/accounts/teacher/:id/recovery', handle('accounts.read', req => service.teacherRecoveryPlan(req.user, req.params.id)));
+  router.post('/accounts/teacher/:id/recovery', handle('accounts.status', req => service.recoverTeacher(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.put('/accounts/super_admin/:id/permissions', handle('permissions.write', req => service.changePermissions(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.put('/accounts/teacher/:id/permissions', handle('permissions.write', req => service.changePermissions(req.user, req.params.id, req.body, req.get('If-Match'), 'teacher')));
   router.post('/memberships/teacher/:id/status', handle('accounts.status', req => service.membershipStatus(req.user, req.params.id, req.body, req.get('If-Match'))));

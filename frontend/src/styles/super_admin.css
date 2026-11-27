@@ -192,3 +192,16 @@
 @media (max-width: 479px) {
   .super-admin-page .admin-heading > .admin-button { width: 100%; }
 }
+
+/* F07 teacher lifecycle: scoped to account status/recovery actions only. */
+.super-admin-page .admin-button.lifecycle-success:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="activate"] #adminEditor button[type="submit"]:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="activate"] .app-confirm-modal__confirm:not(:disabled) { color:#fff; background:#15803d; border-color:#15803d; }
+.super-admin-page .admin-button.lifecycle-success:hover:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="activate"] .app-confirm-modal__confirm:hover:not(:disabled) { background:#166534; border-color:#166534; }
+.super-admin-page .admin-button.lifecycle-warning:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="deactivate"] #adminEditor button[type="submit"]:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="deactivate"] .app-confirm-modal__confirm:not(:disabled) { color:#fff; background:#b45309; border-color:#b45309; }
+.super-admin-page .admin-button.lifecycle-warning:hover:not(:disabled),
+.super-admin-page[data-admin-lifecycle-intent="deactivate"] .app-confirm-modal__confirm:hover:not(:disabled) { background:#92400e; border-color:#92400e; }
+.super-admin-page[data-admin-lifecycle-intent="activate"] #adminEditorDescription { white-space:pre-line; }

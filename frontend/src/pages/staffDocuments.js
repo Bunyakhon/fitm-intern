@@ -4,6 +4,7 @@ import { getStaffCoopRequests } from '../api/staffCoopRequests.api.js';
 import { listActivities } from '../api/coopActivities.api.js';
 import { showConfirmModal, showToast, setButtonLoading } from '../ui/feedback.js';
 import { mountStaffTeachers } from './staffTeachers.js';
+import { mountStaffSidebar } from './staffSidebar.js';
 const PAGE_SIZE = 25;
 const STATUS = { approved: 'อนุมัติแล้ว', document_issued: 'ออกเอกสารแล้ว', in_progress: 'กำลังปฏิบัติงาน', advisor_review: 'รออาจารย์ที่ปรึกษา', department_head_review: 'รอหัวหน้าภาควิชา', rejected: 'ไม่ได้รับการอนุมัติ', cancelled: 'ยกเลิกแล้ว' };
 const DOCUMENT_STATUS = { draft: 'ร่าง', generated: 'มีฉบับตัวอย่าง' };
@@ -206,6 +207,7 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
 function mountStaffWorkspace({ document, target, sessionReady }) {
   if (!document.body.hasAttribute('data-staff-workspace') || document.body.dataset.staffMounted) return;
   document.body.dataset.staffMounted = 'true';
+  mountStaffSidebar({ document });
   const get = id => document.getElementById(id);
   const token = roleSessionStorage.getItem(STAFF_TOKEN_KEY);
   const live = () => !!token && roleSessionStorage.getItem(STAFF_TOKEN_KEY) === token;
@@ -214,7 +216,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     documents: 'จัดการเอกสารสหกิจศึกษา', staffPrerequisiteCatalog: 'รายวิชาก่อนออกสหกิจศึกษา',
     staffJobs: 'พิจารณาประกาศรับสมัครงาน', co09Manager: 'จัดการสอบหัวข้อ CO-09',
     staffTeachers: 'จัดการข้อมูลอาจารย์',
-    activities: 'ปฏิทินกิจกรรมสหกิจศึกษา', 'own-account': 'ข้อมูลบัญชีของฉัน',
+    activities: 'ปฏิทินกิจกรรมสหกิจศึกษา', 'own-account': 'ข้อมูลส่วนตัว',
   };
   const jobLabels = { pending_review: 'รอพิจารณา', published: 'เผยแพร่แล้ว', rejected: 'ปฏิเสธแล้ว',
     pending_email_verification: 'รอยืนยันอีเมล', withdrawn: 'ถอนประกาศ', expired: 'หมดอายุ' };
@@ -250,11 +252,6 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     get('staffOverviewQueues').setAttribute('aria-busy', String(overviewBusy));
     get('staffJobs').setAttribute('aria-busy', String(jobBusy));
   }
-  function menu(open, focus = false) {
-    get('staffMenuToggle').setAttribute('aria-expanded', String(open));
-    document.body.classList.toggle('staff-menu-open', open);
-    if (focus) (open ? get('staffSidebar').querySelector('a:not([hidden])') : get('staffMenuToggle'))?.focus();
-  }
   function navigate(focus = false) {
     let hash; try { hash = decodeURIComponent(target.location.hash.slice(1)); } catch { hash = ''; }
     const nested = get(hash)?.closest('[data-staff-panel]')?.id;
@@ -263,6 +260,10 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       target.history.replaceState(null, '', '#staffTeachers');
       showToast('กรุณาบันทึกหรือยกเลิกร่างก่อนเปลี่ยนหน้า และรอให้การบันทึกเสร็จ', 'warning');
       return;
+    }
+    if (activeView === 'own-account' && view !== activeView && get('own-account')?.staffCanLeave?.() === false) {
+      target.history.replaceState(null, '', '#own-account');
+      showToast('กรุณาบันทึกหรือยกเลิกร่าง และรอให้การดำเนินการเสร็จก่อนเปลี่ยนหน้า', 'warning'); return;
     }
     for (const [id] of Object.entries(views)) { const panel = get(id); if (panel) panel.hidden = id !== view; }
     for (const link of document.querySelectorAll('.sidebar-menu [data-staff-view]')) {
@@ -276,15 +277,14 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       if (heading) { heading.tabIndex = -1; heading.focus(); } else get('staffWorkspace').focus();
     }
     const changed = activeView !== view;
-    activeView = view; menu(false);
+    activeView = view;
+    document.dispatchEvent(new CustomEvent('staff:viewchange', { detail: { view } }));
     teachers?.setActive(view === 'staffTeachers');
     if (authorized && live()) {
       if (view === 'staffOverview' && (!overviewLoaded || changed)) refreshOverview();
       if (view === 'staffJobs' && !jobLoaded) refreshJobs();
     }
   }
-  get('staffMenuToggle').addEventListener('click', () => menu(get('staffMenuToggle').getAttribute('aria-expanded') !== 'true', true));
-  get('staffSidebar').addEventListener('keydown', event => { if (event.key === 'Escape' && document.body.classList.contains('staff-menu-open')) { event.preventDefault(); menu(false, true); } });
   document.querySelector('.staff-skip-link').addEventListener('click', event => { event.preventDefault(); get('staffWorkspace').focus(); });
   document.addEventListener('click', event => {
     const link = event.target.closest('[data-staff-view]');
@@ -293,11 +293,6 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
   });
   target.addEventListener('hashchange', () => navigate(true));
   document.addEventListener('staff:accountmounted', () => navigate());
-  const mobile = target.matchMedia('(max-width: 767px)');
-  mobile.addEventListener('change', () => {
-    if (mobile.matches && get('staffSidebar').contains(document.activeElement)) menu(false, true);
-    else { menu(false); if (!mobile.matches && document.activeElement === get('staffMenuToggle')) get('staffSidebar').querySelector('a.active:not([hidden]),a:not([hidden])')?.focus(); }
-  });
 
   async function refreshOverview() {
     if (!authorized || !live() || overviewBusy) return;
@@ -409,7 +404,12 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     authorized = true;
     const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ');
     get('staffWelcomeName').textContent = name;
-    get('staffAvatar').textContent = [profile.first_name, profile.last_name].filter(Boolean).map(part => Array.from(part.trim())[0] || '').join('');
+    const navPosition = document.querySelector('.navbar .nav-user-info small');
+    if (navPosition) navPosition.textContent = typeof profile.position === 'string' && profile.position.trim() ? profile.position : 'เจ้าหน้าที่ภาควิชา';
+    const navAvatar = get('staffAvatar');
+    if (navAvatar.dataset.staffPhotoOwner !== profile.id || !navAvatar.querySelector('img'))
+      navAvatar.textContent = [profile.first_name, profile.last_name].filter(Boolean).map(part => Array.from(part.trim())[0] || '').join('');
+    document.dispatchEvent(new CustomEvent('staff:profileloaded', { detail: profile }));
     get('staffDepartment').textContent = profile.department || 'ยังไม่ระบุภาควิชา';
     controls(); navigate();
   });

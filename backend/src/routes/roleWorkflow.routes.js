@@ -82,14 +82,26 @@ function createRoleWorkflowRouter(role, registry = models) {
     controller.reviewRequest(role, "reject"),
   );
   if (role === "department_staff") {
+    const account = require('../controllers/staffAccount.controller').createStaffAccountController(
+      require('../services/staffAccount.service').createStaffAccountService(registry));
+    router.patch('/me', account.update);
+    router.use('/me/profile-image', require('./staffProfileImage.routes').createStaffProfileImageRouter(registry));
+    router.get('/account-security', account.status);
+    router.post('/account-security', createLoginRateLimiter(), account.changePassword);
     const teachers = require('../controllers/staffTeachers.controller').createStaffTeachersController(
       require('../services/staffTeachers.service').createStaffTeachersService(registry));
     router.get('/teachers', controller.listStaffTeachers);
+    router.get('/teachers/summary', teachers.summary);
     router.get('/teachers/options', teachers.options);
+    router.get('/teachers/:id/profile-image', require('./staffTeacherImage.routes').createStaffTeacherImageHandler(registry));
+    router.get('/teachers/:id/lifecycle', teachers.lifecycle);
+    router.get('/teachers/:id/deletion-plan', teachers.deletionPlan);
     router.get('/teachers/:id', controller.staffTeacherDetail);
     router.post('/teachers', teachers.create);
     router.patch('/teachers/:id', teachers.update);
     router.patch('/teachers/:id/deactivate', teachers.deactivate);
+    router.patch('/teachers/:id/reactivate', teachers.reactivate);
+    router.delete('/teachers/:id', teachers.remove);
     router.post('/teachers/:id/reset-password', createLoginRateLimiter(), teachers.resetPassword);
     router.use('/coop-prerequisite-catalog', require('./coopPrerequisiteCatalog.routes').createCatalogRouter(registry));
     router.use('/document-requests', require('./staffDocuments.routes').createStaffDocumentsRouter(registry));
@@ -100,7 +112,9 @@ function createRoleWorkflowRouter(role, registry = models) {
     router.post("/job-postings/:id/reject", controller.reviewJob("reject"));
   }
   if (role === "department_head") {
+    router.get('/teachers/summary', controller.teacherSummary);
     router.get("/teachers", controller.listTeachers);
+    router.get('/teachers/:id/profile-image', require('./teacherProfileImage.routes').createHeadTeacherProfileImageHandler(registry));
     router.patch("/teachers/:id", controller.updateTeacher);
     router.patch("/students/:id/coop-advisor", controller.assignProjectAdvisor);
   }

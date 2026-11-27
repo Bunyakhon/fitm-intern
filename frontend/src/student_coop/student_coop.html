@@ -37,7 +37,8 @@
         <div class="nav-right">
           <div class="nav-user">
             <div class="nav-user-icon">
-              <i class="fa-solid fa-user"></i>
+              <i id="navProfileImagePlaceholder" class="fa-solid fa-user" aria-hidden="true"></i>
+              <img id="navProfileImage" alt="รูปโปรไฟล์นักศึกษา" hidden />
             </div>
 
             <div class="nav-user-info">
@@ -1417,11 +1418,6 @@
         </div>
         <div class="modal-body">
           <form id="profileEditForm" novalidate>
-            <div class="profile-tabs" id="studentProfileEditTabs" role="tablist" aria-label="ประวัตินักศึกษาและการติดต่อ">
-              <button type="button" class="profile-tab" id="profileEditPersonalTab" role="tab" aria-selected="true" aria-controls="profileEditPersonalPanel" tabindex="0"><span>ประวัตินักศึกษา</span></button>
-              <button type="button" class="profile-tab" id="profileEditContactTab" role="tab" aria-selected="false" aria-controls="profileEditContactPanel" tabindex="-1"><span>ติดต่อ / ครอบครัว / ฉุกเฉิน</span></button>
-            </div>
-            <div id="profileEditPersonalPanel" class="profile-edit-tab-panel" role="tabpanel" aria-labelledby="profileEditPersonalTab" tabindex="0">
 <div
               class="profile-form-section profile-image-form-section"
               id="profileImageEditorSection"
@@ -1464,6 +1460,7 @@
                     <i class="fa-solid fa-cloud-arrow-up"></i>
                     อัปโหลดรูป
                   </button>
+                  <button type="button" class="btn-secondary" id="removeProfileImageBtn" disabled>นำรูปออก</button>
                   <p
                     class="message"
                     id="profileImageMessage"
@@ -1471,11 +1468,6 @@
                   ></p>
                 </div>
               </div>
-            </div>
-            </div>
-            <div id="profileEditContactPanel" class="profile-edit-tab-panel" role="tabpanel" aria-labelledby="profileEditContactTab" tabindex="0" hidden>
-              <p class="profile-tab-help">ข้อมูลติดต่อ ครอบครัว ฉุกเฉิน และเพื่อนสนิท กรอกต่อเนื่องได้ในหน้าประวัติโดยตรง</p>
-              <button id="profileModalContactLink" type="button" class="btn-secondary">ไปยังแบบฟอร์มติดต่อ</button>
             </div>
             <!-- Non-editable compatibility state for the existing draft adapter; one visible editor per field. -->
             <div hidden>

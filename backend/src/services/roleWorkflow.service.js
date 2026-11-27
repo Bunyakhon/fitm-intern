@@ -1,5 +1,5 @@
 const models = require("../models");
-const { Op, QueryTypes } = require("sequelize");
+const { Op, QueryTypes, fn, col, where: sqlWhere, Transaction } = require("sequelize");
 const {
   WorkflowError,
   uuid,
@@ -383,34 +383,72 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       return { job, review };
     });
   }
-  async function listTeachers(headId, query) {
-    const head = await actor("department_head", headId);
-    const where = { department: head.department };
-    if (
-      query.department !== undefined &&
-      text(query.department, "department") !== head.department
-    )
-      throw new WorkflowError("Department is outside your scope", 403);
-    if (query.major !== undefined) where.major = text(query.major, "major");
-    if (query.status !== undefined) {
-      if (!["active", "inactive"].includes(query.status))
-        throw new WorkflowError("Unsupported teacher status");
-      where.status = query.status;
+  async function listTeachers(headId, query = {}) {
+    object(query, ['q', 'major', 'majorState', 'status', 'department', 'limit', 'offset', 'page', 'pageSize'], { empty: true });
+    for (const key of ['limit', 'offset']) {
+      if (query[key] !== undefined && !['string', 'number'].includes(typeof query[key]))
+        throw new WorkflowError('Invalid pagination');
     }
-    if (query.q !== undefined) {
-      const q = text(query.q, "q", 100).replace(/[\\%_]/g, "\\$&");
-      where[Op.or] = ["first_name", "last_name", "email"].map((key) => ({
-        [key]: { [Op.iLike]: `%${q}%` },
-      }));
-    }
-    return m.Teacher.findAll({
-      where,
-      attributes: TEACHER_PROFILE_FIELDS,
-      order: [
-        ["first_name", "ASC"],
-        ["id", "ASC"],
-      ],
-      ...page(query),
+    const legacy = query.limit !== undefined || query.offset !== undefined;
+    if (legacy && (query.page !== undefined || query.pageSize !== undefined))
+      throw new WorkflowError('Use either page/pageSize or limit/offset');
+    const positiveInteger = (value, fallback) => {
+      if (value === undefined) return fallback;
+      if (!['string', 'number'].includes(typeof value) || !/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value)))
+        throw new WorkflowError('Invalid pagination');
+      return Number(value);
+    };
+    const requestedPage = positiveInteger(query.page, 1), pageSize = positiveInteger(query.pageSize, 10);
+    if (!legacy && ![10, 15, 20, 25, 50].includes(pageSize)) throw new WorkflowError('Unsupported page size');
+    if (query.majorState !== undefined && (query.majorState !== 'unassigned' || query.major !== undefined))
+      throw new WorkflowError('Unsupported major filter');
+    const pagination = legacy ? page(query) : null;
+    return m.sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, async transaction => {
+      const head = await actor('department_head', headId, transaction, transaction.LOCK.SHARE);
+      const where = { department: head.department };
+      if (query.department !== undefined && text(query.department, 'department') !== head.department)
+        throw new WorkflowError('Department is outside your scope', 403);
+      if (query.major !== undefined) where.major = text(query.major, 'major');
+      if (query.majorState === 'unassigned') where[Op.and] = [{ [Op.or]: [
+        { major: null }, sqlWhere(fn('btrim', col('major')), ''),
+      ] }];
+      if (query.status !== undefined) {
+        if (!['active', 'inactive'].includes(query.status)) throw new WorkflowError('Unsupported teacher status');
+        where.status = query.status;
+      }
+      if (query.q !== undefined) {
+        const q = text(query.q, 'q', 100).replace(/[\\%_]/g, '\\$&');
+        where[Op.or] = ['first_name', 'last_name', 'email'].map(key => ({ [key]: { [Op.iLike]: `%${q}%` } }));
+      }
+      const readOptions = { where, attributes: TEACHER_PROFILE_FIELDS,
+        order: [['first_name', 'ASC'], ['id', 'ASC']], transaction };
+      // Explicit legacy limit/offset callers retain their array response.
+      if (legacy) return m.Teacher.findAll({ ...readOptions, ...pagination });
+      // Count and rows share one snapshot so concurrent edits cannot disagree within this response.
+      const totalItems = await m.Teacher.count({ where, transaction });
+      const totalPages = Math.ceil(totalItems / pageSize);
+      const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
+      const items = await m.Teacher.findAll({ ...readOptions, limit: pageSize, offset: (currentPage - 1) * pageSize });
+      return { items, pagination: { page: currentPage, pageSize, totalItems, totalPages } };
+    });
+  }
+  async function teacherSummary(headId, query = {}) {
+    object(query, [], { empty: true });
+    return m.sequelize.transaction(async transaction => {
+      const head = await actor('department_head', headId, transaction, transaction.LOCK.SHARE);
+      // One aggregate statement covers the entire live department, without list filters/pagination.
+      const counts = await m.Teacher.findAll({
+        where: { department: head.department },
+        attributes: ['status', [fn('COUNT', col('id')), 'count']],
+        group: ['status'], raw: true, transaction,
+      });
+      const summary = { department: head.department, total: 0, active: 0, inactive: 0 };
+      for (const row of counts) {
+        const count = Number(row.count);
+        summary.total += count;
+        if (['active', 'inactive'].includes(row.status)) summary[row.status] = count;
+      }
+      return summary;
     });
   }
   async function staffTeacherScope(staffId, transaction) {
@@ -422,13 +460,23 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     return staff.department;
   }
   async function listStaffTeachers(staffId, query = {}) {
-    object(query, ['q', 'major', 'status', 'department', 'limit', 'offset'], { empty: true });
+    object(query, ['q', 'major', 'status', 'department', 'limit', 'offset', 'page', 'pageSize'], { empty: true });
     for (const key of ['limit', 'offset']) {
       if (query[key] !== undefined && !['string', 'number'].includes(typeof query[key]))
         throw new WorkflowError('Invalid pagination');
     }
-    const pagination = page(query);
-    return m.sequelize.transaction(async transaction => {
+    const legacy = query.limit !== undefined || query.offset !== undefined;
+    if (legacy && (query.page !== undefined || query.pageSize !== undefined)) throw new WorkflowError('Use either page/pageSize or limit/offset');
+    const integer = (value, fallback) => {
+      if (value === undefined) return fallback;
+      if (!['string', 'number'].includes(typeof value) || !/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value)))
+        throw new WorkflowError('Invalid pagination');
+      return Number(value);
+    };
+    const requestedPage = integer(query.page, 1), pageSize = integer(query.pageSize, 10);
+    if (!legacy && ![10, 15, 20, 25, 50].includes(pageSize)) throw new WorkflowError('Unsupported page size');
+    const pagination = legacy ? page(query) : null;
+    return m.sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, async transaction => {
       const department = await staffTeacherScope(staffId, transaction);
       const where = { department };
       if (query.department !== undefined && text(query.department, 'department') !== department)
@@ -442,8 +490,20 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
         const search = text(query.q, 'q', 100).replace(/[\\%_]/g, '\\$&');
         where[Op.or] = ['first_name', 'last_name', 'email'].map(key => ({ [key]: { [Op.iLike]: `%${search}%` } }));
       }
-      return m.Teacher.findAll({ where, attributes: TEACHER_PROFILE_FIELDS,
-        order: [['first_name', 'ASC'], ['id', 'ASC']], ...pagination, transaction });
+      const readOptions = { where, attributes: TEACHER_PROFILE_FIELDS,
+        order: [['first_name', 'ASC'], ['id', 'ASC']], transaction };
+      if (legacy) return m.Teacher.findAll({ ...readOptions, ...pagination });
+      const totalItems = await m.Teacher.count({ where, transaction }), totalPages = Math.ceil(totalItems / pageSize);
+      const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
+      const items = await m.Teacher.findAll({ ...readOptions, limit: pageSize, offset: (currentPage - 1) * pageSize });
+      const { membershipReady } = require('./teacherAdminGrant.service');
+      const memberships = items.length && await membershipReady(m, transaction)
+        ? await m.SuperAdmin.findAll({ where: { teacher_id: { [Op.in]: items.map(row => row.id) } }, attributes: ['teacher_id', 'is_active'], transaction }) : [];
+      const adminIds = new Set(memberships.map(row => row.teacher_id)), activeAdmins = new Set(memberships.filter(row => row.is_active).map(row => row.teacher_id));
+      const rows = items.map(row => ({ ...toSafeTeacherProfile(row),
+        can_reset_password: !row.is_department_head && !adminIds.has(row.id),
+        can_deactivate: !row.is_department_head && row.status === 'active' && !activeAdmins.has(row.id) }));
+      return { department, items: rows, pagination: { page: currentPage, pageSize, totalItems, totalPages } };
     });
   }
   async function staffTeacherDetail(staffId, teacherId) {
@@ -467,10 +527,6 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     const values = teacherSelfProfile(body);
     return m.sequelize.transaction(async transaction => {
       const teacher = await actor(role, actorId, transaction, transaction.LOCK.UPDATE);
-      if (values.major != null && values.major !== teacher.major) {
-        const options = await profileOptions(role, actorId, transaction);
-        if (!options.majors.includes(values.major)) throw new WorkflowError('กรุณาเลือกสาขาจาก Catalog ที่เปิดใช้งานในระบบ');
-      }
       await teacher.update(values, { transaction, fields: Object.keys(values) });
       return toSafeTeacherProfile(teacher);
     });
@@ -483,9 +539,9 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) }) : [];
     return { majors: rows.map(row => row.program), department_change_available: false };
   }
-  async function updateTeacher(headId, teacherId, body, own = false) {
+  async function updateTeacher(headId, teacherId, body) {
     uuid(teacherId);
-    const values = teacherUpdate(body, own);
+    const values = teacherUpdate(body);
     return m.sequelize.transaction(async (transaction) => {
       const head = await actor(
         "department_head",
@@ -501,18 +557,16 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
               lock: transaction.LOCK.UPDATE,
             });
       if (!teacher) throw new WorkflowError("Teacher was not found", 404);
-      if (
-        teacher.department !== head.department ||
-        (values.department && values.department !== head.department)
-      )
+      if (teacher.department !== head.department)
         throw new WorkflowError("Teacher is outside this department", 403);
-      // Model virtual password runs the existing bcrypt hashing hook.
+      if (values.major != null && values.major !== teacher.major) {
+        const options = await profileOptions('department_head', headId, transaction);
+        if (!options.majors.includes(values.major))
+          throw new WorkflowError('กรุณาเลือกสาขาจาก Catalog ที่เปิดใช้งานในระบบ');
+      }
       await teacher.update(values, {
         transaction,
-        fields: [
-          ...Object.keys(values),
-          ...(values.password ? ["password_hash"] : []),
-        ],
+        fields: Object.keys(values),
       });
       return toSafeTeacherProfile(teacher);
     });
@@ -539,6 +593,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     jobDetail,
     reviewJob,
     listTeachers,
+    teacherSummary,
     listStaffTeachers,
     staffTeacherDetail,
     updateTeacher,

@@ -39,7 +39,8 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
     handler((req) => action(req, req.user.id, role));
   return {
     profile: (role) =>
-      roleHandler(role, (req, id) => service.profile(role, id)),
+      role === 'department_staff' ? privateRead(req => service.profile(role, req.user.id))
+        : roleHandler(role, (req, id) => service.profile(role, id)),
     listRequests: (role) =>
       roleHandler(role, (req, id) => service.listRequests(role, id, req.query)),
     requestDetail: (role) =>
@@ -56,9 +57,10 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
       handler((req) =>
         service.reviewJob(req.user.id, req.params.id, decision, req.body),
       ),
-    listTeachers: handler((req) =>
+    listTeachers: privateRead((req) =>
       service.listTeachers(req.user.id, req.query),
     ),
+    teacherSummary: privateRead(req => service.teacherSummary(req.user.id, req.query)),
     listStaffTeachers: privateRead(req => service.listStaffTeachers(req.user.id, req.query)),
     staffTeacherDetail: privateRead(req => service.staffTeacherDetail(req.user.id, req.params.id)),
     updateTeacher: handler((req) =>

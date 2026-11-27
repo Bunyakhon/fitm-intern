@@ -164,7 +164,11 @@ a {
   justify-content: center;
   background: var(--primary-soft);
   color: var(--primary);
+  overflow: hidden;
 }
+
+.nav-user-icon img { width: 100%; height: 100%; object-fit: cover; }
+.nav-user-icon img[hidden], .nav-user-icon i[hidden] { display: none; }
 
 .nav-user-info {
   display: flex;

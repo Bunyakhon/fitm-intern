@@ -39,40 +39,21 @@ function decisionPayload(body, decision) {
     throw new WorkflowError("A rejection reason is required");
   return reason;
 }
-function teacherUpdate(body, own = false) {
-  object(
-    body,
-    own
-      ? ["first_name", "last_name", "email", "password"]
-      : ["first_name", "last_name", "email", "major", "department", "password"],
-  );
+function teacherUpdate(body) {
+  // H04 is a scoped directory editor, never an account-security endpoint.
+  object(body, ["first_name", "last_name", "major"]);
   const values = {};
   for (const [key, value] of Object.entries(body)) {
-    if (key === "password") {
-      if (
-        typeof value !== "string" ||
-        value.length < 8 ||
-        Buffer.byteLength(value, "utf8") > 72
-      )
-        throw new WorkflowError(
-          "Password must have at least 8 characters and at most 72 UTF-8 bytes",
-        );
-      values.password = value;
-    } else if (key === "major" && value === null) values.major = null;
-    else values[key] = text(value, key, key === "email" ? 254 : 255);
-  }
-  if (values.email) {
-    values.email = values.email.toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email))
-      throw new WorkflowError("Email is invalid");
+    if (key === "major" && value === null) values.major = null;
+    else values[key] = text(value, key, 255);
   }
   return values;
 }
 function teacherSelfProfile(body) {
-  object(body, ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'major']);
+  object(body, ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title']);
   const values = {};
   for (const [key, raw] of Object.entries(body)) {
-    if (['academic_title', 'major'].includes(key)) {
+    if (key === 'academic_title') {
       values[key] = raw === null || (typeof raw === 'string' && !raw.trim()) ? null : text(raw, key, 255);
       continue;
     }

@@ -1,6 +1,1105 @@
+## CURRENT HANDOFF — F07 Round 7.3: Staff / Super Admin Account Lifecycle — 27 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED · RECOVERY NOT EXECUTED · FINAL STATUS: PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน tests/API/DB/browser/build/lint/typecheck/syntax checks/automated validation/health checks. ไม่เปิด/ปิด/แก้บัญชีจริง ไม่ Apply DDL/แก้ Schema/.env/DB role ไม่ Commit/Push. ใช้ postgres เดิม Local Development. พัก Permanent Delete/Retention Clearance คง Source รอบก่อน ไม่พัฒนาหรือทดสอบส่วนนี้.
+
+### User evidence / superseded guidance
+
+ผู้ใช้ยืนยันติดตั้ง staffProfileImage.sql และ staffTeacherLifecycle.sql แล้ว มี staff_account_audit_logs/staff_teacher_retention_clearances และ Backend Restart/เชื่อมต่อ PostgreSQL สำเร็จ; เป็นหลักฐานผู้ใช้ ไม่ใช่ health check ของ Codex. ไม่ Apply ซ้ำ.
+
+Round7.3 ผู้ใช้ลอง Super Admin Recovery ตามคำแนะนำรอบ7.2 แล้วพบ error “สถานะเดิมใน Actor Model ไม่เปิดใช้งาน ต้องผ่าน workflow เดิมก่อน” กับอีกบัญชีหนึ่ง. บัญชีก่อนหน้ามีหลักฐานผู้ใช้จาก Round7.2: Teacher inactive/control=false/version1/central receipt NULL. **ห้ามใช้ state นี้แทนบัญชีล่าสุด**; รอบนี้ Codex ไม่ query DB จึงไม่ยืนยัน Control ของบัญชีล่าสุด. ไม่คัดลอกอีเมล/ข้อมูลส่วนบุคคลลงเอกสาร. Recovery plan ใหม่อ่าน target แต่ละรายจาก DB ณ เวลาที่ผู้ใช้เปิดจริง.
+
+**คำแนะนำ Round7.2 ให้ใช้ status toggle ของ Super Admin ไม่ครอบคลุมทุก state** และถูกแทนที่ด้วย Recovery endpoint/UI ในรอบนี้. เก็บประวัติเดิมด้านล่างเป็น continuity record ไม่ใช่ขั้นตอนปัจจุบันหรือผลทดสอบผ่าน.
+
+### Root cause ยืนยันจาก Source
+
+- `backend/src/services/superAdmin.service.js` ก่อนรอบ7.3 **บรรทัด146** มี error ตรงตัว. Guard เดิมปฏิเสธการเปิด Teacher native inactive เมื่อ control.enabled ไม่ใช่ false (true หรือไม่มี row). เจตนาคือไม่ใช้ Central Control เปิด Native Actor โดยปริยาย; แต่ส่งไป workflow เดิมโดยไม่มี Admin recovery ที่รองรับทุก state.
+- `backend/src/services/staffTeachers.service.js:135` / `:171` ตรวจ exact live Staff/department/protected accounts และเปิดได้เฉพาะ native inactive + control=true + audit ready. Native workflow นี้มีจริงและไม่ต้องผ่าน Admin เมื่อ Control อนุญาต; ไม่ใช่ว่าทั้งสองบทบาทถูก block เหมือนกันทุกบัญชี.
+- Teacher Model ใช้ status enum active/inactive (`backend/src/models/teacher.model.js:249`); Staff/Admin ใช้ is_active. AccountControl ใช้ enabled/revoked_before/version ไม่มี provenance (`backend/src/models/adminAccountControl.model.js:5`). ไม่มี receipt ไม่พิสูจน์ว่า Staff สั่งปิด.
+
+| Teacher inactive ก่อนแก้รอบ7.3 | Staff Reactivate | Super Admin status เดิม |
+| --- | --- | --- |
+| Control=true | ทำได้เมื่อ audit/สิทธิ์พร้อม | ติด native guard ข้างต้น |
+| Control=false | ปฏิเสธ Central/unknown-origin | ทำได้ตาม permissions/password/version เดิม; คำแนะนำรอบ7.2ครอบคลุมแถวนี้เท่านั้น |
+| ไม่มี Control row | ปฏิเสธ legacy missing-control | ติด native guard เป็นช่องว่าง Recovery ที่แท้จริง |
+
+Error ล่าสุดสอดคล้องกับ guard เมื่อเรียก Teacher status แต่ยังต้องตรวจ Actor/route/state ของบัญชีนั้นจาก live plan; ไม่สรุปว่า control=false เหมือนบัญชีก่อนหน้า. Frontend เดิมแสดง effective active เพียงค่าเดียวแล้วส่ง status toggle; Backend error mapping ส่งข้อความจริง จึงไม่ได้เกิดจากการเปลี่ยนข้อความใน Frontend.
+
+### Workflow หลังแก้ / security
+
+**Staff:** คง Active→Deactivate→Inactive→Reactivate→Active ภายในภาคเดียวกัน เมื่อ Control=true และ audit/revocation storage พร้อม; Deactivate ตรวจงานค้าง/Head+anyAdmin guards เดิม, ไม่แก้ enabled, cutoff/versionเพิ่มแบบ monotonic. Reactivate ไม่ปลด Control=false/missing-control และไม่ Reset Password/Role/Department; status/revocation/Staff Durable Audit commit หรือ rollback พร้อมกัน. ไม่เปลี่ยน endpoints/field allowlist เดิม. ปรับ reason ของ unknown/missing ให้ชี้ไปปุ่ม Recovery ที่มีจริงแล้วเท่านั้น.
+
+**Super Admin:** เพิ่ม GET และ POST `/api/admin/accounts/teacher/:id/recovery` ใน router/controller เดิม. ทั้งสอง service ตรวจ accounts.read **และ** accounts.status, live principal/expiry/local-development policy/self guards. GET ใช้ ADMIN_LOCK/target+control locks อ่าน teacher role/department/native/control presence+enabled/version/cutoff และล่าสุด Admin account.status / Staff CREATE/DEACTIVATE/REACTIVATE receipts; ส่งเฉพาะหลักฐานสถานะ ไม่ raw Audit changes. Full Audit UI ยังใช้ audit.read เดิม.
+
+Plan ETag ผูก target detail version (native updated_at/role/head/grant/control) กับ status history ล่าสุด. POST รับเฉพาะ password/confirmed/reviewed/expected_department/release_control_hold และ If-Match จาก Recovery plan; recheck ทุกอย่างใน transaction ภายใต้ ADMIN_LOCK/Student tableก่อนTeacher/Control locks. ขาด If-Match428, stale plan/history/state409, permission403/session401, protected Head/anyAdmin membership/ไม่มี Department/already active409. ต้องยืนยัน reviewed=true; Control=false ต้องอนุมัติ release_control_hold=true เพิ่ม รวม unknown origin. NULL receipt ไม่ได้ให้สิทธิ์ปลดโดยอัตโนมัติ.
+
+หลังอนุมัติเฉพาะราย: Teacher.status=active + control.enabled=true (สร้าง control เฉพาะบัญชีที่อนุมัติเมื่อไม่มี), bump cutoff แบบ monotonic/version, governance check และ AdminAuditLog action account.status / operation teacher.lifecycle.recover ใน transaction เดียว. Log reason code/minimal before-after/control version/evidence receipt IDs/sessions_revoked ไม่เก็บ password/hash/token/raw names/email. ไม่สร้าง Staff audit โดยปลอม actor เพราะเป็น Admin mutation. Responseยืนยัน sessions_revoked/login_required=true; old Token ไม่คืนสิทธิ์. Failure/audit error/expiry rollback ทั้งรายการ; replay planหลัง commitจะ stale ไม่บันทึกสำเร็จซ้ำ.
+
+Status API เดิม **ยังคง guard แยกความรับผิดชอบ**: Teacher ที่ยังใช้งานไม่ได้ต้องเปิดผ่าน reviewed Recovery รวมการปลด central hold; เรียก enabled=true ผ่าน status ธรรมดาให้409ที่ระบุปุ่มจริง. ไม่เหลือทางข้าม recovery review ผ่าน Teacher status endpoint. Teacher status mutationต้องมี read+status. Central Deactivate ยังใช้ native inactive/control=false และ Head/Advisor/self/governance เดิม; Teacher cutoffปรับเป็น monotonic. Guard/behaviorของ Actor ประเภทอื่นคงเดิม.
+
+### วิธีใช้ UI / single active dialog
+
+1. Super Admin → **จัดการบัญชีผู้ใช้งาน → อาจารย์ → ปิดใช้งาน** → ค้นหาบัญชีเป้าหมายรายแรก → **ดู / จัดการ → ตรวจสอบและกู้คืนบัญชี** สีเขียว. อย่าใช้สถานะของบัญชีอื่นมาประกอบการอนุมัติแทน.
+2. หน้า Review แสดงชื่อ/อีเมล/บทบาท/Department/Teacher.status/Control+version และประวัติ Central/Staff ล่าสุด. หาก protected/ไม่มี scope/already active จะไม่เปิด Editor และแสดงเหตุผลจริง. Native inactive/control=true, control=false และ missing-control แสดงสภาพจริงคนละกรณี.
+3. ตรวจข้อมูล/ประวัติและติ๊กอนุมัติเฉพาะบัญชี; ถ้า Control ปิดต้องติ๊กอนุมัติปลด Control เพิ่ม. ใส่รหัสผ่าน Super Admin ปัจจุบัน → **ตรวจสอบและยืนยัน** → ตรวจชื่อ/อีเมลอีกครั้ง → ยืนยันเปิดสีเขียว. ไม่เปิดทั้งหมด/ไม่แก้ Role/Department.
+4. Backend ackจึง reload directory. เมื่อกลับ Staff Workspaceให้ค้นหา/เปิดรายละเอียดใหม่เพื่ออ่าน live state แล้วทดสอบ Staff cycle. การปิด Teacher โดย Admin เป็น Warning, แสดงชื่อ+อีเมลก่อนยืนยัน; Head/Advisor/governanceยังปฏิเสธได้ตามจริง.
+
+ใช้ Account Detail→Editor→Shared Confirmation เดิมตามลำดับ ปิด Dialogก่อนเปลี่ยน ไม่เพิ่ม modal/backdrop/portal อีกชุด. มี preflight loading/double-submit/selection+token guards/real inline errors; stale409ให้โหลดและreviewใหม่. ปุ่มเปิดเขียว/ปิดWarning CSSจำกัด Teacher lifecycle เท่านั้น ไม่เปลี่ยน shared feedback/branding/colorsของส่วนอื่น. Staff Single Active Dialog/Fixed Portal/Keyboard/Mobile และ Table/Summary/DetailหลังackจากRound7.2คงเดิม.
+
+### UPDATED FILES — 8 existing files / added0 / deleted0
+
+| File / line | Delta รอบ7.3 |
+| --- | --- |
+| `backend/src/services/superAdmin.service.js:133` / `:163` / `:197` / `:211` | Teacher status guard/actionable error, read+status, reviewed recovery plan+ETag/history, atomic recover+Admin audit/revocation. |
+| `backend/src/routes/superAdmin.routes.js:51` | GET/POST recovery หลัง live auth/rate limits/error mapping เดิม; controllerรวมใน router เดิม ไม่มี controllerใหม่. |
+| `backend/src/services/staffTeachers.service.js:159` | Unknown/missing reasonsชี้ workflowจริง; ไม่เปลี่ยน Staff authorization/lifecycle writes. |
+| `frontend/src/pages/superAdmin.js:84` / `:164` / `:204` | Recovery action/readonly state+history/approval/password/If-Match/green-warning confirmation/stale guards; lifecycle intent cleanup. |
+| `frontend/src/super_admin/super_admin.html:112` | เพิ่มปุ่ม Recoveryใน detail actionsเดิมเท่านั้น. |
+| `frontend/src/styles/super_admin.css:196` | Scoped Teacher lifecycle button/confirmation tones และ review description. |
+| `README.md:62` | Current contracts/root cause/state matrix/recovery steps แทนคำแนะนำเดิม. |
+| `HANDOFF_fitm-intern.md:1` | Current evidence/constraints/acceptance/continuity. |
+
+### RULES APPLIED / Git / NOT MODIFIED
+
+AGENTS.md + fitm-intern-workflow / No Questions / Implementation First / User-Owned Testing. Baseline **31 Modified / 28 Untracked / 0 Deleted**; หลัง **36 Modified / 28 Untracked / 0 Deleted**. แก้3 baseline Modified (Staff service/README/Handoff) และ5 tracked previously clean เฉพาะ Super Admin account status/recovery; ไม่เพิ่ม/ลบไฟล์. Diff HEADรวมงานก่อนหน้า ไม่ใช่delta7.3ทั้งหมด. อ่าน Source/Diff/UTF-8/Git statusเท่านั้น ไม่ automated validation. ไม่ Reset/Revert/Undo/Restore/Stash/Clean/Commit/Push.
+
+ไม่เปลี่ยน Models/Schema/DDL/.env/DB role/actual account data/initial password/forced change/Auth identity/Google/private storage/SuperAdmin workspaceอื่น/Student-Teacher-Head workflows/S01/S02/T15/H05/H04/H01/Staff form6fields/search/debounce/pagination/major catalog/Fixed Portal. ไม่แก้ Admin Audit schema หรือ Staff Durable Audit design. ไม่พัฒนา Delete/Retentionต่อ. User evidenceเดิม Round4ผ่าน/Staff photoDDL+scopeassignmentคงไว้; ไม่Apply/Assignซ้ำ.
+
+### Manual Acceptance — BOTH ROLES / PENDING USER RESULTS
+
+ผู้ใช้ดำเนินการเองด้วยบัญชีที่ได้รับอนุญาต ไม่มีผล PASS/FAILจากCodex และไม่ลบอาจารย์จริงเพื่อทดลอง.
+
+1. แยกเปิด Recovery plan ของบัญชีล่าสุดกับบัญชีก่อนหน้า ตรวจ Actor=Teacher/UUID/Department/Native/Control/version/historyจากแต่ละบัญชี ไม่คัดลอก state หรือถือว่า NULLพิสูจน์ผู้สั่ง. UIไม่เปิด Accountผิดประเภท.
+2. Super Admin มี read+status จึงเห็น/เรียก planและmutationได้; ขาดสิทธิ์ใดสิทธิ์หนึ่ง/ใช้StaffJWT/Session revokedหรือหมดอายุ/รหัสผ่านผิด ต้องไม่เปลี่ยนข้อมูล. ตรวจ direct APIตามขอบเขตที่ผู้ใช้อนุญาตเอง.
+3. Native inactive/control=true: Staff same-departmentไม่มีข้อจำกัดเปิดได้โดยไม่ผ่าน Admin; Super Adminใช้Recoveryแทน status guard เดิมได้เมื่อตั้งใจอนุมัติ. Native/Controlหลังackสอดคล้องกัน.
+4. Native inactive/control=false+unknown origin: Staffยังปฏิเสธ; Adminเห็นunknown+historyจริง ต้องติ๊กreleaseholdแล้วจึงrecoverเฉพาะบัญชีได้. มีcentralholdreceiptก็ต้องAdminอนุมัติ ไม่ปลดโดยStaff.
+5. Missing-control legacy: Admin reviewแสดงmissingและกู้คืนได้เฉพาะบัญชีที่อนุมัติ/ไม่มีHead-Admin guard/มีDepartment; ไม่ bulkcreatecontrol และไม่มีrawSQLbypass. Native active/controlfalseก็ต้องผ่านexplicit recovery reviewเช่นกัน.
+6. Head/anyAdmin membership/self/ไม่มีDepartment/alreadyactive ปฏิเสธตามเหตุผล ไม่เปลี่ยน role/head/permission/department เพื่อผ่าน. Admin central deactivationยังตรวจAdvisor/งานค้าง/governanceเดิม.
+7. If-Matchขาด→428; ใช้ETagdetailธรรมดาแทนRecovery/เปลี่ยนcontrol-version/department/head/membership/receiptระหว่างreviewกับsubmit→409 ต้องreviewใหม่. ปลอมfieldpassword/role/status/departmentwriteหรือreleaseflagไม่ตรงให้ปฏิเสธ.
+8. Recoveryสำเร็จมีAdminAudit account.status + operation teacher.lifecycle.recover/minimalbefore-after/receipt refs/revocation; ไม่พบcredentialsหรือPIIใหม่ในaudit. Failed/auditerror/expiryไม่เกิดpartialactive/controlwriteหรือsuccessreceipt. ไม่มีSchema/Role/Passwordเปลี่ยน.
+9. หลังRecovery StaffActive→Deactivate→Inactive→Reactivate→Activeภายในภาคเดิมเมื่อไม่มีงานค้าง: controlคงอนุญาต, cutoff/versionเพิ่ม, StaffDurableAuditทั้งสองรายการ, table/summary/detailอัปเดตหลังack. ต่างภาค/Head/Admin/centralcontrolfalseยังปฏิเสธ.
+10. TeacherLoginใหม่ใช้งานได้ตามpolicyเดิม; Tokenก่อนDeactivate/Recoveryยังใช้ไม่ได้/cross-tab revocationคงเดิม/Forced Changeไม่หาย และShared Initial Passwordไม่เปลี่ยน.
+11. UIชื่อ-อีเมล/สถานะถูกเป้าหมาย ปุ่มเปิดเขียว/ปิดWarning, loading/doubleclick/cancel/stale-session/errorไม่ซ้อนmodalหรือทับบัญชีใหม่; หลังackdirectoryอัปเดต/รีเฟรชตามfilter. Staffmenuแถวไม่สูงขึ้น/keyboard/Escape/focus/mobileเดิมยังทำงาน.
+
+### PENDING DECISIONS / BLOCKERS / Remaining Issues / NEXT TASK
+
+- ยังไม่ได้อ่านstateล่าสุด/ทำRecoveryจริงของทั้งสองบัญชีจากCodex. ต้องใช้live planของแต่ละบัญชีและให้SuperAdminอนุมัติเฉพาะราย; ห้ามสรุปว่าเปิดกลับสำเร็จแล้ว.
+- ยังไม่ยืนยัน runtime/lock/concurrency/สีปุ่มหรือManualAcceptance เพราะUser-owned testing. Missing/invalid audit deploymentตอบ503ตามguardเดิม ไม่ApplyDDLซ้ำเอง.
+- Protected Head/Admin/ไม่มีDepartmentเป็นข้อจำกัดที่คงไว้ ไม่เพิ่มgovernance featureเพื่อข้าม. Delete/RetentionยังPAUSED ไม่ใช่งานถัดไป.
+- **NEXT TASK:** รอผู้ใช้ทดสอบRecoveryทั้งสองstateและStaffcycleตามChecklist/ส่งAPIerrorผลจริง แล้วแก้เฉพาะประเด็นยืนยัน ไม่เริ่มโมดูลหรือApplySQLเอง.
+
+---
+
+## CURRENT HANDOFF — F07 Round 7.2: Legacy Account Reactivation — 27 November 2026
+
+**Asia/Bangkok · SOURCE UPDATED · USER RECOVERY PENDING · FINAL STATUS: PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน tests/API/DB/browser/build/lint/typecheck/syntax checks/automated validation/health checks. ไม่แก้บัญชีจริง/Apply DDL/เปลี่ยน DB roles/.env/Commit/Push. ทำเฉพาะ Reactivation/ข้อความซ้ำ/แนวทาง Recovery; **พัก Permanent Delete และ Retention Clearance** เก็บ Source รอบ7ไว้ ไม่พัฒนาต่อ/ไม่ทดลองลบหรือออก clearance. ส่วนนี้แทนสถานะ Audit DDL pending และคำสั่งงานถัดไปในประวัติ Round7 เฉพาะที่ระบุด้านล่าง.
+
+### Confirmed runtime evidence — จากผู้ใช้ในคำสั่ง Round7.2, 27 พฤศจิกายน 2026
+
+- ผู้ใช้ติดตั้ง `backend/src/db/staffTeacherLifecycle.sql` ผ่าน pgAdmin สำเร็จ ยืนยัน public.staff_account_audit_logs และ public.staff_teacher_retention_clearances มีอยู่แล้ว. Restart Backend สำเร็จ โดยรายงาน “Database connected.” และ Server ทำงานที่ localhost:5000. ไม่ใช่ผล query/health check ที่ Codex รัน และไม่ยกเป็น acceptance ของฟังก์ชันทุกกรณี. **ไม่ Apply DDL ซ้ำ.**
+- บัญชีเป้าหมายตามอีเมลที่ผู้ใช้ระบุ (ไม่คัดลอกข้อมูลส่วนบุคคลลงเอกสาร): Teacher inactive, ภาควิชาเทคโนโลยีสารสนเทศ, is_department_head=false, control.enabled=false, control.version=1, central_status_after=NULL, diagnosis=DISABLED_ORIGIN_UNKNOWN. UI แสดง unknown-origin reason และปุ่มเปิดถูก disable.
+- หลักฐานยืนยัน **สาเหตุที่ Staff ถูกปฏิเสธคือ control=false/origin_unknown** ไม่ใช่การติดตั้งตารางไม่สำเร็จ. ยังไม่ยืนยันผู้สั่งปิดบัญชี: central_status_after=NULL ไม่พิสูจน์ว่า Staff สั่งหรือไม่มี Central Hold. ห้ามเปิด legacy ทั้งหมดหรือ set enabled=true จาก Staff เพื่อแก้เฉพาะหน้า.
+
+### Root cause / existing authorized recovery
+
+Source ก่อน Round6 เคย Staff deactivate โดยตั้งทั้ง native inactive และ central enabled=false ทำให้ขัดกับ Staff Reactivate guard ที่ต้อง enabled=true; จึงเป็น legacy conflict ที่สอดคล้องกับข้อมูล แต่ไม่ใช่หลักฐานยืนยัน provenance ของบัญชีนี้. Source ปัจจุบันแก้การปิดบัญชีใหม่แล้ว: Staff เปลี่ยนเฉพาะ Teacher.status และเพิ่ม revoked_before/version โดยไม่แก้ enabled.
+
+ตรวจ Source ครบ Staff deactivation/reactivation/AccountControl/live scope/Head+Admin guards/Durable Audit/Frontend availability และ SuperAdmin status route/controller/UI. **Super Admin workflow เดิมรองรับ control=false + native inactive อยู่แล้ว** ไม่ปฏิเสธเพราะไม่ทราบที่มา; authority ในการอนุมัติเป็นของ Super Admin โดยยืนยัน password/permission/version. ไม่ต้องเพิ่ม API/Schema/เปิด role ใหม่. Staff ยังคงห้ามปลด Central Hold/unknown-origin เอง.
+
+**วิธี Recovery เฉพาะบัญชีผ่าน UI เดิม (ผู้ดูแลดำเนินการ ไม่ใช่ Codex):**
+
+1. ใช้ Admin session ที่ถูกต้อง เข้า `/src/super_admin/super_admin.html`; ต้องมี accounts.read + accounts.status, ดู Audit ต้องมี audit.read. Backend ยังจำกัด local development ตาม policy เดิม ไม่เปลี่ยน flags/DB roles เพื่อข้าม guard.
+2. เลือก **จัดการบัญชีผู้ใช้งาน → อาจารย์**, ตั้งสถานะ **ปิดใช้งาน**, ค้นหาอีเมลบัญชีเป้าหมายตามคำสั่งผู้ใช้ → **ดู / จัดการ**. ตรวจ ID/ชื่อ/อีเมล/Department/บทบาทและ Admin Membership ให้ตรงบัญชีที่ได้รับอนุมัติ; Head/Admin ต้องคงการป้องกันใน Staff workspace ไม่ใช้ขั้นตอนนี้เพิ่มหรือลดสิทธิ์.
+3. ตรวจ **ประวัติการดำเนินการ → เปลี่ยนสถานะบัญชี → อาจารย์** รวมผล diagnostic/control version1 ณ วันที่ผู้ใช้ตรวจ. การไม่มีประวัติไม่ใช่การอนุมัติ; Super Admin ต้องตัดสินใจให้เปิดบัญชีนี้โดยชัดเจนหลังตรวจข้อมูล/hold. ถ้า hold ยังต้องคงไว้ หยุดขั้นตอน.
+4. เปิด **ดู / จัดการ** ล่าสุดของบัญชีอีกครั้ง → **เปิดใช้งานบัญชี** → กรอก **รหัสผ่าน Super Admin ปัจจุบัน** → **ตรวจสอบและยืนยัน** → ยืนยันบัญชีใน Confirmation. UI ส่ง POST `/api/admin/accounts/teacher/:id/status` พร้อม confirmed/enabled=true/password และ If-Match ล่าสุด. Backend ETag ผูกทั้ง data/native updated_at/Control enabled+version+cutoff/Admin grant. หาก409ให้โหลดและตรวจใหม่ ห้ามบังคับ version เก่าหรือ UPDATE SQL ตรง.
+5. Backend เดิมใช้ ADMIN_LOCK/target locks/live Admin+permission/password/self/governance+expiry guards และ transaction; เปลี่ยน native+control ให้เปิด, เพิ่ม version/cutoff, บันทึก AdminAuditLog `account.status` atomic. Recovery เป็น Admin action จึงใช้ Admin Audit เดิม ไม่ปลอม Staff actor ไม่ Reset Password/Role/Department. Session เก่าถูกเพิกถอนและต้อง Login ใหม่.
+6. หลัง Backend ยืนยันสำเร็จ กลับ Staff Workspace ค้นหา/เปิดรายละเอียดใหม่หรือกลับเข้าหน้าจัดการเพื่ออ่าน live state. จากนั้นผู้ใช้ทดสอบ Active→Staff Deactivate→Inactive→Staff Reactivate→Active เมื่อไม่มีงานค้าง. ทั้งสอง Staff mutations ต้องมี Staff Durable Audit และ Token เก่าต้องยังใช้ไม่ได้.
+
+**ข้อจำกัดที่ไม่ใช่บัญชีกรณีนี้:** native inactive + missing control ยังถูก Super Admin status เดิมปฏิเสธ ต้องพิจารณา remediation เฉพาะบัญชีแยกตามหลักฐาน/อนุมัติ ไม่เพิ่มหรือรันการกู้คืนแบบนั้นรอบนี้. ขั้นตอน Recovery ด้านบนยังไม่ได้ทำจริง/ไม่ได้รับผลสำเร็จจากผู้ใช้.
+
+### Source changes / prevention
+
+- `backend/src/services/staffTeachers.service.js:159`: unknown-origin reason ระบุทางไป Super Admin → จัดการบัญชีผู้ใช้งาน → อาจารย์อย่างชัดเจน. ไม่เปลี่ยน guard/allowlist/status policy หรือเปิดบัญชีจาก NULL receipt. Staff Deactivate/Reactivate เดิมคง central enabled, revoke แบบ monotonic และ audit atomic; cycle หลัง authorized recovery จึงไม่สร้าง legacy disabled ซ้ำ.
+- `frontend/src/pages/staffTeachers.js:162`: เหตุผลจาก Backend แสดงที่ staffTeacherReactivationReason เพียงตำแหน่งเดียวใน Detail ผ่าน aria-describedby; เอา reason ซ้ำใน general protection note และ tooltip ของปุ่มออก. General note/render ผูกกับ record ล่าสุดใน controls ทำให้ reconcile ไม่เหลือข้อความสถานะเก่า. Menu มี reason ของ disabled action ตามเดิม โดยปิดก่อนเปิด Dialog.
+- `frontend/src/pages/staffTeachers.js:655`: Reactivate ack สำเร็จจึงปิด Confirmation ก่อน reload server list+summary และอ่าน Detail ใหม่ใน controller เดิม (แทน close-only ของ Round6 เฉพาะ Reactivate ตามคำสั่งรอบนี้). สีเขียว UserCheck/loading/double submit/real errors/query/status/pagination clamp/token-sequence guards และ single active dialog/focus เดิมคงไว้. ไม่แก้ behavior success ของ Update/Reset/Deactivate/Delete.
+- `README.md:62`: สถานะ DDL จากผู้ใช้/Root cause/ขั้นตอน Recovery UI เดิม/งาน Delete ที่พักไว้. `HANDOFF_fitm-intern.md:1`: Current status/evidence/checklist/history. แก้4ไฟล์เดิม เพิ่ม0 ลบ0; ไม่มี recovery feature ใหม่ที่ซ้ำกับ SuperAdmin.
+
+### RULES APPLIED / Git / NOT MODIFIED
+
+AGENTS.md + fitm-intern-workflow / No Questions / Implementation First / User-Owned Testing. ก่อนและหลัง **31 Modified / 28 Untracked / 0 Deleted**. ทั้ง4ไฟล์เป็น baseline Modified เดิม; diff HEAD รวมงานรอบก่อน ไม่ใช่ delta7.2 ทั้งหมด. รักษา baselineทั้งหมด ไม่ Reset/Revert/Restore/Stash/Clean/Commit/Push. ทบทวน Diff/เนื้อหา UTF-8/Git status เท่านั้น ไม่รัน automated validation.
+
+ไม่แก้ Super Admin service/UI/API/Audit, Auth/Identity/Session policy, Shared Initial Password/Forced Change, Models/Schema/DDL/DB role/.env/Seeder/actual account data, Permanent Delete/Retention/Cleanup, Student/Teacher/Head workflows หรือ S01/S02/T15/H05/H04/H01. คง department isolation/protected Head+Admin/central hold/allowlist/private storage และงาน Round1–7. User evidenceเดิม: Round4ผ่านจากผู้ใช้, Staff photo DDL COMMIT และ Staffเป้าหมาย assignedภาคแล้ว ไม่ทำซ้ำ.
+
+### Manual Acceptance — PENDING USER RESULTS
+
+1. ผู้ดูแลตรวจบัญชีเป้าหมาย/hold/audit/version แล้วทำ Recovery ผ่าน UI เดิมตามขั้นตอน; ตรวจ active และ central enabled จากผล Backend พร้อม AdminAudit account.status. ไม่มีการเปิดหลายบัญชี/ไม่มี SQL bypass.
+2. ก่อน Recovery ปุ่ม Staff เปิดยัง disabled ด้วย unknown-origin reason จาก Backend ซึ่งเห็นครั้งเดียวใน Detail; ไม่อ้างว่า NULL คือ Staff สั่ง. Menu reason ชัดเจน.
+3. หลัง Recovery และ reload Staff ใช้บัญชีทดสอบที่ได้รับอนุญาต/ไม่มีงานค้าง: Deactivate แล้ว Reactivate ได้ตามสิทธิ์; control enabled ไม่ถูก Staff เปลี่ยนเป็น false, cutoff/version เพิ่มต่อเนื่อง, Durable Audit ทั้งสองรายการอยู่หลัง commit.
+4. สีเขียว/รูป/ชื่อ/อีเมล/สถานะ/confirmationถูกบัญชี; double submit/error เก็บ feedback; Backend ack จึงเปลี่ยน Table/Summary/Detail ใหม่ แม้ filter inactive ทำให้บัญชีหลุดรายการ ไม่มี modal/backdropซ้อนและ focus/portal/mobile เดิมยังทำงาน.
+5. Cross-department/Head/Admin/live Session revoked/central hold ยังปฏิเสธ Staff ตามเดิม. Password/Role/Departmentไม่เปลี่ยน, Forced Changeคงเดิม และ Token เก่าใช้ไม่ได้; Teacherต้อง Login ใหม่.
+6. Audit/storage error ทำให้ lifecycle mutation rollback ไม่ทิ้ง native status ที่เปลี่ยนบางส่วน; ไม่ปิด guard หรือทดลองลบจริงเพื่อทดสอบ. รอบนี้ไม่ตรวจรับ Delete/Retention.
+
+### PENDING DECISIONS / BLOCKERS / Remaining Issues / NEXT TASK
+
+- รอ Super Admin ที่มีสิทธิ์อนุมัติและทำ Recovery เฉพาะบัญชีผ่าน UI เดิม; ผู้ใช้ยังไม่ได้รายงานผลเปิดสำเร็จ. ไม่อ้างว่า account repaired แล้ว.
+- Audit DDL installation/Backend restart ยืนยันโดยผู้ใช้แล้ว แทนสถานะ pending เดิม; Codex ไม่ได้รัน physical readiness/health/runtime tests. หากพบ503 auditหลัง recovery ให้รับ error ที่ผู้ใช้ส่งมาแก้เฉพาะสาเหตุ ไม่ Apply ซ้ำโดยเดา.
+- Permanent Delete/Retention Clearance พักไว้ตามคำสั่งใหม่; policy/roles/cleanup ที่ค้างไม่ใช่งานต่อของรอบนี้. Missing-control remediation เป็นคนละกรณี ยังไม่เริ่ม.
+- **NEXT TASK:** รอผล authorized recovery และ Manual Acceptance ของ Reactivation/Staff cycle แล้วแก้เฉพาะปัญหาที่ยืนยัน ไม่เริ่มโมดูล/งาน Delete ต่อเอง.
+
+---
+
+## CURRENT HANDOFF — F07 Round 7: Reactivation / Permanent Delete / Durable Audit — 27 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED · SCHEMA / RETENTION APPROVAL PENDING · FINAL STATUS: PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน tests/API/DB/browser/build/lint/typecheck/syntax checks/automated validation/health checks. อ่าน Source/Diff/Documentation เท่านั้น; ไม่ Apply DDL/แก้บัญชีจริง/ลบไฟล์จริง/เปิด flags/แก้ .env. Round7 ผู้ใช้รายงานเปิดบัญชี inactive กลับไม่ได้และขอ Durable Audit/Delete จริงพร้อม approval package. ส่วนนี้แทนข้อจำกัด Round6 ที่ไม่มี destroy path; ยังไม่ถือว่าระบบลบพร้อมใช้งานก่อนอนุมัติและติดตั้ง prerequisites.
+
+### Root cause / API conditions
+
+Source ก่อน Round6 Staff deactivate ตั้งทั้ง Teacher.status=inactive และ control.enabled=false แต่ Reactivate รับเฉพาะ enabled=true. เป็นความขัดแย้งที่อธิบายบัญชีเก่าจากเส้นทางนี้ได้; **ยังไม่ยืนยัน root cause ของบัญชีจริงที่ผู้ใช้รายงาน** เพราะไม่มี account/API evidence. Docker exec อ่าน metadata ถูกปฏิเสธในรอบก่อน; รอบนี้ไม่พยายามข้ามสิทธิ์หรือเรียกซ้ำ เตรียม read-only pgAdmin SQL แทน. Teacher ใช้ status; Staff/Admin ใช้ is_active ไม่ใช่ field เดียวกัน.
+
+Lifecycle แยก enabled / central_hold (ต้องมี latest central account.status receipt after=false) / origin_unknown / missing_control / storage_unavailable. ไม่มี receipt ไม่ใช่หลักฐานว่า Staff ปิด. Reactivate มี machine code + เหตุผลจริง: 409 TEACHER_CENTRAL_HOLD / TEACHER_CONTROL_ORIGIN_UNKNOWN / TEACHER_CONTROL_MISSING / TEACHER_ALREADY_ACTIVE; 503 STAFF_AUDIT_NOT_READY / TEACHER_REVOCATION_NOT_READY; Protected403/Scope404/Session401 หรือ live403 เดิม. Server สร้าง X-Request-ID สำหรับ correlation ไม่รับ arbitrary request ID จาก Client.
+
+บัญชีที่ Staff ปิดจาก Source ปัจจุบันคง central enabled เดิม พร้อม monotonic revocation/version; เมื่อ enabled=true และ Audit พร้อมสามารถเปิดกลับได้ โดยเพิ่ม cutoff อีกครั้ง ไม่เปลี่ยน Password/Role/Department/Permissions/Forced Change. ต้อง Login ใหม่ Token เก่าไม่กลับมา. Legacy enabled=false ให้ผู้ดูแลตรวจเฉพาะบัญชีแล้วใช้ Super Admin status workflow ที่มี permission/version/audit เดิมหากอนุมัติเปิด. **Missing control + native inactive เปิดผ่าน Super Admin status เดิมไม่ได้เช่นกัน**; ต้องเสนองาน backend remediation เฉพาะบัญชีที่อนุมัติต่างหาก ไม่ใช้ raw UPDATE SQL หรือ Staff bypass.
+
+### Implementation / deployment prerequisites
+
+- เพิ่ม StaffAccountAuditLog แยกจาก AdminAuditLog; CREATE_TEACHER / UPDATE_TEACHER / RESET_PASSWORD / DEACTIVATE_TEACHER / REACTIVATE_TEACHER / DELETE_TEACHER บันทึก actor ID/type, target UUID, department, server request UUID, timestamp, result SUCCESS, reason code และ minimal changed field/status/clearance reference ใน transaction เดียวกับ mutation. ไม่เก็บ raw name/email/password/hash/token/storage path. Failed/denied/uncertain attempts ไม่สร้าง success receipt; ไม่อ้างว่า audit ทุก attempt. Target ไม่มี FK จึงเก็บ audit หลังลบ; Staff actor FK RESTRICT.
+- **การเขียนข้อมูลทั้ง6แบบต้องมี Audit schema พร้อม**; missing/invalid schema หรือ audit insert ล้มเหลวให้ปฏิเสธ/rollback ไม่มี console fallback. ก่อน Apply DDL ที่อนุมัติจึงยังเขียนข้อมูลตาม Source รอบนี้ไม่ได้ (503); อ่าน/ค้นหาเดิมยังใช้ได้. Readiness ตรวจ columns/types/nullability/PK/FK/unique request index/checks/append-only functions+triggers โดยไม่ cache.
+- มี DELETE destroy path จริง: exact live scope/nonHead/nonAdmin/inactive/control enabled + audit + target-specific retention clearance + actual FK/model/app/history/Google/private files/trigger/rule checks + typed DELETE. DELETE ตรวจซ้ำภายใต้ ADMIN_LOCK/Teacher row+table และ dependency table locks; revoke sessions + audit insert + destroy atomic. FK/lock conflict rollback409. ไม่ cascade/null/purge/unlink เพื่อให้ลบได้. คง tombstone/ทั้งสอง Audit/clearance; response success ระบุ deleted/preserved_audit/sessions_revoked=true, cleanup=not_required/files_deleted=false.
+- V1 ที่เสนอรักษา Google Identity และ private old/staged bytes ทั้งหมด; พบ identity/รูป/ไฟล์/academic refs ให้ปฏิเสธและแนะนำ Deactivate. Snapshot/ชื่ออย่างเดียว/ข้อมูลเข้ารหัสต้องให้ผู้ดูแลรับรองการไม่มีข้อมูลต้องเก็บตาม policy ที่อนุมัติ ไม่สรุปจากการไม่มี UUID อย่างเดียว.
+- เพิ่ม immutable StaffTeacherRetentionClearance ไม่มี Staff write API. ผูกกับ target department/exact PostgreSQL updated_at/control version+cutoff และ dependency_revision จาก table OID/column metadata/tuple tableoid+ctid+xmin ของ application tables โดยไม่อ่านหรือ hash secret values. ข้อมูลเปลี่ยนหลัง review ทำให้ clearance ใช้ไม่ได้; รวมการเปลี่ยนข้อมูลที่ไม่เกี่ยวข้อง จึงเป็น V1 ที่อนุรักษ์ข้อมูลมาก. Locks ครอบคลุม revision tables ถึง commit; timeout5s/statement15s/อาจ409เมื่อเขียนพร้อมกัน ยังไม่ผ่าน runtime/performance acceptance. ไม่มี concurrent schema deployment ระหว่าง clearance/delete.
+- เตรียม additive DDL สองตาราง/สอง functions/append-only UPDATE/DELETE/TRUNCATE triggers และ approval template แบบ placeholder ที่ fail closed. **ไม่ Apply / ไม่ backfill / ไม่อนุมัติ policy แทนผู้ใช้.** Model auto-discovery และ postgresIntegrity ใช้ explicit init เดิม ไม่มี migration runner/startup sync/alter. ต้องอนุมัติ role separation: app SELECT+INSERT audit/SELECT clearance; clearance INSERT โดย operator ที่ได้รับมอบหมาย.
+- Rollback ก่อน COMMIT ใช้ ROLLBACK transaction เดิม; หลัง COMMIT rollback application โดยคง tables/functions/guards/audit ทุกแถว ไม่ DROP/TRUNCATE/ปิด guard. หยุด Staff mutations ก่อนกลับ Source เก่าที่ไม่มี durable audit. Delete ที่ commit แล้วไม่มี inverse SQL คืนบัญชีอัตโนมัติ; ใช้ incident recovery ที่อนุมัติและคง tombstone.
+
+### UX preservation
+
+Single Active Dialog/Backdrop/Fixed Portal เดิม; Reactivate สีเขียว UserCheck แสดง private photo/name/email/status และ backend reason ใน Detail อย่างมองเห็นได้/aria-describedby รวม disabled menu reason. Delete แยก “ผ่านเงื่อนไข”/“ยังไม่ผ่าน”, deduplicate ข้อความและซ่อน typed DELETE จน backend allowed+auditพร้อม+ไม่มี blocker. Retry/loading/double submit/stale token/scope/sequence guards และ inline real errors; error จะ invalidate plan และซ่อนช่องยืนยันจนตรวจใหม่. Backend ยืนยันแล้วปิด dialog/โหลด server table+summary/clamp pagination คง query/status. ไม่มี optimistic activation/deletion หรือ stacked modal. ปุ่มแถว nowrap/portal fixed/keyboard/focus/Escape/outside/mobile เดิมรักษา. English6 fields/dirty/draft/catalog/search debounce/ไม่มี major filter เดิมรักษา.
+
+### UPDATED FILES — Round7: แก้ไฟล์ที่มีอยู่9 / เพิ่ม7 / ลบ0
+
+| File / line | งานรอบนี้ |
+| --- | --- |
+| `backend/src/services/staffTeachers.service.js:12` / `:135` / `:194` | Durable audit6actions/lifecycle conditions+codes/atomic delete; preserve central flag and revocation. |
+| `backend/src/services/staffTeacherDeletion.service.js:8` (baseline untracked) | Conditional readiness/clearance/actual FK+app+storage checks/locks/check groups; ยกเลิก hardcoded deny. |
+| `backend/src/controllers/staffTeachers.controller.js:1` | Server request ID/machine errors/checks/retained FK409 mapping. |
+| `backend/src/models/staffAccountAuditLog.model.js:1` **NEW** | Minimal durable actor/target/action/result/request metadata, no target FK. |
+| `backend/src/models/staffTeacherRetentionClearance.model.js:1` **NEW** | Immutable per-target review bound to state/revision. |
+| `backend/src/services/staffTeacherAudit.service.js:1` **NEW** | Physical readiness/atomic insert/clearance match. |
+| `backend/src/db/staffTeacherAuditIntegrity.js:1` **NEW** | Checks/append-only guards/dependency revision function contract. |
+| `backend/src/db/postgresIntegrity.js:873` | Register F07 integrity for explicit initialization only. |
+| `backend/src/db/staffTeacherLifecycle.sql:1` **NEW** | DDL pending approval; not applied. |
+| `docs/database/F07_REACTIVATION_DIAGNOSTIC_2026-11-27.sql:1` **NEW** | Read-only affected-account + actual schema evidence for pgAdmin; not run. |
+| `docs/database/F07_RETENTION_CLEARANCE_2026-11-27.sql:1` **NEW** | Target-specific approval template; NOT read-only/NOT approved/NOT run. |
+| `docs/database/F07_ACCOUNT_LIFECYCLE_AUDIT_PROPOSAL_2026-11-27.md:1` (baseline untracked) | Current source/approval package/retention/rollback; preserve Round6 history. |
+| `frontend/src/pages/staffTeachers.js:163` / `:658` | Visible reactivate reason/check groups/conditional DELETE entry/error-plan invalidation. |
+| `frontend/src/department_staff/department_staff.html:111` / `:118` | Accessible reason/passed-failed sections/hidden confirmation wrapper in existing dialog. |
+| `frontend/src/styles/staff_workspace.css:151` (baseline untracked) | Compact passed/failed list styles only. |
+| `README.md:62` / `HANDOFF_fitm-intern.md:1` | Current contracts/prerequisites/checklist/history. |
+
+### RULES APPLIED / Git / NOT MODIFIED
+
+AGENTS.md + fitm-intern-workflow / No Questions / User-Owned Testing. Git ก่อน **30 Modified / 21 Untracked / 0 Deleted**; หลัง **31 Modified / 28 Untracked / 0 Deleted**. ใน9ไฟล์ที่แก้มี6 baseline tracked Modified +2 baseline Untracked +1 tracked previously clean (`postgresIntegrity.js`); เพิ่ม7 Untracked. Diff HEAD รวม Rounds เก่า ไม่ใช่ delta Round7 ทั้งหมด. อ่าน Diff/UTF-8 และ Git status เท่านั้น ไม่ใช้ automated validation. ไม่มี Reset/Revert/Restore/Stash/Clean/Commit/Push.
+
+ไม่เปลี่ยน S01/S02/T15/H05/H04/H01/Student-Teacher-Head workspace/Seeder/Environment/actual DB schema or accounts/Google flags or identity policy/Shared Initial Password/Forced Change/Session guards/Private storage cleanup/Super Admin service or Audit table. เพิ่มเฉพาะ proposed F07 Models/integrity ตามงานที่สั่งและยังไม่ Apply. User evidenceจากRound5คงไว้: Round4ผู้ใช้ยืนยันผ่าน, Staff photo DDL Apply+COMMIT แล้ว, Staffเป้าหมาย assignedภาควิชาเทคโนโลยีสารสนเทศแล้ว ไม่ Apply/Assignซ้ำ.
+
+### Manual Acceptance Checklist — PENDING USER RESULTS
+
+ผู้ใช้ดำเนินการเองเมื่อ prerequisites ที่เกี่ยวข้องได้รับอนุมัติ; งานนี้ไม่มีผล PASS/FAIL. การตรวจ Delete ใช้เฉพาะบัญชีทดสอบที่ผู้ใช้ได้รับอนุญาตให้ลบ ไม่ลบอาจารย์จริงเพื่อทดลอง.
+
+1. ตรวจ Read-only SQL/API error ของบัญชีที่เปิดกลับไม่ได้ แยก native status / Staff is_active / scope / control / central receipt; ระบุสาเหตุจริงก่อน remedy.
+2. หลัง Audit DDL อนุมัติ/ติดตั้ง Staff ปิดบัญชีทดสอบที่ไม่มีงานค้างแล้วเปิดกลับได้; table/detail/summary เปลี่ยนหลัง backend ack, ต้อง login ใหม่และ token เก่าใช้ไม่ได้.
+3. Central hold ที่มีหลักฐาน/unknown false/missing control แสดงคนละ code+เหตุผล ไม่ปลด enabled หรือ reset password; Protected Head/Admin/ต่างภาค/Session revoked ปฏิเสธเหมือนเดิม.
+4. ตรวจทั้ง6actions มี durable receipt/request UUID/result SUCCESS ใน DB หลัง commitเท่านั้น; ไม่พบ raw PII/credentials/secrets ใน changes. Mutationไม่สำเร็จไม่ทิ้ง partial write/success receipt.
+5. ใน deployment/clone ที่ยังไม่มี schema เห็น actionable503/เหตุผล; อ่าน directory/detail ได้และไม่มี silent console audit fallback. ไม่ปิด guardจริงเพื่อทดสอบ.
+6. Delete inactive ไม่มี audit/clearance/มี control hold แสดง passed/failed และซ่อน DELETE entry ไม่ให้กรอกโดยไม่มีประโยชน์.
+7. FKทุกชนิดรวม CASCADE/SET NULL, Google identity, history/snapshots, image/old files หรือ unverified storage ให้409และคงทุกข้อมูล ไม่ cascade/unlink.
+8. เมื่อ policy+clearance รายบัญชีได้รับอนุมัติและ dependencies ว่างจริง เปิดช่อง DELETE; ข้อความอื่น/blank/ตัวพิมพ์ผิด/แก้ request fields ไม่ลบ. ตรวจ API โดยตรงไม่อาศัย frontend flags.
+9. ข้อมูลเปลี่ยนหลัง retention review ทำให้ clearance ใช้ไม่ได้; เปลี่ยน dependency ระหว่าง planกับsubmit ต้องตรวจใหม่/409 โดยไม่ลบ history. ยังรอ lock/runtime acceptance.
+10. บัญชีทดสอบที่อนุมัติให้ลบสำเร็จ: Teacherหาย, durable delete audit/clearance/tombstoneยังอยู่, old sessionsใช้ไม่ได้, dialogปิด/summary+server pagination clamp ถูกต้อง; ไม่คืนบัญชี/Tokenจาก retry.
+11. Loading/double click/cancel/error/responseไม่แน่นอน รักษา dialog/ข้อความจริงและไม่ส่ง deleteซ้ำโดยไม่ตรวจสถานะใหม่; mobile/keyboard/focus/Escape/outside/menuไม่ดันแถวและไม่มี modalซ้อน.
+12. Regression F07 search q/status/debounce/clear/pagination/counts, Thai-English6fields/draft/dirty/error/private photos; ยืนยัน shared password/forced change/RBAC เดิม.
+
+### PENDING DECISIONS / BLOCKERS / Remaining Issues / NEXT TASK
+
+- รอ actual affected-account/API/physical schema evidence จากผู้ใช้; ไม่อ้างว่าได้ query ฐานปัจจุบันสำเร็จหรือแก้ข้อมูล runtime แล้ว.
+- รออนุมัติ/ติดตั้ง Audit DDL และ DB roles/retention/read access; source mutationsยัง503เมื่อ auditไม่พร้อม. รออนุมัติ policy V1/clearance เฉพาะบัญชี. Physical cleanup/unlink policyยังไม่อนุมัติและไม่มี implementation.
+- Missing control legacy remediation ต้องเป็นงาน backend/admin เฉพาะบัญชีหลัง review/อนุมัติ ไม่ขยาย Super Admin workflow รอบนี้. ยังไม่ยืนยัน scalability/locks/concurrent runtime เพราะไม่ได้ทดสอบ.
+- **NEXT TASK:** รอผู้ใช้ส่ง diagnostic/approval/manual acceptance (รวม59-case checklistที่เกี่ยวข้อง) แล้วแก้เฉพาะข้อผิดพลาดที่ยืนยัน ไม่เริ่มโมดูลอื่น/ไม่ Apply SQL เอง.
+
+---
+
 # FITM-INTERN PROJECT HANDOFF
 
-## CURRENT HANDOFF — Tabbed Accounts Navigation and Student CRUD — 22 November 2026
+## CURRENT HANDOFF — F07 Round 6: B09–B12 Lifecycle / Action Menu — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** Reactivate/ตรวจความพร้อมPermanent Delete/Action Menu Floating Portal/Confirmation UX เฉพาะF07จากWorking Tree Round1–5. **FINAL STATUS: PENDING USER ACCEPTANCE. Reactivate/Menu/Confirmation source implemented; Permanent Delete NOT ENABLED — DURABLE AUDIT / RETENTION PREREQUISITES.** ไม่ประกาศF07Completedหรืออ้างว่าลบถาวรพร้อมใช้.
+
+**ROOT CAUSE / BEFORE–AFTER — SOURCE READING (ไม่ใช่ผลBrowser)**
+
+- `frontend/src/styles/staff_workspace.css` ก่อนRound6: บรรทัด44ใช้display:flexพร้อมflex-wrap:wrapในActions cell, บรรทัด47–51ใช้details/summaryและเมนูdisplay:flexโดยไม่มีabsolute/fixed. `frontend/src/pages/staffTeachers.js` เดิมสร้างdetails/summary/menuเป็นลูกในtd. เปิดเมนูจึงเป็นDocument Flowเพิ่มความสูงแถวและเมื่อพื้นที่ไม่พอMoreตกบรรทัด; Table wrapper overflow-x:autoยังตัดเมนูถ้าแก้เพียงabsoluteในtd. เลขCSSนี้อ้างWorking Treeก่อนแก้ ไม่ใช่ตำแหน่งปัจจุบัน.
+- หลังแก้: Actions nowrap inline-flex/gap8/36px/Icon button36px/Radius8, Actions column212pxแทน260px. Eyeเป็นIconพร้อมTitle/Accessible Label, EditมีSquarePen+ข้อความ, MoreVerticalเปิดPortalที่body; เมนูpositionfixed216px/Radius12/padding6/item40px/icon18px/Dividerก่อนDelete. Cellpadding10pxร่วมAvatar44pxให้แถวปกติประมาณ64pxโดยไม่กำหนดrowheightตายตัว/ตัดชื่อยาว.
+- Portalมีเดียว/Listenersชุดเดียวตอนmount; คำนวณLeft/TopและFlipขึ้นเมื่อด้านล่างไม่พอ, Maxheight+scrollในViewport, ไม่ถูกTableOverflowตัด. Outside/Escapeปิด/คืนFocus, ArrowUpDown/HomeEnd/Tabรองรับ, Resizeวางใหม่/Scrollนอกเมนูปิด, Search/Page/Scope/Session/Logout/PagehideปิดและInvalidationกันLate permissions. ไม่เปลี่ยนGlobal/Head/TeacherCSS.
+
+**B09 — REACTIVATION CONTRACT / SECURITY**
+
+| API | Contract / Guards |
+| --- | --- |
+| `GET /api/staff/teachers/:id/lifecycle` | LiveStaff+ExactDBDepartment/Head/Admin membership/CentralControl → `{id,department,status,is_department_head,has_admin_membership,protected,can_reset_password,can_deactivate,can_reactivate,reactivation_reason,can_delete:false,delete_reason,durable_audit_available:false}`. ไม่ใช้Frontendgrant. |
+| `PATCH /api/staff/teachers/:id/reactivate` | Empty bodyเท่านั้น; sameDepartment/nonHead/nonAdmin/nativeinactiveและ**existingControl.enabled=true**. BumpRevocation cutoffแบบMath.max/versionในTransactionก่อนstatusactive, คืน `{teacher,sessions_revoked:true,login_required:true}`. WrongStatus/CentralDisabled/MissingControl409, Protected403/OutOfScope404. |
+| `PATCH .../:id/deactivate` เดิม | Workload/Advisor/Supervision/Committee guardsเดิม+ProtectedAdmin membershipทั้งหมด. RequireRevocation storageก่อนเขียน, statusinactiveและbumpcutoff/versionโดย**ไม่เปลี่ยนControl.enabled**. Admin Holdเดิมคงอยู่; Self/Teacher Login/APIยังอ่านnativeinactive. |
+
+ไม่มีStaff Reactivation APIเดิมในRoutesที่อ่าน; เพิ่มตามConventionเท่านั้น ไม่แตะSuper Admin Workspace/service. ActiveแสดงDeactivate, InactiveแสดงReactivateตามCan flag; เมนูโหลดสิทธิ์สดก่อนใช้และDetailอ่านLifecycleควบคู่รายละเอียด หากstatusไม่ตรงกันให้Retry. Reactivateไม่ResetPassword/Role/Department/Permissions/Google/Photo, Forced Password ChangeจากHashเดิมยังมีผล, ไม่มีTokenเก่ากลับมาใช้ ต้องLoginใหม่. ADMIN advisory→LiveStaff/Teacher locks/expiry checksเดิมและSession tombstoneไม่ถอยเวลา.
+
+**LEGACY / PROVENANCE LIMITATION:** `AdminAccountControl` ไม่มีผู้สั่งระงับ/เหตุผล/ที่มา. Deactivateก่อนRound6เคยตั้งenabled=falseเหมือนCentral Hold จึงยืนยันไม่ได้ว่าบัญชีInactiveที่enabled=falseถูกStaffหรือAdminสั่ง. **ไม่เดา/ไม่ใช้การไม่มีAuditพิสูจน์ต้นทาง/ไม่Auto-reenableหรือBackfill**; ต้องผู้ดูแลที่มีสิทธิ์ตรวจสอบผ่านWorkflowเดิม. Staff deactivationใหม่ที่ไม่มีHoldรักษาenabled=true จึงเปิดกลับผ่านNative workflowได้; CentralSuspensionจริงหรือUnverified legacyยังปฏิเสธ. เงื่อนไขนี้เป็นข้อจำกัดที่ต้องแจ้งผู้ใช้ ไม่ใช่Reactivateสำเร็จทุกInactive.
+
+**B10 — DELETE API / DEPENDENCY / RETENTION (FEATURE NOT ENABLED)**
+
+- ตรวจSource Teacher Model/associations/schemaIntegrity/Admin controls/AdminAudit/SuperAdmin deletion/GoogleIdentity/ProfileStorage/Student/Advisor/CoopReviews/Projects/Supervision/CO09/JSONSnapshotsและPolymorphic approval IDs. ไม่รันDB query/ไม่ลบบัญชีจริงเพื่อทดลอง.
+- `GET /api/staff/teachers/:id/deletion-plan`: SameScopeก่อนเปิดเผยผล; อ่านFKจริงจากpg_constraintทุกInboundรวมComposite/Unknown/CASCADE/SET NULL, เทียบRegistered Model referencesหลังassociations+schemaIntegrity, Countrefs, อ่านPresenceของUUIDในteacher/advisor/actor/author/reviewed_by/target IDsและJSON/JSONBของตารางจริง, DeleteTriggerและPrivateownerroot+ProfileRef/retainedbytes. ส่งเฉพาะข้อความ/Count/Presence ไม่ส่งSnapshot/บุคคลอื่น/Path. Identityที่มีFKยังBlockไม่Cascade. AccountControlเป็นTombstoneที่ต้องรักษา ไม่Purgeเพื่อลบTeacher.
+- RuntimeSchema/Storageอ่านไม่สำเร็จไม่ถือว่าไม่มีDependencies. ModelFKหาย/History/ImmutableSnapshot/Academic refs/Review/GoogleIdentity/PrivateFiles/Unverified ownership/Triggerล้วนเป็นBlocker. อ้างUUIDไม่ครอบคลุมชื่อ-only/Encrypted history จึงมีGlobalRetention prerequisiteคงอยู่ ไม่รับรองAbsentUUIDว่าปลอดภัย.
+- Planคืน`{id,department,status,allowed:false,durable_audit_available:false,blockers,cleanup:{status:'not_started',files_deleted:false},retained_resources,recommendation:'deactivate'}`. PermanentDeleteยังDisabledทุกบัญชี เพราะAdminAuditLog.actor_id FKไปSuperAdminไม่รับStaff actor และยังไม่มีApproved Auth/Academic/File Retention classifier.
+- `DELETE /api/staff/teachers/:id` รับ`{confirm_text:'DELETE'}`เท่านั้น; ตรวจLive/Scope/ProtectedและPlanซ้ำในTransaction/Parent+Reference/App tables locks แต่**คืน409 STAFF_TEACHER_DELETE_UNAVAILABLEเสมอ**พร้อมblockers. InvalidBody400/Protected403/OutOfScope404. **ไม่มีdestroy/unlink/DeleteSQL/Purge/Cascade/Trigger bypass/Feature flagเพื่อเปิดลบ** และไม่ส่งข้อความSuccessหลอก.
+- ไม่ImplementFileCleanupที่ยังไม่มีสิทธิ์ตามRetentionเดิม; Cleanup=not_started, files_deleted=false. UIรองรับการแสดงCleanup failureในSuccess contractสำหรับงานหลังอนุมัติ แต่ไม่มีSuccess/Delete pathปัจจุบัน. ต้องAudit/Retention/Outboxก่อนเปิดFutureDeleteตามProposal ไม่ใช่เปิดลบแล้วเก็บLogภายหลัง.
+
+**AUDIT / REQUIRED PROPOSAL:** Activate/Deactivateยังใช้Application eventหลังCommitเดิม ไม่เก็บValues/Credentials/Hash/JWT. **ไม่ใช่Durable Audit**. ตามข้อกำหนดผู้ใช้“หากยังไม่รองรับ Durable Audit ให้รายงานข้อจำกัดก่อนเปิดใช้ Permanent Delete” จึงคงDeleteปิดและเพิ่ม [F07_ACCOUNT_LIFECYCLE_AUDIT_PROPOSAL_2026-11-27.md](docs/database/F07_ACCOUNT_LIFECYCLE_AUDIT_PROPOSAL_2026-11-27.md). เสนอStaffAccountAuditLog append-only/Atomic insert/targetไม่มีcascadeFK/Retention/Auth cleanup/Private cleanup outbox/LegacyProvenance; **Proposal only ไม่เพิ่มModel/DDL/ApplySchema/สวมSuperAdminactor**.
+
+**B11/B12 — MENU / CONFIRMATION / REGRESSION**
+
+One dialog/controller/Backdropเดิมสลับdetail/edit/loading/confirm; ActivateUserRoundCheckสีเขียว, DeactivateUserRoundXสีWarning, ResetKeyสีน้ำเงิน, DeleteTrash2สีแดง. ConfirmationแสดงรูปPrivate/Default+ชื่อ+Email+Status/ผลกระทบ. DeleteแสดงBackendblockers/Retry/พิมพ์ DELETE; Submitต้องทั้งBackendallowed+DurableAudit=true/ไม่มีBlocker+ข้อความตรงและไม่Busy (ปัจจุบันDisabledตามจริง). ErrorคงDialog/Inline Error, DoubleSubmit/EscapeขณะSaveถูกGuard. ตรวจPlanระหว่างCancel/Scope/Sessionเปลี่ยนมีToken+sequence+state guardsไม่ทับDialogใหม่. ไม่Nested Modal.
+
+BackendยืนยันMutationแล้วจึงปิดConfirmation/DialogและReloadServerList+Summary/คงQuery+Status/PageSize; Serverclampหน้าเดิมหากไม่มีรายการ, ReturnFocusปุ่มแถวล่าสุดหรือหัวข้อเมื่อหลุดFilter. Reset/Deactivate/Reactivateไม่เปิดDetailกลับเองหลังSuccess; เปิดDetailใหม่อ่านสถานะล่าสุด. Create/Editชื่อไทยอังกฤษ6fields/Dirty/Reconcile/MajorCatalog/ไม่มีMajorSearch/PrivatePhotos/Self-profile/Sidebarเดิมรักษา. ไม่ถือว่ามีDeleteSuccessที่ยังไม่เปิดใช้; PaginationสำหรับDeleteใช้Refreshเดียวกันสำหรับงานหลังอนุมัติ ยังรอManualAcceptance.
+
+**UPDATED FILES — Round6: แก้10ไฟล์เดิม / เพิ่ม3 / ลบ0**
+
+| File | Delta รอบนี้ |
+| --- | --- |
+| `backend/src/services/staffTeachers.service.js` | Lifecycle/Reactivate/Native Deactivation+Revocation/Central Hold preservation/Deletion plan+deny endpoint/Transaction locks. |
+| `backend/src/services/staffTeacherDeletion.service.js` **NEW** | DynamicFK/Model/App UUID/JSON/Storage/Trigger checksและGlobalAudit+RetentionBlock; ไม่มีDelete/Cleanup implementation. |
+| `backend/src/controllers/staffTeachers.controller.js` | Lifecycle/Reactivate/DeletionPlan/RemoveและSafe409blockers. |
+| `backend/src/routes/roleWorkflow.routes.js` | Mount4Staff endpointsเพิ่มเท่านั้น หลังExistingAuth/Live middleware. |
+| `frontend/src/api/staffTeachers.api.js` | Lifecycle/Reactivate/DeletionPlan/DELETE contractsโดยใช้Staff requestเดิม. |
+| `frontend/src/pages/staffTeachers.js` | MenuPortalintegration/Live capabilities/SingleConfirmationkind/Profile/DeleteCheck/TypedDELETE/CloseRefresh/Focus+stale guards. |
+| `frontend/src/pages/staffTeacherActions.js` **NEW** | Portalเดียว/Position+Flip/Keyboard/Outside/Escape/Session+generation/Listenersonce. |
+| `frontend/src/department_staff/department_staff.html` | LifecycleActionsและConfirmationProfile/Icon/Dependencyresults/TypedDELETEในDialogเดิม. |
+| `frontend/src/styles/staff_workspace.css` (baseline-untracked) | nowrapActions212px/36px/FixedMenu216px/WarningSuccessDangerConfirmation/ScopedResponsive. |
+| `frontend/src/pages/staffIcons.js` (baseline-untracked) | UserRoundCheck/Trash2ในระบบOutlineเดิม. |
+| `docs/database/F07_ACCOUNT_LIFECYCLE_AUDIT_PROPOSAL_2026-11-27.md` **NEW** | RequiredDurableAudit/Retention/Provenance/Deployment+Cleanup prerequisites; Proposalไม่ใช่DDL. |
+| `README.md` / `HANDOFF_fitm-intern.md` | Contracts/Source limitations/CurrentRound6/Checklist+Pending; เก็บRound1–5history. |
+
+**RULES APPLIED / GIT BASELINE / NOT MODIFIED:** AGENTS.md+fitm-intern-workflow/NoQuestions/UserOwnedTesting. ก่อน **30 Modified / 18 Untracked / 0 Deleted**, หลัง **30 Modified / 21 Untracked / 0 Deleted**. งานรอบนี้8tracked+2baseline-untrackedและ3newตามตารางเท่านั้น; Git diffHEADรวมงานเก่าไม่ใช่Round6ทั้งหมด. ไม่Reset/Revert/Undo/Stash/Clean/Restore/Commit/Push. ไม่แก้Schema/Model/Environment/DBdataจริง/DDL/Seeder/Student-Teacher-Head Workspace/S01/S02/T15/H05/H04/H01/SuperAdmin UI-Service/Staff Self-photo/Shared Password/Forced Change/Identity policy/Google/Shared UI feedback/Dependencies. NativeStaffdeactivationเปลี่ยนตามLifecycleที่สั่งอย่างจำกัด ไม่เปลี่ยนAdminHoldAPI. User evidenceจากRound5ยังคง: Round4ผู้ใช้ยืนยันผ่าน, Staff photoDDL COMMITแล้วและStaffเป้าหมายassignedDepartmentแล้ว; ไม่Apply/Assignซ้ำ. ไม่ได้มีคำยืนยันผลRound5เพิ่มจากPromptRound6.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Related callers/Schema definitions/Git diff/statusและเนื้อหาUTF-8เท่านั้น. ไม่รันDB/Docker/API/Unit/Integration/E2E/Browser/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. ไม่มีบัญชีจริงถูกActivate/Deactivate/Delete/Resetหรือมีไฟล์จริงถูกลบโดยCodex. ไม่สร้างPASS/FAIL/BLOCKEDหรือManualAcceptanceแทนผู้ใช้.
+
+**MANUAL ACCEPTANCE CHECKLIST — R6 ทุกกรณี PENDING USER RESULTS**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| R6-01 | Desktop/Tablet/390/320: Eye36/Editข้อความ/More36แนวเดียวไม่ตกบรรทัด, ชื่อยาวไม่ตัด, แถวไม่เพิ่มความสูงเมื่อเปิดMenu; Menuไม่ถูกOverflowตัดและFlipขึ้นใกล้ขอบล่าง. |
+| R6-02 | Menuครั้งละหนึ่ง/Outside/Escape/Arrow/HomeEnd/Tab/Focusกลับ, Scroll/Resize/ค้นหา/Page/PageSize/Session/ออกเมนูปิด ไม่Listenerซ้ำหรือLate permissionsทับMenuใหม่. |
+| R6-03 | ActiveมีReset+DeactivateWarning+DeleteDisabledพร้อมเหตุผล, InactiveมีResetตามสิทธิ์+ReactivateตามBackend+DeleteCheck; Head/Adminไม่มีMore/Mutationหรือเปลี่ยนRoleFlagเอง. |
+| R6-04 | ActorInactive+existingControlenabledtrueเปิดกลับได้ด้วยEmptyBodyPATCH; Confirmationมีรูปชื่อEmail/GreenCheck/ผลกระทบ/Cancelไม่เขียน. ยืนยันSuccessจึงClose/ReloadTable+Summary+StatusFilter. |
+| R6-05 | CentralControlfalse/Legacyunknown/MissingControl/Head/Admin/ข้ามภาค/Staffinactive/Expired-Revokedต้องปฏิเสธ; ไม่Setcentralenabledtrue ไม่Backfill/รีเซ็ตรหัสผ่าน/สวมActor. |
+| R6-06 | Deactivateใหม่statusinactive/monotonicrevoked_before+versionและcentralenabledเดิมคงไว้. มีAdminHoldfalseต้องคงfalse, NativeInactiveLogin/APIไม่ได้; Student/Advisor/Supervision/CommitteeWorkloadเดิมปฏิเสธโดยไม่ย้ายงาน. |
+| R6-07 | หลังDeactivate→Reactivate Tokenก่อนDeactivateและก่อนActivateยังใช้ไม่ได้; Loginใหม่ตามเดิม, SharedInitialPassword/ForcedChangeที่ยังมีผลคงเดิมและPasswordHashไม่ถูกResetจากStatus action. |
+| R6-08 | ทุกLifecycleConfirmationใช้Dialog/Backdropเดียว, WarningDeact/BlueReset/GreenActivate/RedDelete, Profileจริง/Default, FocusTrap/Escape/ScrollLock/DisabledขณะBusy/ErrorคงDialog/DoubleClickไม่ส่งซ้ำ. |
+| R6-09 | InactiveDeleteCheckแสดงเหตุจริงจากBackend เช่นAdvisor/Review/Supervision/CO09/GoogleIdentity/JSONSnapshot/Ownerfiles/SchemaหรือStorageตรวจไม่ได้; ไม่มีการCascade/NullFK/ลบRetentionRecordเพื่อให้ผ่าน. |
+| R6-10 | แม้ไม่มีDependenciesอื่น Plan.allowed=falseเพราะDurableAudit/Retention prerequisite. พิมพ์DELETEถูกยังSubmitDisabled; DirectDELETEconfirmถูกคืน409+blockers/ไม่มีDBหรือStorageเปลี่ยน. WrongBody400/Protected403/OutOfScope404. |
+| R6-11 | Cancelระหว่างDeleteCheckหรือเปลี่ยนบัญชี/Session: Late responseไม่เปิดDialogเดิมหรือทับบัญชีใหม่. DependencyQuery/StorageErrorให้Retry/ปฏิเสธ ไม่ใช้CachedAllowed/FrontendflagแทนBackend. |
+| R6-12 | Network/409/403/AmbiguousStatusMutationไม่แสดงSuccessก่อนAck; ErrorคงConfirmation, Read-backพังแยกSavedกับReloadfailedและไม่Mutationซ้ำอัตโนมัติ. |
+| R6-13 | ปิด/เปิดสถานะแล้วรายการหลุดStatusFilter/หน้าเดิมว่าง: Serverclampและจำนวนรวมถูกต้อง, Focusกลับแถวล่าสุดหรือหัวข้อ; เปิดDetailใหม่เห็นสถานะจากBackend. ไม่มีDeleteSuccessจริงให้ทดสอบจนผ่านProposal. |
+| R6-14 | Create/Editไทยอังกฤษ6fields/MajorCatalog/EmptyEnglish/Allowlist/ไม่มีMajorSearch/Debounce/Clear/Pagination10–50/ProfileImages/StaffSelf-profile/SidebarและChecklist59กรณีเดิมไม่ถดถอย. |
+| R6-15 | AuditActivate/Deactivateเป็นApplicationeventหลังCommitไม่มีCredential/Hash/Token/Rawvalues; ไม่กล่าวว่าDurableStaffAuditพร้อม. ExistingAudit/RevocationTombstone/Privatebytesถูกเก็บ ไม่มีCleanupเริ่มทำ. |
+
+**PENDING DECISIONS / BLOCKERS / REMAINING ISSUES:** PermanentDeleteยังไม่เปิดใช้งานตามUser requirementจนอนุมัติ/ImplementDurableStaffAudit+Academic/Auth/FileRetention+Cleanup safetyตามProposal. LegacyCentralDisabled/Unknownoriginต้องผู้ดูแลที่มีสิทธิ์ตรวจสอบ ไม่ปลดผ่านStaff. Runtime/FKActualDeployment/Storage/Keyboard/Responsive/Regressionยังรอผู้ใช้ทดสอบ; NoRuntimeproofจากการอ่านSource. **NEXT TASK:** ผู้ใช้ตรวจR6-01–15/Checklist59กรณีและพิจารณาProposalสำหรับDelete; แก้Confirmed issuesที่มอบหมายเท่านั้น ไม่ApplyDDL/ลบบัญชีจริง/เริ่มCleanup/แก้SuperAdminWorkflowหรือทดสอบเอง. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+## PREVIOUS HANDOFF — F07 Round 5: B07 Search Filter / B08 English Names — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ทำต่อจากWorking Tree Round1–4, นำMajor search filterออกเฉพาะStaff Teacher Managementและเพิ่มEnglish name editingจาก4เป็น6ฟิลด์. **FINAL STATUS: PENDING USER ACCEPTANCE.** รอบ5Sourceเสร็จตามขอบเขต แต่ยังรอผลทดสอบของผู้ใช้.
+
+**USER EVIDENCE — Prompt Round5, 27 พฤศจิกายน 2026**
+
+- ผู้ใช้ยืนยัน **F07 Round4ผ่านการทดสอบแล้ว**. เป็นผลที่ผู้ใช้รายงาน ไม่ใช่CodexรันหรือรายละเอียดPASSรายกรณีที่สร้างเพิ่ม และไม่ใช้แทนผลRound5.
+- ผู้ใช้ยืนยัน **Staff Profile Image DDLถูกApplyและCOMMITผ่านpgAdminแล้ว**. แทนDDL PendingในบันทึกRound3–4/เอกสารก่อนหน้า; **ไม่ต้องApplyซ้ำโดยไม่จำเป็น**. Codexไม่ได้รันDDL/เปลี่ยนSchemaในRound5.
+- ผู้ใช้ยืนยัน **บัญชีเจ้าหน้าที่อุไรวรรณได้รับมอบหมายภาควิชาเทคโนโลยีสารสนเทศแล้ว**. แทนPending Assignmentของบัญชีเป้าหมายในรอบก่อน; SnapshotStaff2บัญชีNULLเดิมเป็นประวัติก่อนAssignment ไม่ถือว่าอีกบัญชีถูกAssignด้วย. ไม่เปลี่ยนข้อมูลบัญชี/Assignซ้ำและไม่เก็บEmail/UUIDในบันทึกนี้.
+
+**B07 — IMPLEMENTED / PRESERVED**
+
+นำLabel/Dropdownทุกสาขา/Filter message+Retry/Event listeners/Filter sequence/Options loadingสำหรับSearch/majorในSearch payloadออก. ช่องค้นหาขยายและคงStatus filter, 350msDebounce/Sequence guards, Clearกลับหน้าแรก, Server Pagination10/15/20/25/50 และSummaryทั้งภาคจริงตามเดิม. ไม่แก้Shared API clientหรือBackend list/options: ความสามารถMajor filterและfilter_majorsยังอยู่สำหรับCompatibility. Major columnในDB/Table/DetailและCatalogเฉพาะCreate/Editคงเดิม. H01/H04ไม่เปลี่ยน.
+
+**B08 — MODEL / SCHEMA / VALIDATION EVIDENCE**
+
+- อ่านTeacher Modelจริง `backend/src/models/teacher.model.js` และSafe profile fields: first_name_en/last_name_enมีอยู่แล้ว เป็นSTRING(255) nullable พร้อมModel regexตัวพิมพ์ใหญ่. Schema recordจากDB `docs/database/DATABASE_AUDIT_2026-11-08.md:1869–1870` ระบุpublic.teachersทั้งสองColumnเป็นvarchar255/nullable; เป็นหลักฐานDBวันที่8พฤศจิกายน ไม่ใช่Queryใหม่. `developmentAccountColumns.sql`/Model-driven initializationเป็นSourceเดิม อ่านเท่านั้น ไม่รันหรือแก้.
+- พยายามอ่านSchema metadataปัจจุบันตามคำสั่ง: Docker inspect/contextยืนยันLocaldesktop-linuxที่npipeDockerDesktopLinuxEngine และintern_postgres/Compose fitm-internตรงWorking directoryนี้. **docker execสำหรับpsql Read-only metadataถูกPermission Deniedก่อนSQLรัน**. ไม่อ่าน.env/ส่งPassword/ข้ามApproval/เปลี่ยนContextหรือรันซ้ำ. จึงยังไม่ได้ยืนยันPhysical schemaปัจจุบันด้วยQueryใหม่; ไม่สร้างMigration/DDLใหม่จากข้อจำกัดนี้ เพราะModelและSchema recordเดิมรองรับอยู่แล้ว.
+- `PATCH /api/staff/teachers/:id` Allowlistเป็น first_name, last_name, first_name_en, last_name_en, academic_title, major เท่านั้น. `POST /api/staff/teachers` คงAllowlistเดิม: first_name/last_name/academic_title/major/email; ไม่เพิ่มEnglish fieldsในCreateนอกขอบเขต. Email/Password/Department/Role/Head/Admin/Status/Unknown keysในPATCHถูกปฏิเสธทั้งPayloadตามเดิม.
+- Staff validatorใช้`teacherSelfProfile`เดิมเฉพาะEnglish field หลังTrim/uppercase ด้วยStaff adapter; ไม่แก้Self-profile validator/UI/APIหรือModelของT15/H05. GrammarเดิมA–Z แยกคำด้วยหนึ่งช่องว่าง/ขีดกลาง/apostropheตรง, ≤255, null/empty/whitespace→NULL; ตรวจASCIIก่อนuppercaseเพื่อไม่รับUnicodeผ่านCase folding. Frontendตรวจรูปแบบ/ความยาวและNormalizeตรงกัน. ส่งfield errorสำหรับEnglishกลับผ่านStaff Controllerให้แสดงใต้ช่องได้; ไม่ส่งRaw valuesลงAudit.
+- ServiceอัปเดตเฉพาะKeysที่ส่งมาและค่าต่างจากเดิม; ไม่ส่งEnglish fieldใดให้คงค่าฟิลด์นั้นเดิม. Transaction/ExactDepartment/LiveStaff/Central Account/ADMIN lock/expiry/Head guardเดิมคงไว้. พบUpdateเดิมกันHeadที่Backendแต่AdminอาศัยRead-only UI; จึงเพิ่มAdmin membership guardแบบเดียวกับPassword resetในStaff PATCHให้ตรงSecurity requirementรอบนี้. ปฏิเสธ403ก่อนแก้ข้อมูลทั้ง6ฟิลด์สำหรับAdmin membership ไม่ขยายสิทธิ์/แก้Shared auth policy.
+
+**FRONTEND / SINGLE ACTIVE DIALOG**
+
+Editแบ่ง3หมวด: ข้อมูลภาษาไทย (ชื่อ/นามสกุล), ข้อมูลภาษาอังกฤษ (First/Last Name), ข้อมูลทางวิชาการ (Title/Major). หมวดละGrid2คอลัมน์Desktop/1Mobile; โหลดค่าเดิม, English optional hint, Inline errors, Trim/Uppercase/null normalizationสำหรับDirty/Partial payload/Reconcile. ฟิลด์อังกฤษซ่อนและไม่ส่งในCreateเพื่อรักษาPOSTเดิม. TableแสดงEnglish nameบรรทัดรองใต้ชื่อไทยเมื่อมีข้อมูล; Detailใช้EnglishจากBackendล่าสุด. Saveสำเร็จปิดEdit→Reload table/ยอดตามRound4, เปิดDetailใหม่อ่านข้อมูลล่าสุด; ไม่เปิดModalเพิ่มเอง. Save error/Network ambiguityเก็บDraftและRead-back guardsเดิม. SingleDialog/ConfirmationState/Focus trap/Escape/Origin-aware Cancel/Scroll lock/Session+Late response+Private image lifecycleจากRound4คงอยู่. ข้อความปัจจุบันที่ระบุ4ฟิลด์เปลี่ยนเป็น6; บันทึกRound4เก็บเป็นประวัติ.
+
+**UPDATED FILES — Round5: แก้8ไฟล์เดิม / เพิ่ม0 / ลบ0**
+
+| File | งานรอบนี้ |
+| --- | --- |
+| `backend/src/validators/staffTeachers.validator.js` | PATCH6-field allowlistแยกPOSTเดิม, ReuseSelf-profile English validationพร้อมTrim/Uppercase/nullableและfield error. |
+| `backend/src/services/staffTeachers.service.js` | Partial changed valuesเท่านั้น และProtectedAdmin guardในStaff update transaction. |
+| `backend/src/controllers/staffTeachers.controller.js` | ส่งEnglish validation fieldชื่อที่ถูกต้องกลับFrontend. |
+| `frontend/src/pages/staffTeachers.js` | ถอดMajor search state/callers; English fields/Dirty/Validation/Partial save/Reconcile/Table subtitle. |
+| `frontend/src/department_staff/department_staff.html` | SearchเหลือQuery+Status, Edit3หมวด6ฟิลด์, ข้อความสิทธิ์/English hint. |
+| `frontend/src/styles/staff_workspace.css` (baseline-untracked) | ขยายSearch/Responsive, Field groupsและEnglish subtitleเฉพาะStaff. |
+| `README.md` | Current Search/Allowlist/Validation/SingleDialog/User evidenceและDDL/Assignment statusล่าสุด. |
+| `HANDOFF_fitm-intern.md` | Current Round5/User evidence/ข้อจำกัดSchema read/Checklist; เก็บRound1–4. |
+
+**RULES APPLIED / NOT MODIFIED / GIT:** อ่านAGENTS.md/fitm-intern-workflow/README/Handoff/Source+Callers/Diffก่อนแก้. ก่อน **30 Modified / 18 Untracked / 0 Deleted**, หลัง **30 Modified / 18 Untracked / 0 Deleted**. รอบนี้แก้7tracked+1baseline-untrackedตามตารางเท่านั้น; DiffเทียบHEADรวมงานRound1–4และStudent/Teacher/Head baseline ไม่ใช่งานใหม่ทั้งหมด. ไม่Commit/Push/Reset/Revert/Undo/Stash/Clean/Restore. ไม่แก้Model/Schema/Environment/DBdata/Seeder/Staff Photo implementation/Shared Initial Password/ForcedChange/Session revocation/Private Storage/Shared JWT-RBAC/Google/Dependencies/Branding/Sidebar/เมนูอื่น/S01/S02/T15/H05/H04/H01.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Git diff/status/เนื้อหาUTF-8และเอกสารSchemaเดิมเท่านั้น; Docker metadata inspectionกับความพยายามread-onlySchemaที่ถูกปฏิเสธแยกจากการทดสอบ. ไม่รันUnit/Integration/E2E/API/DB tests/Browser/Build/Lint/Typecheck/Syntax checks/Automated validation/Health checks. ไม่สร้างPASS/FAIL/BLOCKEDเอง. ผลRound4ผ่าน/PhotoDDL COMMIT/Assignmentเป็นUser evidenceวันที่27พฤศจิกายนตามPromptRound5 ไม่ใช่ผลทดสอบSourceRound5.
+
+**MANUAL ACCEPTANCE CHECKLIST — R5 ทุกกรณี PENDING USER RESULTS**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| R5-01 | Staff Searchไม่มีLabel/DropdownทุกสาขาหรือFilter Retry; Networkคำค้น/Page/Pagination/Clearไม่ส่งmajor. ช่องQueryเหมาะสมและStatus filterยังทำงาน. |
+| R5-02 | พิมพ์เร็ว/เปลี่ยนStatus/Clear/เปลี่ยนPageSize/ไปหน้าสุดท้าย: 350msDebounce/กลับหน้าแรก/Clamp/Sequence guards, Count+RowsจากServerและSummaryทั้งภาคเดิมไม่กลายเป็นจำนวนในหน้า. |
+| R5-03 | Majorยังอยู่ในTable/DetailและCreate/EditCatalog (รวมLegacy value/Retry) โดยไม่เพิ่มText entry; H01/H04 Major search/list/APIเดิมยังอยู่. |
+| R5-04 | Edit3หมวด6ฟิลด์โหลดค่าเดิม รวมnull/มีEnglishบางช่อง, Grid2→1ที่1280/Tablet/390/320และจอเตี้ย Footerเข้าถึงได้. Createยังใช้5fieldsเดิม/EmailDomain/Forced onboarding ไม่มีEnglish fieldsส่งเกินPOST. |
+| R5-05 | กรอกตัวพิมพ์เล็ก/ผสม พร้อมช่องว่างขอบ, หลายคำ/ขีดกลาง/apostropheเช่นANNA-MARIE/O'NEIL: Saveได้ค่าตัวพิมพ์ใหญ่TrimในResponse, Table subtitle/Detailล่าสุด/เปิดEditใหม่ตรงกัน. |
+| R5-06 | เว้นว่าง/whitespace/nullล้างEnglishเป็นNULL; แก้เฉพาะfirst_name_enไม่ทับlast_name_en/ไทย/Title/Major. PATCHไม่ส่งEnglishต้องคงค่าเดิม; ไม่มีDirtyเมื่อค่าNormalizedไม่เปลี่ยน. |
+| R5-07 | ตัวเลข/ไทย/อักขระอื่น/ตัวคั่นผิด/เกิน255/typeผิดถูกปฏิเสธและErrorตรงช่องทั้งFrontendกับDirect API; ข้อมูลเดิมไม่ถูกเขียนบางส่วน. ทดสอบ255/256และหลายคำตามกฎSelf-profileเดิม. |
+| R5-08 | DirtyเฉพาะEnglishเปิดSave/เตือนDiscardครั้งเดียว; DoubleClick/Enterไม่ส่งซ้ำ. Validation/Network/409/Read-back errorเก็บDraft, Reconcileไม่ทับสิ่งที่พิมพ์และLate responsesไม่ทับรายการอื่น. |
+| R5-09 | Detail→EditCancelกลับDetail, Table→EditCancelกลับตาราง; Discard/Reset/Deactivateเป็นStateในDialogเดียว ไม่มีBackdropซ้อน, Escape/Tab/Focus restoration/Scroll lockเดิม. EditSaveสำเร็จปิดDialogและโหลดตารางใหม่. |
+| R5-10 | Direct PATCHHead/Admin/ข้ามDepartment/Staffinactive/Revoked/ExpiredถูกBackendปฏิเสธ. Email/Password/Department/Role/Head/Admin/Status/Unknown keyผสมชื่อที่ถูกต้องปฏิเสธทั้งคำขอ ไม่ให้สิทธิ์เพิ่ม. |
+| R5-11 | เปลี่ยนSession/Logout/Cross-tab/Scope/ออกเมนูระหว่างDetail/Catalog/Save: Draft/ภาพ/Englishคนก่อนถูกล้างตามGuard, Late responseไม่เปิดModal/ทับข้อมูลบัญชีใหม่. PrivatePhoto/Reset/SharedInitialPassword/ForcedChange/Revocationเดิมยังทำงาน. |
+| R5-12 | Regression59กรณีเดิมและS01/S02/T15/H05/H04/H01ตามผู้ใช้ทดสอบ; ไม่ApplyStaffPhotoDDLหรือAssignบัญชีซ้ำเพื่อลองRound5. หากต้องตรวจPhysicalEnglish schemaปัจจุบันให้ผู้ใช้ตรวจmetadataแบบRead-only ไม่สร้างDDLใหม่อัตโนมัติ. |
+
+**PENDING DECISIONS / BLOCKERS / REMAINING ISSUES:** ไม่มีPolicy decisionใหม่/ไม่มีDDLหรือAssignmentบัญชีเป้าหมายค้างตามUser evidenceล่าสุด. เหลือผลRound5Manual/Regressionและข้อจำกัดPhysicalTeacherSchemaปัจจุบันที่Codexอ่านผ่านdocker execไม่ได้. Same-field last-writer-wins/Retentionเดิมคงไว้. **NEXT TASK:** รอผู้ใช้ส่งR5-01–12/Checklist59กรณี แล้วแก้Confirmed issuesที่ได้รับมอบหมายเท่านั้น; ไม่เริ่มModuleอื่น/รันทดสอบ/ApplyDDL/Assignบัญชีเพิ่ม. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+## PREVIOUS HANDOFF — F07-B06 Teacher Detail / Edit Modal Round 4 — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** แก้ Stacked Modal และปรับ Teacher Detail/Edit เฉพาะ Department Staff ตามแบบ H04/H01 จาก Working Tree Round1–3. **FINAL STATUS: PENDING USER ACCEPTANCE.** Source เปลี่ยนแล้ว; พฤติกรรม Runtime/Responsive/Keyboard/Security Regression ยังรอผู้ใช้ตรวจ ไม่ประกาศ F07 Completed.
+
+**ROOT CAUSE — SOURCE BEFORE ROUND4 (ไม่ใช่ผล Browser ที่ Codex รัน)**
+
+- `frontend/src/pages/staffTeachers.js:37` และ `:42` ก่อนรอบนี้สร้าง `detailModal` และ `editorModal` คนละ controller/overlay; `:374` ใช้ `detailModal.suspend()` แล้วเปิด Editor โดยไม่ปิด/ซ่อน Detail. `frontend/src/ui/feedback.js:75` ที่ยังคงเดิมระบุว่า suspend ตั้ง inert/aria-hidden และถอด aria-modal เท่านั้น ไม่ตั้ง hidden ให้ overlay/panel. จึงเหลือ Detail และ Backdrop เดิมใต้ Edit แม้ปิด Focus trap ของ Parent ชั่วคราว.
+- Table Edit ก่อนรอบนี้ `staffTeachers.js:243` เรียก `await openDetail(...)` ก่อน `startEditor('edit')` เสมอ จึงเปิด Detail ระหว่างทางแม้เริ่มแก้จากตาราง. Controller แต่ละตัวถือ Background inert snapshot/Body scroll restoration ของตนเอง (`feedback.js:44–70`) ทำให้ Lifecycle ของหน้าต่างซ้อนผูกกัน; ไม่ใช่ปัญหาที่แก้ด้วย z-index.
+- เลขบรรทัด staffTeachers ข้างบนอ้าง Source ที่อ่านจาก Working Tree ก่อน Round4 และถูกแทนที่แล้ว ไม่ใช่ตำแหน่งโค้ดปัจจุบัน. การตั้งใจให้ซ้อนในบันทึก Round3 ถูกแทนที่ด้วย Single Active Dialog รอบนี้; เก็บ Round3 เป็นประวัติ ไม่ถือเป็นหลักฐานการตรวจรับ.
+
+**IMPLEMENTED — MODAL STATE MANAGEMENT / UX**
+
+- ใช้ `staffTeacherModalOverlay` + `staffTeacherDialog` และ `mountContentModal` เพียง controller เดียวใน Staff Teacher Directory. State `detail` / `edit` / `loading` / `confirm` สลับ Section ด้วย hidden; เปลี่ยน aria-labelledby และ Focus ให้ตรงโหมด. ไม่มี Detail/Edit overlay เดิม, ไม่มี Suspend/Resume และไม่เปิด Shared Confirmation ซ้อนสำหรับ Teacher flow นี้. Shared feedback helperและ Workspace อื่นไม่เปลี่ยน.
+- Detail→Edit ใช้ dialog เดิมและจำ `editOrigin=detail`; ยกเลิก/ปุ่ม X/Escape/Backdrop กลับ Detail หลังยืนยันละทิ้งเมื่อ Dirty. Table Edit เข้า Loading→Edit โดยตรงโดยไม่เปิด Detail; ยกเลิกกลับตาราง. Confirmation ของ Discard/Reset/Deactivate เป็น State ภายใน dialog เดิม; ยกเลิก Confirmation คืนโหมดเดิมพร้อม Draft/Focus. ปิด dialog จริงครั้งเดียวจึงปล่อย Body scroll lock/inert ผ่าน Shared helper.
+- จำปุ่มเปิดจริงเพื่อคืน Focus, ใช้ Shared Tab/Shift+Tab trap/Escape/Background lock เดิม. เปลี่ยนรายการ/ปิด/ออกเมนู/Session เปลี่ยนเพิ่ม Request sequence และล้าง Selected record/Form/Profile/Confirmation; Late detail/catalog/mutation responses ยึด Token+Sequence guards เดิม. รูป Teacher reuse Private image helper เดิมแบบ Eager ใน Profile/Summary; Prune view ที่ถอดและ Reset/Abort/Revoke ตาม Lifecycle เดิม ไม่เปลี่ยน Storage authorization.
+- Detail Header ชื่อ/คำอธิบาย/X, Profile Card รูปจริงหรือ Default Avatar 72px (Mobile64px), ชื่อพร้อมคำนำหน้า/English/Department/Status; ข้อมูลอาจารย์และข้อมูลบัญชี/Head/Admin แยก Section ด้วย semantic dl. Reset Key / Deactivate UserRoundXสีแดงอยู่ส่วนจัดการบัญชีแยกจาก Footer Close/Edit Primary Blue. ไม่เพิ่มเปิดใช้งาน เพราะ Staff API เดิมไม่รองรับ.
+- Edit มี Title/Major/ชื่อจริงไทย/นามสกุลไทยเท่านั้น, Grid2คอลัมน์และMobile1คอลัมน์. Email อยู่ Summary Card, Department/Role/Head/Admin/Status เป็น Compact Information Display แทน Readonly inputs. ข้อความ 4fields/Catalog/Email Domain ซ้ำใน Edit ถูกนำออก; คง Validation/Error/Loading/Retry และข้อมูลที่จำเป็น. Create ใช้ฟอร์มร่วมจึงรักษา Email+Domain hint/Onboarding note/POST allowlistเดิมไว้เฉพาะ Create; หลังCreateสำเร็จยังอ่านกลับDetailตามFlowเดิม (ทีละDialog) ไม่เปลี่ยนOnboarding.
+- ใช้ Design tokens ที่ระบุ, Radius16px, Detail800px/Edit720px, Padding24px, Input/Buttons44px; Body เลื่อนแยกจาก Header/Footer และResponsive≤600px. FooterมีUnsaved Changesครั้งเดียวเมื่อDirty/Save icon, Disable Saveเมื่อไม่มีการเปลี่ยนหรือBusy, Inline validation และDouble-submit guardsเดิม.
+- Edit ที่ Acknowledged Save ปิด dialog→โหลดรายชื่อ/ยอดจริง/ตัวเลือกใหม่ และคืน Focus ปุ่มแก้ไขของรายการล่าสุดหรือหัวข้อเมื่อรายการถูกกรองออก. ไม่เปิด Detail กลับเองหลังSave. Read-back failureไม่ส่งMutationซ้ำ; Save failureเก็บEdit/Draft/Inline errorและReconcileเดิม. Account actions ยังคง Read-backรายละเอียดหลังสำเร็จตามเดิมและยึดLive Backend guard.
+
+**SECURITY PRESERVATION / NOT MODIFIED**
+
+คง `POST /api/staff/teachers` / `PATCH /api/staff/teachers/:id`, PATCH partial fields4รายการเดิม, Major Catalog, Department isolation, Staff authorization, Password Reset/Shared Initial Password/Forced Change/Session revocation/Private image routes. UIอ่านProtected Head/AdminจากAuthenticated Backend detail flagsและFail-closedเมื่อยืนยันไม่ได้; Deactivateต้องมีcan_deactivate=trueจากรายการBackendล่าสุดและผ่านHead/Admin/Status guardของDetailซ้ำ, Resetใช้can_reset_password=true. Frontendไม่ให้สิทธิ์แทนBackend และBackend services/allowlist/guardsทั้งหมดไม่ได้เปลี่ยนในรอบนี้. ไม่เพิ่มActivate/Deleteถาวร/สิทธิ์ใหม่. ไม่แตะSchema/DB data/DDL/Seeder/Environment/Staff Profile Image/Auth/JWT/Google/Teacher-Head Workspace/Shared feedback/Dependencies/Branding/Sidebar/Workflowอื่น. ไม่มีCommit/PushหรือReset/Revert/Stash/Clean/Restore.
+
+**UPDATED FILES — Round4: แก้6ไฟล์เดิม / เพิ่ม0 / ลบ0**
+
+| File | Delta รอบนี้ |
+| --- | --- |
+| `frontend/src/pages/staffTeachers.js` | Single dialog state machine/Direct Table Edit/Origin-aware Cancel/Inline Confirmation/Focus+Async guards/Profile rendering/Save-close-refresh. |
+| `frontend/src/department_staff/department_staff.html` | Dialog shellเดียว, Detail profile/sections/actions, Compact4-field Edit, Loading/Confirmation sections; ฟอร์มCreateเดิมคงContract. |
+| `frontend/src/styles/staff_workspace.css` (baseline-untracked) | แทนDetail/Edit overlay CSSด้วยSingle dialog/responsive/fixed header-footer/scrollable body/72–64px avatar/compact information. |
+| `frontend/src/pages/staffIcons.js` (baseline-untracked) | เพิ่มKey/UserRoundX/SaveในระบบOutlineเดิมเฉพาะStaff โดยไม่แก้Head icon source. |
+| `README.md` | ปรับคำอธิบายสถาปัตยกรรม/การใช้Detail→Edit/Cancel/Saveให้ตรงSourceใหม่. |
+| `HANDOFF_fitm-intern.md` | Current Round4/Root cause/Checklist; เก็บRound1–3และประวัติสำคัญ. |
+
+**RULES APPLIED / GIT BASELINE:** อ่าน AGENTS.md, fitm-intern-workflow, README, Current Handoff, Source/callers และGit diff/statusก่อนแก้. ก่อน **30 Modified / 18 Untracked / 0 Deleted**, หลัง **30 Modified / 18 Untracked / 0 Deleted**; รอบนี้แตะ4tracked+2baseline-untrackedจาก6ไฟล์ข้างบนเท่านั้น. DiffเทียบHEADยังรวมงานRound1–3และStudent/Teacher/Headเดิม ไม่ถือทั้งหมดเป็นงานRound4. รักษางานค้างทั้งหมด; บันทึกเอกสาร/Sourceเป็นUTF-8และทบทวนเนื้อหา/Diffด้วยการอ่าน ไม่รันAutomated validation.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser Automation/Manual Browserเอง/Build/Lint/Typecheck/Syntax/Unit-Integration-E2E-API-DB tests/Health checks. ไม่เชื่อมDB/DockerในRound4. User-reported Stacked Modal เป็นBug reportในPromptRound4วันที่27พฤศจิกายน; ไม่สร้างผลPASS/FAIL/BLOCKEDหรืออ้างผลเก่าว่ารุ่นนี้ผ่านแล้ว.
+
+**MANUAL ACCEPTANCE CHECKLIST — ทุกกรณี PENDING USER RESULTS**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| R4-01 | ตาราง→Detail→Edit มีเพียงDialog/Backdropเดียว ไม่มีหน้าต่างเดิมแสดงใต้Edit; Cancel/XจากEditที่ไม่DirtyกลับDetail แล้วCloseกลับปุ่มเปิดเดิม. |
+| R4-02 | ตาราง→Edit เข้าLoading/Editโดยตรง ไม่แสดงDetailระหว่างทาง; Cancel/X/Escape/Backdropเมื่อไม่DirtyกลับตารางและคืนFocusปุ่มแก้ไขเดิม. |
+| R4-03 | แก้ค่าแล้วCancel/X/Escape/Backdrop: เปลี่ยนเป็นDiscard ConfirmationภายในDialogเดียว; ยกเลิกConfirmation/EscapeคืนEditพร้อมDraft, ยืนยันละทิ้งกลับDetailหรือตารางตามOrigin. |
+| R4-04 | Detail/Edit/Confirmation: Tab/Shift+Tabไม่ออกนอกDialog, Focusเริ่ม/กลับถูกจุด, Backgroundกดไม่ได้; เปิดปิดซ้ำ/สลับโหมด/BrowserBackไม่ค้างBody scroll/inert/backdrop. ระหว่างSaveไม่ปิด/Discardซ้อน. |
+| R4-05 | DetailมีรูปPrivateจริง/Defaultเมื่อ404, Avatar72/64px, ชื่อTitle+ไทย/English/Department/Status และทั้ง3Sectionsครบ. ไม่มีDisabled Inputสำหรับอ่านข้อมูลและไม่เปิดPublic URL/Path. |
+| R4-06 | Editมี4ช่องตามAllowlist/คอลัมน์2→1, EmailเฉพาะSummary, Compactข้อมูลบัญชี, ไม่มีHintซ้ำ/ข้อความUnsavedซ้ำ; Catalogโหลด/Error/Retry/legacy majorไม่ทำDraftหาย. |
+| R4-07 | Save disabledเมื่อไม่Dirty/Busy, Inline Thai/Length/Title/Major errorsและBackend field errors, DoubleClick/Enterไม่ส่งซ้ำ. Save failure/Network ambiguityเก็บDraftและReconcile; Catalog/Save late responseไม่ทับรายการใหม่. |
+| R4-08 | Saveสำเร็จส่งเฉพาะ4fieldsที่เปลี่ยน, ปิดDialog/ไม่เปิดDetailกลับ, ตาราง+ยอดจริงอัปเดตและคืนFocus. เมื่อชื่อ/Majorทำให้หลุดFilterหรือRead-backพัง ให้Feedbackชัด/ไม่ส่งPATCHซ้ำ. |
+| R4-09 | Head/Adminเป็นRead-onlyในStaff UI, ไม่เห็นEdit/Reset/Deactivateที่ไม่อนุญาต. หากReconcileพบสิทธิ์เปลี่ยนเป็นHead/Admin ให้ล็อกFields/Saveโดยเก็บDraftจนผู้ใช้ยกเลิก; บัญชีInactiveไม่มีActivate; Reset/Deactivateใช้ConfirmationStateเดียว, ErrorแสดงในStateและCancelคืนDetail, Successอ่านข้อมูลจริง; Workload/Admin/Department/Live Session guardsเดิมยังปฏิเสธจากBackend. |
+| R4-10 | ปิดระหว่างLoadingแล้วเปิดอาจารย์อีกคน/เปลี่ยนSession/Logout/Cross-tab/ออกเมนู: ไม่เห็นข้อมูลหรือรูปคนก่อน, Late responsesไม่เปิดDialogคืน/ทับบัญชีใหม่, Scroll/Focusไม่ค้าง. |
+| R4-11 | 1280/Tablet/390/320px และจอเตี้ย: Dialogไม่ล้น, Bodyเลื่อน/Footerเข้าถึงง่าย, ปุ่ม/ข้อความยาว/Validationอ่านได้, Focus outlineและKeyboardครบ. |
+| R4-12 | CreateเดิมยังมีEmailDomain/Thai/Catalog/OnboardingและPOST allowlistเดิม; ไม่เพิ่มEmailในPATCH. RegressionTable/Search/Summary/Pagination/PrivateTeacher imagesและStaff Profile Photo/WorkspaceTeacher-Headไม่เปลี่ยน. ตรวจChecklist59กรณีเดิมตามUser-owned testing. |
+
+**PENDING DECISIONS / BLOCKERS / REMAINING ISSUES:** ไม่มีPolicy decisionใหม่; Runtime/Keyboard/Responsive/API/RBAC/Private-image regressionยังไม่ได้ทดสอบ. ข้อค้างRound3เรื่องPhotoDDLและDepartment assignmentของStaffเดิมยังเป็นงานผู้ใช้ตามสถานะเดิม ไม่Applyหรือเปลี่ยนในรอบUIนี้. ข้อจำกัดSame-field last-writer-winsและRetentionเดิมคงอยู่. **NEXT TASK:** รอผู้ใช้ส่งผลR4-01–12/รายการ59กรณีและแก้Confirmed issuesเฉพาะที่มอบหมาย; ไม่เริ่มModuleอื่น/ApplyDDL/Assignment/Storage cleanupหรือทดสอบเอง. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+## PREVIOUS HANDOFF — F07 Final Implementation Round 3 — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ทำต่อจากWorking tree29Modified/14Untracked; ImplementStaff PhotoตามSchema principleที่ผู้ใช้อนุมัติ, บังคับDepartment assignmentในSeederบัญชีใหม่, ปิดงานSourceของTeacher Detail/Edit และบันทึกUser decisions/ผลpgAdmin. **FINAL STATUS: PENDING USER ACCEPTANCE. SOURCE IMPLEMENTED; MIGRATION / ADDITIVE DDL: PENDING USER APPLICATION.** ไม่ประกาศF07Completedและไม่มีRuntime testใหม่.
+
+**USER DECISIONS / USER EVIDENCE — 27 พฤศจิกายน 2026**
+
+1. ผู้ใช้อนุมัติหลักการเพิ่มStaff photoSchemaและให้UXเหมือนTeacher/Head. ข้ออนุมัตินี้แทนPending Schema ApprovalในHandoffRound1–2; เพิ่มSource/DDL artifactได้โดยไม่ขอซ้ำ แต่ไม่ได้แปลว่าDDLถูกApplyแล้ว.
+2. ผู้ใช้ยืนยันจากLive Local PostgreSQLผ่านpgAdmin: Staff2บัญชี department=NULL, position=NULL, is_active=true; Teacher23คนมีdepartment=`เทคโนโลยีสารสนเทศ`. เป็น **ผลที่ผู้ใช้รายงานในPromptรอบ3** ไม่ใช่SQLที่Codexรัน/ผลManual AcceptanceครบF07. ยืนยันRoot causeว่าบัญชีเดิมไม่มีScope สอดคล้องSeederเก่าที่ไม่ส่งDepartment; Profile mapping/JWT/Live Scope validationไม่ได้ให้Global grantและคงเดิม. สถานะUNKNOWNในRound2เป็นประวัติ ถูกแทนด้วยUser evidenceนี้โดยยังต้องอ่านซ้ำก่อนเปลี่ยนจริง.
+3. ผู้ใช้เลือกคง **Shared Initial Password** และรับทราบ/ยอมรับความเสี่ยงTakeoverก่อนเจ้าของเปลี่ยนรหัส. คงHashing/Forced First Password Change/Backend prerequisite/Rate limiting/Validation/Session revocation/Protected-account guards; **ไม่ทำInvitationหรือRandom PasswordในF07** และไม่ถือการเปลี่ยนนโยบายนี้เป็นPending Decisionอีก. ข้อเสนอรอบ2เก็บเป็นประวัติ ไม่ใช่NEXT TASK. ไม่ใส่Credential/Hashลงเอกสาร.
+4. positionNULL/ว่างใช้Display fallback“เจ้าหน้าที่ภาควิชา”ตามRound2 ไม่BackfillPosition/เปลี่ยนRole/JWT. Departmentบัญชีเดิมให้ผู้ใช้ดำเนินการผ่านSQLที่Reviewเอง ไม่AssignทุกStaff/ไม่เขียนทับค่าที่เปลี่ยนภายหลัง.
+
+**IMPLEMENTATION / MIGRATION STATUS**
+
+- เพิ่ม `DepartmentStaff.profile_image: STRING(255), allowNull:true`. Default scopeexcludePrivate referenceและtoJSONลบฟิลด์นี้; Staff photoServiceอ่านแบบOpt-inด้วยattributesจำเป็นหลังSchema readiness. ตั้งใจรักษาLogin/Profile/Passwordเดิมระหว่างDDLยังPendingโดยไม่SelectColumnใหม่ทั่วไป; **ความเข้ากันได้Runtimeยังรอผู้ใช้ตรวจ**. ไม่แก้Teacher/Student ModelหรือSchema.
+- เพิ่ม `backend/src/db/staffProfileImage.sql` เป็นExplicit additive deploymentDDLตามแนวทางTeacherเดิม **ไม่ใช่Migration runner/Startup task**. ตรวจDB=`intern_system`/public.department_staffs; ถ้าคอลัมน์มีแล้วต้องตรงvarchar255/nullable/no-defaultจึงNo-op ถ้าต่างให้Abort ไม่กลบด้วยIF NOT EXISTS. ถ้าไม่มีจึงADD nullable columnในTransactionพร้อมLock/Statement timeoutและCommit. ไม่มีBackfill/Assignment/Drop/Reset/Data rewrite. อ่านและทบทวนSQLเท่านั้น ไม่รันSyntax/DB verification.
+- ลองDocker `--context desktop-linux` ตามขอบเขตอีกครั้ง ได้Permission Deniedที่Docker API. ไม่เปลี่ยนContext/สิทธิ์/Environmentหรือข้ามระบบ. **DDLยังไม่ได้ApplyโดยCodex และไม่มีข้อมูลบัญชี/รูปจริงถูกเขียน.** ผู้ใช้เลือกTargetในpgAdmin สำรอง/Review แล้วExecuteไฟล์DDLด้วยตนเองก่อนใช้รูป. ขั้นตอนและRollbackอยู่ในPhoto deployment documentเดิมที่Updateแล้ว.
+- Rollbackก่อนCommitใช้ROLLBACK; หลังDeployให้ถอนเฉพาะStaff photo featureโดยคงNullable column/References/Private bytesเพื่อรักษาข้อมูล. Drop Column/ลบไฟล์จริงต้องอนุมัติแยก ไม่ทำในรอบนี้. ไม่มีMigration framework/ledger/Startup sync/alterเพิ่ม.
+
+**STAFF PROFILE IMAGE — API CONTRACT / STORAGE SECURITY**
+
+| API | ผล / Guards |
+| --- | --- |
+| `GET /api/staff/me/profile-image` | Private bytesของAuthenticated Staffเท่านั้น; 404เมื่อไม่มีรูป/ไม่พบไฟล์, 503เมื่อColumnยังไม่พร้อม. No-store/nosniff/no-referrer, Safe errorไม่มีInternal path. |
+| `POST /api/staff/me/profile-image` | Multipart`profile_image`ไฟล์เดียว JPG/PNG/WEBP≤5MB, MIME+Extension+Signature+Buffer size checks; Rejectfields/หลายไฟล์/Path-like filename. สำเร็จ `{ success:true, data:{ saved:true } }`. |
+| `DELETE /api/staff/me/profile-image` | Empty body; ล้างReferenceของตนเองในTransaction; สำเร็จ `{ success:true, data:{ deleted:true, profile_image:null } }`. ไม่รับActor ID/Path/DepartmentจากClient. |
+
+ทุกRouteอยู่หลังJWT+Live Staff middlewareเดิม; Serviceตรวจactor_type/role/staff_id/claims shape/expiry/Live active/Central account controlซ้ำ พร้อมADMIN advisory lock→Staff UPDATE lockและExpiryก่อนCommit. ใช้DepartmentStaffจริง ไม่ใช้Teacher Actor. Self-photoไม่ต้องมีDepartment grant แต่DirectoryTeacherยังRequireExact Departmentตามเดิม. ไม่มีRouteอ่านรูปStaffคนอื่น/สิทธิ์Publicเพิ่ม.
+
+Private root `department-staff/<Staff UUID>/profile/<random UUID>.<jpg|png|webp>` ใต้Storage rootเดิม. ตรวจOwner directory/UUID filename/realpath/Regular file/Root containment; MIME+Signature reuseGuardเดิม ไม่เชื่อชื่อหรือContent-Typeอย่างเดียว. SaveเขียนUnique bytesก่อนเปลี่ยนReferenceในTransaction; หากWrite/Update/Commitไม่สำเร็จหรือผลไม่แน่นอนจะไม่ลบรูปเดิม/ไฟล์ที่อาจถูกอ้างอิง. เปลี่ยน/ลบรูปเก็บPrivate bytesเดิมตามRetention patternของTeacher ไม่ทำCleanup/ลบข้อมูลเอง. Generic Model JSONและAPI profileไม่ส่งStorage reference. Rate limitเฉพาะUpload/Deleteตามรูปแบบเดิม.
+
+**FRONTEND / TEACHER MANAGEMENT / SCOPE FINALIZATION**
+
+- เพิ่มStaff-only Photo controllerโดยใช้Presentation/Shared modalจากTeacherเป็นReference ไม่แก้Teacher/Head helper. ProfileมีDefault/Camera picker/Current image/Previewก่อนUpload/Change/Remove/Nested confirmation/Loading/Success/Error/Retry. หลังMutation acknowledgementอ่านรูปใหม่แล้วUpdateProfile+Navbarทันที; Refresh/Loginใหม่อ่านผ่านAPI ไม่เก็บBlob/รูปในAuth storage.
+- โหลดรูปNavbarได้ตั้งแต่เปิดStaff Workspaceแม้ยังไม่เข้าProfile; เชื่อมStaff shell profile eventและป้องกันInitialsจากShellทับรูปที่โหลดแล้ว. ผูกResponse/Preview decodeกับToken+Sequence/Owner, Abort pending readและRevokeทั้งURLปัจจุบัน/Preview/กำลังDecodeเมื่อSessionเปลี่ยน/Pagehide/Logout/แทนรูป/ลบ. CurrentURLที่Navbarยังใช้อยู่คงตลอดWorkspace; ปิดPreviewเมื่อออกเมนู/ปิดModal. Failed/ambiguous mutationไม่ส่งซ้ำเอง ต้องReadเพื่อยืนยันก่อน. 401/403ล้างรูปของSessionเดิม.
+- ข้อความรูปยังไม่พร้อมยังคงเมื่อAPI503หรือยังยืนยันReadinessไม่ได้; ซ่อนเฉพาะGET200หรือ404ที่ยืนยันColumnพร้อมจริง ไม่ซ่อนจากFrontend flagหรือSourceเพียงอย่างเดียว. Upload controlsเปิดหลังBackend readiness ไม่อ้างFeature runtimeพร้อมก่อนDDL.
+- Teacher `POST /api/staff/teachers` / `PATCH /api/staff/teachers/:id` คงService/Allowlist/Domain/Duplicate/Catalog/Head/Admin/Department/Onboardingเดิม. Addด้านขวา/Primaryเมื่อScopeและDirectoryพร้อม, SaveackปิดModal→Read-backList/Detail/Summaryเดิม; ScopeNULLยังไม่EnableจากFrontend.
+- SourceเดิมมีEdit Modalแต่Detailยังเป็นInline section จึงเติม **Detail Shared Modal** เฉพาะStaffตามFinalization requirement. Detail→Edit→Discard/Reset/Deactivateซ้อนDialogด้วยSuspend/Resume/Return focus/Tab trap/EscapeตามShared helper; Reset/DeactivateรอConfirmationปิดแล้วค่อยRead-backเพื่อไม่แย่งFocus. รักษาEye+ข้อความ/SquarePen+ข้อความ/More menu/Read-onlyHead/Admin constraints/Partial payload/Dirty/Session guards.
+- Sidebar/Collapse/Drawer/Summaryจริง/Search350ms/Major+Status/ServerPagination10–50/Table/PrivateTeacher images/Responsiveเดิมคงไว้ ไม่มีRefreshรายชื่อปกติ. ไม่HardcodeSummary23จากUser evidence; ทุกยอดอ่านDBจริงหลังผู้ใช้AssignDepartment.
+- Seederบัญชีใหม่Require `DEPARTMENT_STAFF_DEPARTMENT`ไม่ว่าง≤255 และExact matchกับTeacher.departmentในTransactionก่อนInsert; ไม่DefaultจากEmail/HardcodeIT/Upsertบัญชีเดิม. ไม่รันSeederหรือแก้Environment. Development preparationอีกทางมีExplicit assignmentในApproved planอยู่แล้ว/Disposable reviewไม่สร้างStaff จึงไม่เปลี่ยนหรือเรียกเครื่องมือเหล่านั้น. การBootstrapภาคใหม่ที่ยังไม่มีTeacherเป็นงานแยก ไม่เดานโยบายในF07.
+- Scope SQLเดิมUpdateUser evidenceและชื่อDepartmentจริงใน **Commented** assignment proposalแล้ว; TargetDB/UUID+Email/expectedNULL/Require1row/DefaultROLLBACK guardsคงอยู่. ผู้ใช้ต้องอ่านค่าล่าสุดและเลือกบัญชีเองก่อนAssign ไม่Applyทั้ง2บัญชีอัตโนมัติ.
+
+**UPDATED FILES — Round3: แก้12ไฟล์เดิม / เพิ่ม4 / ไม่ลบ** (8tracked + 4baseline-untracked; ไม่นับBaselineอื่นเป็นงานรอบนี้)
+
+| File / Line | Delta |
+| --- | --- |
+| `backend/src/models/departmentStaff.model.js:58` / `:82` | Approved nullable image reference/defaultScope exclude/toJSON privacy. เดิมtracked-cleanก่อนรอบ3. |
+| `backend/src/db/staffProfileImage.sql:1` **NEW** | Guarded additive deploymentDDL/Target+existing-definition checks/Timeout/Retentive rollback note; **Pending application**. |
+| `backend/src/services/staffProfileImage.service.js:11` / `:59` **NEW** | Staff-only ownership/readiness/Live+Central/locks/Signature/Private root/Atomic ref/Read-Save-Remove; ไม่แก้Teacher photo service. |
+| `backend/src/routes/staffProfileImage.routes.js:7` **NEW** | Image router/Multer5MB/single field/Rate limit/Safe binary response. |
+| `backend/src/routes/roleWorkflow.routes.js:87` | MountStaff `/me/profile-image`หลังExisting guardsเท่านั้น. |
+| `backend/src/seeders/createDepartmentStaff.js:10` / `:24` | Require explicit validDepartment/ExactTeacher lookup/Transactional create/Returning id; ไม่มีAccount update. |
+| `frontend/src/pages/staffProfileImage.js:4` **NEW** | Staff photoUX/Preview/Upload/Delete/Readiness/Session+Blob+Abort/Uncertain-result reconciliation. |
+| `frontend/src/pages/staffAccountEditor.js:116` | MountStaffPhoto/Busy integration/Readiness note/initialNavbar read/Session clear โดยคงName/Position/Password/Googleเดิม. |
+| `frontend/src/pages/staffDocuments.js:409` | PreserveNavbar photoและDispatchverifiedStaff profileเพื่อPhoto controller. |
+| `frontend/src/pages/staffTeachers.js:37` / `:305` / `:505` | Detail Shared Modal/Edit parentSuspend/Nested confirmation/DeferredRead-back; Backend mutation contractsเดิม. |
+| `frontend/src/department_staff/department_staff.html:106` | เพิ่มDetail overlay slotเฉพาะStaff; เมนู/ฟอร์ม/Brandเดิม. |
+| `frontend/src/styles/staff_workspace.css:59` / `:88` | ScopedDetail modal/Responsive/Grid/Nested stackingและNavbar photo/avatar; ไม่แก้Shared/Head CSS. |
+| `docs/database/F07_STAFF_SCOPE_REVIEW_2026-11-27.sql:1` | User pgAdmin evidence/Confirmed exact DepartmentในCommentedProposal; ไม่Execute. |
+| `docs/database/F07_STAFF_PROFILE_IMAGE_SCHEMA_PROPOSAL_2026-11-27.md:1` | อนุมัติหลักการแล้ว/Implemented source/DDL Pending/Actual API+Rollback/Readiness criteria แทนProposal-only status. |
+| `README.md:64` / `HANDOFF_fitm-intern.md:3` | Current status/User decisions/Root cause/DDL instructions/API/Scope/Checklist/Baseline; เก็บRound1–2 history. |
+
+**RULES APPLIED / NOT MODIFIED / GIT:** ใช้AGENTS.md+fitm-intern-workflow/NoQuestions/UserOwnedTesting; UserอนุมัติเฉพาะStaff photoSchemaและยืนยันPassword policy ไม่ต้องถามซ้ำ. ก่อน **29 Modified / 14 Untracked / 0 Deleted**, หลัง **30 Modified / 18 Untracked / 0 Deleted**. เก็บStudent/Teacher/Head baselineและไฟล์Untrackedเดิมทั้งหมด; Git diffเทียบHEADรวมงานเก่า. ไม่Commit/Push/Reset/Revert/Undo/Clean/Stash/Restore. ไม่อ่าน/แก้.envหรือSecrets, ไม่เปลี่ยนDBdata/Departmentบัญชีเดิม/Teacher-Student schema/Environment/Dockerconfig/Auth-JWT-RBAC-Identity policies/Google flags/SharedInitialPassword/Dependencies/AGENTS/Skill/SuperAdminWorkspaceหรือUI S01/S02/T15/H05/H04/H01. Staff Modelเปลี่ยนตามข้ออนุมัติเท่านั้น; Physical schemaยังไม่ได้Apply.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/Diff/Git status/เนื้อหาUTF-8และManual reviewDDLเท่านั้น ไม่รันBrowser/Build/Lint/Typecheck/Syntax/Automated validation/Unit-Integration-E2E-API-DB tests/Health checks. Docker metadataถูกปฏิเสธ ไม่ใช่ผลDB test. ไม่สร้างPASS/FAIL/BLOCKEDเอง; Counts2/23/NULL/activeเป็นUser pgAdmin evidenceวันที่27พฤศจิกายน ไม่ใช่ผลRuntimeของSourceใหม่.
+
+**MANUAL ACCEPTANCE FOR F07 CLOSURE — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| R3-01 | ReviewTarget/Backup/Apply `staffProfileImage.sql`ในpgAdminด้วยสิทธิ์ที่ถูกต้อง: Columnnullablevarchar255/no-default; ข้อมูลStaffเดิมและTeacher/Studentไม่ถูกเปลี่ยน. Wrong DB/Wrong existing definitionต้องAbort; RepeatmatchingDDLไม่เพิ่มซ้ำ. Codexยังไม่ได้Apply/ตรวจผลนี้. |
+| R3-02 | ก่อนDDL: Login/Staff profile/password/เมนูเดิมยังใช้Source compatibilityที่ตั้งใจไว้; Photo503/ข้อความยังไม่พร้อม/Retry ไม่Uploadหลอก. หลังDDL: GETไม่มีรูป404/DefaultและPhoto controlsพร้อม ไม่ใช้Frontend readiness flag. |
+| R3-03 | ผู้ใช้Reviewบัญชี/expectedNULL/Exact`เทคโนโลยีสารสนเทศ`และAssignผ่านSQLเฉพาะบัญชีที่อนุมัติ; ไม่ทับค่าที่เปลี่ยนไป/ไม่AssignทุกStaff. เปิดDirectoryใหม่ได้List/SummaryตามDBจริง (User snapshotเดิม23 ไม่Hardcode). |
+| R3-04 | Seederใหม่ขาดDepartment/ว่าง/เกิน255/ชื่อไม่ตรงTeacherต้องไม่สร้างบัญชี; Assignmentถูกต้องจึงสร้างได้ตามเดิม ไม่Upsertบัญชีเก่า/เพิ่มHead-Admin. ผู้ใช้เป็นผู้ดำเนินการในขอบเขตที่อนุญาตเอง Codexไม่สร้างAccountทดสอบ. |
+| R3-05 | Upload JPG/PNG/WEBPทั้ง3แบบ≤5MB: เลือกรูป/Preview/Cancelไม่เขียน/Uploadครั้งเดียว/Loading+Success; Profile+Navbarเปลี่ยนทันทีและไม่มีชื่อ/Positionผิดบัญชี. |
+| R3-06 | เปลี่ยนรูปใหม่/Refresh/ออกแล้วLoginใหม่ยังเป็นรูปจากBackend; เปิดWorkspaceOverviewก่อนProfileยังเห็นรูปNavbarจริง ไม่ถูกInitialsจากShellทับภายหลัง. |
+| R3-07 | Removeผ่านShared confirmation/Cancel/ยืนยัน: Defaultทั้งProfileและNavbar/Refresh-LoginคงDefault, Responseไม่มีPath; ไฟล์Privateเดิมเก็บตามRetention ไม่มีลบประวัติหรือไฟล์ของคนอื่น. |
+| R3-08 | >5MB/หลายไฟล์/ฟิลด์ActorID/รูปปลอมMIME-Extension-Signature/SVG/HTML/filenamePathผิดถูกBackendปฏิเสธโดยรูปเดิมไม่เสีย; Frontendไม่ใช่Security boundary. |
+| R3-09 | Student/Teacher/Staffอื่น/Expired/Inactive/Revoked tokenและPath/Owner tamperingเข้ารูปStaffเป้าหมายไม่ได้; Self photoของStaffที่DepartmentยังNULLไม่อิงTeacher scopeหรือใช้Teacher Actorแทน. |
+| R3-10 | Upload/Update/Commit/Network failureไม่ลบรูปเดิม; Acknowledged saveแต่Read-backพังแยกข้อความ/RetryเฉพาะRead. Uncertain resultต้องReadก่อนส่งซ้ำ ไม่มีDouble Submit/Deleteซ้ำอัตโนมัติ. |
+| R3-11 | เปลี่ยนSession/Logout/Cross-tab/Pagehideระหว่างRead/Decode/Preview/Upload/Delete: Late responseไม่ทับบัญชีใหม่; Blobปัจจุบัน/Preview/Decode candidatesถูกReleaseเมื่อเลิกใช้ ไม่มีรูปบัญชีเดิมค้าง. |
+| R3-12 | Detail modal→Edit→Dirty Cancel/Discard/แก้ต่อ/Close/Escape/Backdrop/Reset-Deactivate confirmation: Focus trap/Return/Scroll/Inertซ้อนถูกต้องและไม่ค้าง; GuardHead/Admin/Workloadเดิมทั้งUIและAPI. |
+| R3-13 | Scopeถูกต้อง: AddPrimaryชิดขวา, Thai/Title/EmailDomain/Duplicate/MajorCatalog/ReadonlyDepartment; SaveackปิดModal/โหลดList+Detail+Summary, บัญชีใหม่Forced First Password Changeเดิมก่อนใช้ระบบ. ไม่เห็นPassword/Hash. |
+| R3-14 | Updateเฉพาะชื่อ/นามสกุล/Title/Major; General formห้ามEmail/Password/Department/Role/Head/Admin/Status. Cancelไม่เปลี่ยน, BackendDirectUnknownรวมAllowed fieldsปฏิเสธทั้งคำขอ, Out-of-scope/Protected accountsปฏิเสธตามเดิม. |
+| R3-15 | Summaryทั้งภาค/350msSearch/Clear/Major+Status/ServerPagination10-50/เลขหน้า-Chevrons/Clamp/Table-PrivateTeacher photosเดิม; Stale filtersไม่ทับใหม่และไม่มีRefreshรายชื่อปกติ. |
+| R3-16 | positionNULL/ว่างแสดงเจ้าหน้าที่ภาควิชาในNavbar/Header/Card; Specific positionคงค่าเดิม/DepartmentและRolereadonly/ไม่มีMajorในSelf-profile. Name4ฟิลด์/Google/StaffPassword+Revocationเดิมยังทำงาน. |
+| R3-17 | 320/390/Tablet/1280: PhotoModal/Preview/ปุ่ม/Detail-Edit/Dropdown/Table/Pagination/Sidebar-Drawerไม่ล้น; Keyboard/Accessible labels/Focus/Loading/Error/Retryครบ. |
+| R3-18 | RegressionS01/S02/T15/H05/H04/H01/H05-B01/Staffคำร้อง-เอกสาร-Jobs-CO09-Activities-Catalog/Google disabled-provider guards/Session/RBAC และChecklist59กรณี. ไม่ยกผลReferenceHeadเดิมเป็นผลRegressionใหม่. |
+
+**PENDING DECISIONS / BLOCKERS / REMAINING ISSUES:** ไม่มีการตัดสินใจSchema principleหรือPassword policyค้างในF07แล้ว. เหลือ **DDLผู้ใช้Apply**, **Department Assignmentบัญชีเดิมโดยผู้ใช้**, และ **Manual Acceptance/Runtime/Storage permission/Regression**. DockerPermissionยังไม่พอจึงไม่ยืนยันMigrationหรือAccount changesเอง. Retained old/staged bytesอาจสะสม ต้องจัดCleanupภายใต้Retentionที่อนุมัติแยก ไม่ลบเอง. Same-field last-writer-wins/คนละคำขอมีคนละSnapshotตามข้อจำกัดเดิมคงอยู่ ไม่เพิ่มRevision/Schemaอื่น. **NEXT TASK:** ผู้ใช้ApplyDDL/Assignmentที่Review แล้วส่งผลR3-01–18/Checklist59กรณี; แก้Confirmed issuesในF07เท่านั้น ไม่เริ่มAdmin/Invitation/ResetDB/Storage cleanupหรือรันทดสอบเอง. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+## PREVIOUS HANDOFF — F07 Resume / Bug Fix Round 2 (B01–B05) — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ResumeงานF07เดิมตามไฟล์แนบรอบ2, ตรวจDepartment Scopeของบัญชีที่ผู้ใช้ระบุ, ทำCreate/Editต่อ, แก้Position fallbackและปุ่มAdd, เตรียมStaff photoSchema/Deployment/Rollbackให้Reviewก่อนอนุมัติ. **SOURCE UPDATED — PENDING USER ACCEPTANCE. ยังไม่รายงานCompleted.** ผู้ใช้รายงานว่าหน้าDirectoryยังแสดงไม่มีDepartment/ปุ่มและSummaryใช้ไม่ได้ในPromptรอบนี้; ไม่ใช่ผลAPI/DBที่Codexตรวจยืนยัน. ทำต่อจากWorking treeเดิม ไม่Undo/Reset/Revert/Rewriteงานทั้งหมดและไม่เปลี่ยนUX/UIล่าสุด.
+
+**BASELINEรอบ2:** สถานะจริงเมื่อรับคำสั่งคือ **28 Modified / 12 Untracked / 0 Deleted** ซึ่งรวมงานF07ที่ทำไว้และStudent/Teacher/Head baselineเดิม; ต่างจากตัวเลข21ไฟล์ในข้อความอ้างSessionเก่าของผู้ใช้ จึงใช้สถานะจริงเป็นหลักและรักษาทุกไฟล์. หลังรอบ2 **29 Modified / 14 Untracked / 0 Deleted**. รอบนี้แก้7trackedและ2baseline-untracked พร้อมเพิ่ม2เอกสารตามตาราง; ไม่Commit/Push/Stash/Reset/Clean/Restore. DiffเทียบHEADยังรวมงานก่อนรอบนี้ ไม่ใช่ทุกบรรทัดเป็นRound2.
+
+**B01 — SCOPE ROOT CAUSE / CURRENT VS PROPOSED VALUE**
+
+- Sourceคงหลักฐานเดิม: `DepartmentStaff.department` nullable, Seederก่อนF07ไม่ส่งDepartment, Profile APIมีMappingอยู่แล้ว, JWTไม่ใช้Department claimเป็นGrant, Directoryอ่านExact DepartmentจากLive DBและปฏิเสธNULL/ว่าง. Sourceรอบนี้ไม่พบเหตุให้ข้ามGuardหรือEnableปุ่มจากFrontendแทนDB.
+- ลองDocker Contextตามคำสั่งตรง ๆ `docker --context desktop-linux ps --format '{{.Names}}'` ได้ **permission denied** ที่Docker APIอีกครั้ง. ไม่พยายามเปลี่ยนContext/Permission/Environmentหรือใช้ช่องทางข้ามสิทธิ์. ไม่มีPostgreSQL query/Account writeถูกเรียกโดยCodex.
+- **ค่าปัจจุบันของบัญชีจริง: UNKNOWN — ยังไม่มีLive DB evidence. ค่าที่เสนอ: Exact teachers.department ของภาคเทคโนโลยีสารสนเทศที่ผู้ใช้ยืนยัน หลังอ่านผลSQL; ยังไม่เลือกLiteral/Defaultเอง.** ไม่อ้างว่าบัญชีจริงเป็นNULLจากข้อความUIเพียงอย่างเดียว.
+- เพิ่ม `docs/database/F07_STAFF_SCOPE_REVIEW_2026-11-27.sql`: Read-only transactionอ่านTarget DB/Staff UUID+ค่าเดิม/NULL-empty-whitespace/Exact Teacher departments+counts/Exact scope match/Candidate IT department โดยไม่มีTeacher personal data. มีบัญชีEmailเฉพาะที่ผู้ใช้ระบุไว้ในSQLตามคำสั่ง ไม่คัดลอกไปเอกสารอื่น. MutationProposalถูกCommentทั้งหมด ใช้Database+UUID+Email+expected old Department+approved exact Department guards, ADMIN advisory/Staff row lock, Require exactly1row และจบROLLBACKโดยDefault. ผู้ใช้ต้องReview/อนุมัติ/ดำเนินการเอง; ไม่ใช่SQLที่Agentรัน.
+- ไม่มีการเปลี่ยนScopeของทุกบัญชี/Default department/Teacher department/Role/Status. ExistingAdmin profileยังไม่มีStaff department assignment allowlist; ไม่เพิ่มSuper Admin workflowเอง. หากค่าจริงไม่ตรงชื่อในTeacherให้ผู้ดูแลยืนยันAssignmentอย่างชัดเจนก่อนใช้Proposal ไม่Normalizeชื่อจนได้สิทธิ์ใหม่.
+
+**B02 / B03 — CREATE & UPDATE / API**
+
+- SourceเดิมมีCreate/Updateที่Persistผ่านSequelizeอยู่แล้ว จึงคง `POST /api/staff/teachers` (first_name/last_name/emailและoptional academic_title/major) และ `PATCH /api/staff/teachers/:id` (partial first_name/last_name/academic_title/major) ไม่สร้างEndpoint/Onboardingใหม่. Live Staff+central controls+Department/Target locks, Thai name/University domain/Duplicate/Major catalog, Head read-only/Admin guards, Initial-password forced-changeและHash protectionเดิมคงไว้. ไม่รับDepartment/Role/Status/Head/Admin/PasswordจากClient.
+- Addเปิดได้ต่อเมื่อProfileยืนยันScope/Directoryโหลดสำเร็จและไม่มีBusy/DraftตามGuardเดิม; **บัญชีจริงที่ไม่มีScopeยังDisabledอย่างถูกต้อง**. ปรับActionsฝั่งขวาของHeaderไม่ให้Inherited flexทำปุ่มลอยกลาง; คงPrimary blueเมื่อEnabledและMobile wrap.
+- ฟอร์มเพิ่ม/แก้แสดงDepartment/Email/Role/Status/Head access/Admin accessเป็นRead-only; เพิ่มเฉพาะDisplay inputsที่ไม่มีnameและไม่อยู่Payload. EditเปิดจากDetailล่าสุดและReconcileอัปเดตสิทธิ์อ่านอย่างเดียวอีกครั้ง. Frontendส่งเฉพาะAllowed changes และBackendAllowlistเดิมยังปฏิเสธฟิลด์อื่นทั้งคำขอ.
+- Validation errorsจากStaff validatorเพิ่มfield metadataสำหรับRequired/ชื่อไทย/Email/Title/MajorและCatalog rejection เพื่อแสดงใต้ช่องเดิม; ไม่มีการผ่อนRegex/Domain/CatalogหรือSchema. ป้องกันDouble submit/Loading/Session guardsเดิม.
+- หลังBackendAcknowledgementที่รูปแบบถูกต้อง ปิดAdd/Edit modalทันที แล้วใช้Refresh workflowเดิมโหลดDirectory/Detail/Summary. ยกเลิกPre-close Detail readที่ทำให้Modalยังเปิดเมื่อSaveสำเร็จแต่Read-backล้มเหลว; FailureหลังSaveแจ้งแยกและRetryเป็นReadไม่ส่งMutationซ้ำ. Network ambiguityก่อนAcknowledgementยังเก็บร่าง/Require reconciliationเดิม.
+
+**B04 — POSITION DISPLAY**
+
+Staff Profile Header/Account Information/Navbarใช้fallback **“เจ้าหน้าที่ภาควิชา”** เมื่อpositionเป็นNULL/Empty/Whitespace. หากมีตำแหน่งจริงให้แสดงค่าเดิม; ไม่เขียนpositionลงDB/เปลี่ยนRole/JWT/Permissions. ClearSessionคืนNavbarไปข้อความกลางโดยไม่ค้างSpecific positionของบัญชีเดิม. ไม่เปลี่ยนTeacher/Head position presentation.
+
+**B05 — STAFF PHOTO PLAN ONLY**
+
+เพิ่ม [Schema/Deployment/Rollback Proposal](docs/database/F07_STAFF_PROFILE_IMAGE_SCHEMA_PROPOSAL_2026-11-27.md): `department_staffs.profile_image VARCHAR(255) NULL`/MatchingModel, impact/maintenance/target backup, Explicit additiveDDLสำหรับDBเดิมตามแนวทางTeacherและModel-driven workflowปัจจุบัน; **ไม่เพิ่มMigration runner/Startup sync/alter.** แผนStaff-self GET/POST/DELETE, Private owner root, Ownership/Live+central guards/MIME+Extension+Signature≤5MB, staged file+atomic ref/retention, Navbar refresh/persistence/Blob cleanup/session isolation. RollbackAppคงColumn/References/Private bytes ไม่DropหรือDeleteข้อมูลเอง; Destructive downต้องอนุมัติใหม่. **ยังไม่แก้Column/Model/Storage/APIรูปStaffจริงและคงข้อความรูปยังไม่พร้อมตามคำสั่งจนอนุมัติและImplementครบ.**
+
+**SHARED INITIAL PASSWORD RISK — POLICY UNCHANGED**
+
+Forced first password changeช่วยจำกัดการใช้งานปกติแต่Shared initial credentialยังเปิดความเสี่ยงTakeoverก่อนเจ้าของเข้าใช้/หลังReset. ข้อเสนอที่ยังไม่Apply: (A) Invitation/Activation tokenใช้ครั้งเดียว/มีExpiry/ผูกActorและพิสูจน์Ownershipก่อนตั้งPasswordครั้งแรก; (B) รหัสชั่วคราวสุ่มต่อบัญชีพร้อมTTL/Forced change/ช่องทางส่งปลอดภัย. ต้องอนุมัติOwnership/Delivery/Expiry/Revocation/Schema policyก่อน; รอบนี้ไม่เปลี่ยนรหัสเริ่มต้น ไม่สร้างInvitation/ส่งข้อความหรือสร้างบัญชีเพื่อทดสอบ. ไม่บันทึกค่าCredential/Hashลงเอกสาร.
+
+**UPDATED FILES — Round2 เท่านั้น**
+
+| File / Line | DeltaจากF07 baselineที่ทำไว้แล้ว |
+| --- | --- |
+| `backend/src/validators/staffTeachers.validator.js:3` | Required/Thai/Email/Title/Major errorsมีfieldสำหรับInline feedback; Allowlist/Regex/Policyเดิม. เดิมtracked-cleanก่อนRound2. |
+| `backend/src/services/staffTeachers.service.js:70` | Catalog validation rejectionแนบfield=major. Mutation/Scopeเดิม. |
+| `frontend/src/pages/staffTeachers.js:357` / `:413` / `:462` | Read-onlyHead/Admin valuesตอนOpen/Reconcile; Close modalหลังAcknowledgementก่อนNormal refresh. |
+| `frontend/src/department_staff/department_staff.html:91` | Read-onlyHead/Admin access2ช่อง ไม่มีPayload fields. |
+| `frontend/src/pages/staffAccountEditor.js:38` / `:53` | Position fallbackในSummary/Card/NavbarและClear; เป็นUntrackedจากF07 baselineเดิม ไม่ใช่ไฟล์ใหม่รอบ2. |
+| `frontend/src/pages/staffDocuments.js:407` | Navbar positionจากStaff profileที่โหลดในShell ใช้Fallbackเดียวกัน. |
+| `frontend/src/styles/staff_workspace.css:15` / `:92` | Add actionsชิดขวา/ResponsiveโดยคงDesignเดิม; เป็นUntrackedจากF07 baselineเดิม. |
+| `docs/database/F07_STAFF_SCOPE_REVIEW_2026-11-27.sql:1` **NEW** | pgAdminRead-only inspectionและCommented/account-specific approved-assignment proposal; ไม่ได้Execute. |
+| `docs/database/F07_STAFF_PROFILE_IMAGE_SCHEMA_PROPOSAL_2026-11-27.md:1` **NEW** | PhotoSchema/Impact/API/Deployment/Rollback/ManualAcceptance proposalที่ยังไม่Apply. |
+| `README.md:64` / `HANDOFF_fitm-intern.md:3` | CurrentUsage/Root cause limits/API/Position/Photo plan/Password alternatives/Manual checklistและGit baseline. |
+
+**RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow / NoQuestions / ImplementationFirst / UserOwnedTesting. คงStaff Sidebar/Collapse/Drawer/Summary/PrivateTeacher photos/Search/Dropdown/ServerPagination10–50/Responsive/ไม่มีRefreshปกติ, Profileชื่อ4ฟิลด์/PasswordStaffactor/Google linking/LiveRBAC/Head&Admin protection/Session revocation. ไม่แก้Student/Teacher/Head/SuperAdmin workspaces, S01/S02/T15/H05/H04/H01/H05-B01, Header/Brand/RoleJWT/Identity policy/Environment/Models/Schema/DBdata/Dockerconfig/Dependencies/Skill. เก็บงานModified/Untrackedเดิมทั้งหมด. APIPasswordStaffยังใช้DepartmentStaffและAdminAccountControl actor_type=department_staff ไม่ใช้Teacher endpoint; Source reviewไม่ยืนยันRuntime revocation.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** ไม่รันBrowser/Build/Lint/Typecheck/Syntax/Automated validation/Tests/API/Database tests/Health checks. อ่านSource/Diff/Git status/UTF-8เท่านั้น; Docker metadataเข้าถึงไม่ได้และSQLไม่ได้รัน. ไม่มีผลPASS/FAIL/BLOCKEDที่Agentสร้างเอง. Promptผู้ใช้รายงานปัญหาUIวันที่27พฤศจิกายนเป็นUser evidenceเท่านั้น ไม่ใช่ผลตรวจรับครบF07.
+
+**MANUAL ACCEPTANCE ROUND2 — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| B01-01 | เลือกDeploymentในpgAdminแล้วอ่านSELECTในSQL: ได้บัญชีตรงผู้ใช้ระบุ/ค่าDepartmentจริง/ชื่อDepartmentจากTeacher; ไม่มีPassword/Hash/TeacherPII. ไม่เดาว่าNULLหรือชื่อITตรงกัน. |
+| B01-02 | หากต้องแก้ ให้ผู้ใช้ยืนยันUUID+ค่าเดิม+ชื่อDepartmentจริง+TargetDBก่อนดำเนินการตามCommentedProposal; ค่าผิด/บัญชีเปลี่ยนต้องAbort, ไม่แก้Staffอื่นหรือRole/Status. หลังAssignmentที่อนุมัติเปิดDirectoryใหม่แล้วList/Summary/Add/Search/Filter/Paginationทำงานในภาคจริง. |
+| B01-03 | Staffไม่มีScope/ภาคอื่น/Sessionถูกถอนยังถูกปฏิเสธ; ไม่มีDefault/Hardcode/Frontend flagเปิดสิทธิ์. |
+| B02-01 | Scopeถูกต้อง+Directoryพร้อม: Addเป็นPrimary/ชิดขวา; ModalFields/DepartmentBackend readonly, Thai/Required/Domain/Duplicate/Major errorsใต้ช่อง, Double-clickไม่สร้างซ้ำ. |
+| B02-02 | Createสำเร็จปิดModal/โหลดList+Detail+Summaryใหม่; ถ้าRead-backขัดข้องบอกSaveสำเร็จแต่Readล้มเหลว/Retryไม่POSTซ้ำ. Refresh/Loginบัญชีใหม่เข้าสู่Forced Password Changeเดิมก่อนใช้งาน. ไม่สร้างบัญชีทดสอบโดยCodex. |
+| B03-01 | EditTeacherในภาคจากDetailล่าสุด: เปลี่ยนTitle/ชื่อ/นามสกุล/Majorได้, Email/Department/Role/Status/Head/Adminอ่านอย่างเดียว; Cancelไม่PATCH; Savepartial/Read-back/Inline errors/DirtyและSession isolationเดิม. |
+| B03-02 | Headแก้/Reset/Deactivateไม่ได้ทั้งUIและDirectAPI; Admin reset/deactivateและWorkload guardsเดิม, Unknown fieldsผสมAllowedต้องปฏิเสธทั้งคำขอ ไม่รั่วHash. |
+| B03-03 | Saveackแต่Detail/List503/Network: Modalไม่ค้างเพื่อส่งCreateซ้ำ, Summaryไม่ใช้Page count; Late responseจากSession/Filterเก่าไม่ทับSessionใหม่. |
+| B04-01 | positionNULL/Empty/Whitespace: Navbar/ProfileHeader/AccountInformationแสดง“เจ้าหน้าที่ภาควิชา”; มีตำแหน่งจริงต้องคงค่านั้นและDB/JWTไม่เปลี่ยน. SwitchAccountไม่ค้างPositionเก่า. |
+| UI-01 | Desktop1280/Tablet/390/320: Addชิดขวาเหมาะสม/Wrap, Modalใหม่ไม่ล้น, Head/Admin fieldsLabelอ่านได้, Keyboard/Focus/Drawer/Search/Pagination/private photosเดิม. |
+| REG-01 | Staff Self-profile4ชื่อ/ไม่มีMajor, Staff password Current/Policy/Staff-only/Revocation, GoogleFlags-disabledไม่โหลดProvider และS01/S02/T15/H05/H04/H01/H05-B01กับF07-01–22เดิม/Checklist59กรณี. |
+
+B05Photo CRUD/MIME/Signature/5MB/Ownership/Navbar/Persistence/Session cleanupยังเป็นChecklistในProposal รออนุมัติ+Implementก่อนตรวจรับ ไม่รายงานว่าFeatureใช้งานได้แล้ว.
+
+**PENDING DECISIONS / REMAINING ISSUES:** LiveAccountScopeยังไม่ทราบ/ยังไม่ได้Assign, DockerPermissionยังไม่พอ; ต้องผู้ใช้ReviewSQL/ค่าจริงและApproveถ้าจะแก้. PhotoSchema/DDL/Model/API/Storage/UIรออนุมัติ. SharedPassword safer onboardingรอPolicy decisionและยังมีความเสี่ยงเดิม. RuntimeCreate/Update/SessionRevocation/Responsive/Security/Regressionยังไม่ทดสอบ. รายการRead/Count snapshot/Last-writer-winsข้อจำกัดเดิมในF07ด้านล่างคงอยู่. **NEXT TASK:** รอผลManualAcceptanceRound2/F07เดิมและ59กรณี; รอLiveDBค่าจริง/Assignment approvalและPhotoSchema approval แก้Confirmed issuesเท่านั้น ไม่เริ่มSchema/Admin/Invitation/Photo implementationหรือรันทดสอบเอง.
+
+## PREVIOUS HANDOFF — F07 Department Staff Workspace & UX/UI — 27 November 2026
+
+**อัปเดต: 27 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ปรับเฉพาะ Staff Sidebar, Self-profile, Account Security/Google และ Teacher Management ตามไฟล์แนบ F07 โดยใช้ Head H04/H01/H05 ปัจจุบันเป็น Reference; ตรวจปัญหา Department Scope โดยไม่กำหนดภาควิชา/แก้ข้อมูลจริงหรือ Schema เอง. **SOURCE: IMPLEMENTED WITH PENDING ITEMS — USER ACCEPTANCE PENDING.** รูปของ Staff เองยังไม่ Implement Upload/Change/Delete/Persistence เพราะ Model ไม่มีฟิลด์จัดเก็บและผู้ใช้กำหนดให้อนุมัติ Schema ก่อน. Live DB ยังตรวจไม่ได้. รอบนี้ไม่เปลี่ยน Working/Testing/Identity policy; แทนเฉพาะ Staff presentation และ API contract ที่ระบุด้านล่าง.
+
+**ROOT CAUSE — SOURCE EVIDENCE / LIVE DATA LIMITATION**
+
+1. `DepartmentStaff.department` เป็น nullable STRING(255); Seeder เดิมส่งเฉพาะชื่อ/Email/Password/Active โดยไม่มี Department จึงสามารถสร้างบัญชีที่ไม่มี Scope ได้. Staff JWT ระบุ Staff actor/ID/role โดยไม่เก็บDepartment; Middlewareตรวจ signed JWT/Live active/central controls และDirectoryอ่าน `department_staffs.department` ใหม่จากDB. `roleWorkflow.actor` และ `toSafeDepartmentStaffProfile` ส่งฟิลด์Departmentอยู่แล้ว จึงไม่พบSource evidenceว่าAPIลืมMapฟิลด์นี้.
+2. `staffTeacherScope` / `staffTeachers.scope` ปฏิเสธNULL/ว่าง/Whitespaceอย่างถูกต้อง; Exact Department equalityกับTeacherคงเดิม ไม่Trim/Mapชื่อให้ได้รับสิทธิ์ใหม่. Frontendเดิมแปลง403หลังอ่านProfileซ้ำเป็นข้อความกว้าง “ขอบเขตสิทธิ์เปลี่ยนหรือยังยืนยันไม่ได้” แม้ยืนยันได้ว่าไม่ได้มอบหมาย. รอบนี้แสดงคำแนะนำติดต่อผู้ดูแลเฉพาะกรณีDepartmentว่างและไม่Logoutทั้งStaff WorkspaceจากDirectory denial.
+3. พยายามเข้าถึงDockerเพื่อหาDBเป้าหมายสำหรับอ่านข้อมูลตามคำสั่ง แต่Docker APIปฏิเสธสิทธิ์ (`permission denied`); ไม่มีSQL/DB queryถูกเรียกและไม่ใช้ช่องทางอื่นข้ามสิทธิ์. จึงยังยืนยันไม่ได้ว่าบัญชีจริงเป็นNULL/Empty/ชื่อต่างจากTeacher หรือระบุบัญชี/ค่าภาควิชาที่ต้องแก้ไม่ได้. **ไม่มีการเปลี่ยนบัญชีจริง.** Source findingsไม่ใช่การยืนยันRoot causeของLive account.
+4. Seederตอนนี้รองรับ `DEPARTMENT_STAFF_DEPARTMENT` ที่ผู้ดูแลระบุชัดเจนสำหรับการสร้างบัญชีใหม่ (Trim/non-empty/≤255เมื่อส่งค่า) และเตือนเมื่อไม่ระบุ; ไม่ตั้งDefault/Backfill/Run Seederหรือแก้Environment. ผู้ดูแลต้องระบุบัญชีและยืนยันค่าภาควิชาที่ตรงกับTeacher.departmentก่อนทำงานแก้ข้อมูลจริงแยกต่างหาก. Super Admin profile allowlistปัจจุบัน (`superAdmin.service.js:119`) ยังไม่รับStaff.department จึงไม่อ้างว่ามีหน้าAdminมอบหมายภาควิชาพร้อมใช้งาน; ต้องใช้ขั้นตอนDB maintenanceที่ได้รับสิทธิ์/อนุมัติหรือมอบหมายพัฒนาAssignment workflowต่างหาก ไม่เพิ่มในF07เอง.
+
+**BEFORE / AFTER — IMPLEMENTATION**
+
+| ส่วน | ก่อน | หลัง |
+| --- | --- | --- |
+| Sidebar | 3กลุ่ม/สัญลักษณ์ตัวอักษร/Mobile inline menu | 5กลุ่มตามF07; SVGระบบเดียวกับHead, Item≥44px/Active#E8EFFF, Collapse264→80px; Mobile Drawer/Overlay/Tab trap/Escape/Return focus/Resize cleanupผ่านShared Content Modal. ไม่มีWorkspace switching. href/hash/Program-grant visibilityเดิมคงไว้. |
+| Staff Profile | อ่านอย่างเดียว/โหลดข้อมูลอีกครั้ง | “ข้อมูลส่วนตัว”, SummaryและCard layoutแบบHead, View/Edit/Save/Cancelเฉพาะชื่อไทย/อังกฤษ4ฟิลด์, Error-only Retry/Dirty guards/partial PATCH/read-back/Token guards. Email/Department/Position/Role/Statusอ่านอย่างเดียว ไม่มีMajor. ชื่อNavbarอัปเดตจากSaved profile. |
+| Staff Photo | ไม่มีModel field/ไม่มีCRUD | แสดงDefault Avatarและข้อความยังไม่พร้อม; **Upload/Change/Delete/Navbar photo/Persistenceยังค้างSchema approval** ไม่เก็บPathในฟิลด์อื่นหรือสร้างEndpointหลอก. |
+| Security / Google | Staff Google linkingเดิม, ไม่มีStaff password UI | Staff-only GET/POST account-security, Current/New/Confirm/Eye icons, Policy/Model hashเดิมและCentral session revocation. Googleยังใช้Staff challenge/link/confirm/nonce/ownershipเดิมและอ่านสถานะBackendแม้Flagsปิด; Eye iconและBusy/Session guards. ไม่เรียกTeacher password endpoint. |
+| Teacher Directory | Cards/Refresh/25+1 pagination/Major text | Table/DesktopและMobile cards, ลำดับ/Private photoหรือDefault/ชื่อพร้อมคำนำหน้า/Email/Major/Status/Actions; Eye+รายละเอียด/SquarePen+แก้ไข/More reset-deactivate, Head read-only, Add/Edit Shared Modal. ไม่มีRefreshปกติ เปิดหน้าและMutationสำเร็จโหลดอัตโนมัติ; RetryเฉพาะError. |
+| Search / Counts / Pagination | ไม่มีTotalจริง/ไม่มีSummary/ต้องกดSearch | Debounce350ms, Searchชื่อ/นามสกุล/Email+Major Dropdown+Status/Clear, ป้องกันStale response; Summaryทั้งภาค3ยอดจากDB, CountหลังFilterจริง, Default10/PageSize10/15/20/25/50/เลขหน้า/Chevrons/Range/Clamp/Stable first_name,id. |
+
+**UPDATED FILES — รอบนี้แก้14 tracked / เพิ่ม9 / ไม่ลบ** (Line anchorsอ้างSourceวันที่27พฤศจิกายน)
+
+| File / Line | งาน |
+| --- | --- |
+| `backend/src/validators/staffAccount.validator.js:3` **NEW** | Self-profile allowlist4ชื่อ, ไทยrequired≤100/อังกฤษnullable≤255/A–Zเดิม, ปฏิเสธUnknown fieldsรวมActorID/Email/Department/Position/Role/Status/Permissions/Photo. |
+| `backend/src/services/staffAccount.service.js:7` **NEW** | Live Staff/claims/expiry/central controls, Transaction/ADMIN advisory+Staff UPDATE lock, Partial name update/Safe DTO; Staff passwordยืนยันปัจจุบัน/ตรวจPolicyและReuse/Hash hook/Staff central revocationแบบAtomic. |
+| `backend/src/controllers/staffAccount.controller.js:1` **NEW** | Staff self-profile/password envelopes/No-store/Safe errorและPassword field errors. |
+| `backend/src/routes/staffTeacherImage.routes.js:9` **NEW** | Read-onlyTeacher private photo: Live Staff/Department/claims/central controls, Teacher SHARE lock/Owner-root+filename+realpath checks; No-store/nosniff/bytes only/404เดียวกันสำหรับmissing/out-of-scope/no-photo. ไม่มีStaff uploadให้บัญชีอื่น. |
+| `backend/src/routes/roleWorkflow.routes.js:85` | เพิ่มStaff-only PATCH/me, GET/POST/account-securityพร้อมRate limit, teachers/summaryและ:id/profile-image ก่อน:id. Teacher/Head branchและBaselineเดิมคงไว้. |
+| `backend/src/controllers/roleWorkflow.controller.js:42` | Staff GET/meเพิ่มprivate,no-store; Head/Teacher profileเดิมคงอยู่. |
+| `backend/src/services/roleWorkflow.service.js:462` | เพิ่มpage/pageSizeเฉพาะlistStaffTeachers; Count/RowsในREPEATABLE READ, Clamp/Stable order, คืนDepartmentและสิทธิ์ปุ่มReset/DeactivateจากHead/Admin/statusปัจจุบัน; explicit limit/offsetคงArrayเดิม. ไม่แก้Head H04/H01 implementation. |
+| `backend/src/services/staffTeachers.service.js:79` | Optionsเพิ่มfilter_majorsจากTeacherในภาคแยกจากCatalog majors; Read Optionsใช้ได้แม้Revocation storageยังไม่มีแต่activation_available=false, Create/ResetยังRequire storageเดิม. เพิ่มSummaryทั้งภาค. Mutation/Scope/Head/Admin/Workload guardsเดิมคงไว้. |
+| `backend/src/controllers/staffTeachers.controller.js:20` | เพิ่มSummary adapterใต้Private/no-store/error handlingเดิม. |
+| `backend/src/seeders/createDepartmentStaff.js:24` | รับDepartmentที่ระบุชัดเจนตอนสร้างใหม่/Validation/Warningเมื่อขาด ไม่รันSeederหรือแก้Accountจริง. |
+| `frontend/src/api/staffTeachers.api.js:3` | Paginationใหม่พร้อมLegacy adapter, Summary/Private image reads; Mutation endpointsเดิม. |
+| `frontend/src/department_staff/department_staff.html:6` / `:58` | 5กลุ่มSidebar/Collapse/Drawer slots, Summary/Search Major Select/Table container/Pagination/Editor overlay, เอาRefreshเฉพาะTeacher Directoryออก. Workflowsเมนูอื่น/Header/Brandเดิมคงไว้. |
+| `frontend/src/pages/staffSidebar.js:5` **NEW** | Staff-onlyCollapse/Shared drawer; รูปแบบเดียวกับHeadโดยไม่แก้Head helper. |
+| `frontend/src/pages/staffIcons.js:11` **NEW** | ใช้Head outline icon functionเดิมและเพิ่มDocuments/Catalog/Jobs/Calendar/MoreในStaffเท่านั้น. |
+| `frontend/src/pages/staffAccountEditor.js:8` **NEW** | Staff Profile4ฟิลด์/View/Edit/Save/Cancel/Protected values/Default Avatar/Read-back/Busy+Draft+Session guards และStaff Google/Security composition. |
+| `frontend/src/pages/staffPassword.js:5` **NEW** | Staff-onlySecurity UI/Eye/status/retry/Current-New-Confirm/uncertain-result lock/ล้างSessionเมื่อSuccess; ไม่เก็บPasswordในStorage. |
+| `frontend/src/pages/staffTeachers.js:9` / `:167` / `:250` | Table/Actions/Head Read-only/Add-Edit Modal/Nested discard, Summary/Dropdown/350ms debounce/Server pagination/Private image lifecycle. รักษาCreate onboarding/Fields/Catalog/Conflict reconciliation/Read-back/Draft/Session guardsเดิม. |
+| `frontend/src/pages/staffGoogleAccount.js:6` | Eye/Backend statusแม้Disabled/Busy integration และDefault reset; ProviderโหลดหลังConfig+Password proofตามเดิมเท่านั้น. |
+| `frontend/src/pages/staffDocuments.js:207` | Staff shellMount sidebarใหม่, Personal title/View eventและSelf-profile navigation guard; ไม่เปลี่ยนDocument/Company response/Job mutations/Overview logic. |
+| `frontend/src/pages/roleAccount.js:40` | DispatchStaffไปEditorใหม่; Teacher/Headยังใช้mountTeacherAccountEditorเดิม. |
+| `frontend/src/styles/staff_workspace.css:1` **NEW** | ScopedStaff sidebar/Directory/Modal/Profile tokens, Cards12px/Input8px/Spacing4–24/Responsive/table-to-card. ไม่แก้Shared CSSหรือHead styles. |
+| `README.md:62` / `HANDOFF_fitm-intern.md:3` | CurrentUsage/API/Source findings/PendingSchema/Limitations/Manual checklist; เก็บประวัติHead/User resultsเดิม. |
+
+**API CONTRACT / SECURITY PRESERVATION**
+
+- `GET /api/staff/me` safe fieldsเดิม + private,no-store. `PATCH /api/staff/me` รับเฉพาะfirst_name/last_name/first_name_en/last_name_enที่เปลี่ยน; สำเร็จ `{ success:true, data:<safe Staff profile> }`. ActorมาจากAuthenticated claimsเท่านั้น ไม่รับTarget ID/Department/Role/PermissionsจากClient.
+- `GET /api/staff/account-security` คืน `{ can_change_password:true, sign_in_required_after_change:true }` เมื่อRevocation storageพร้อม; `POST`รับcurrent_password/new_password/confirm_passwordตามPolicy validatorเดิม (8ตัวขึ้นไป/≤72UTF8 bytes/ห้ามDefaultหรือReuse/Confirmตรง). เปลี่ยนStaff passwordด้วยModel hookและอัปเดต `AdminAccountControl(actor_type=department_staff)` ในTransactionเดียวกัน; คืน `{ sign_in_required:true, message }`. Missing storage503ก่อนเปลี่ยนPassword. UIล้างStaff SessionเฉพาะTokenที่ส่งและให้Loginใหม่; APIทุกอุปกรณ์ถูกCentral revocationตามเดิม. ไม่สร้างTeacher Actor/Grant/Forced-change flagsให้Staff.
+- `GET /api/staff/teachers?page=1&pageSize=10` คืน `{ department, items, pagination:{page,pageSize,totalItems,totalPages} }`. ทุกSearch/Filter/Count/Rowsใช้Live DepartmentเดียวกันและSnapshotเดียวกัน. Emptyคืนpage1/totalPages0/items[]; หน้าที่เกินClamp. ใช้first_name ASC/id ASC; ไม่มีFreeze snapshotข้ามคำขอ. limit/offsetที่ส่งชัดเจนคงArray; ผสมสองรูปแบบ/Queryผิดชนิด/Unknownถูก400.
+- `GET /api/staff/teachers/summary` ไม่รับFilter คืน `{ department,total,active,inactive }` ทั้งภาค; UIไม่ใช้Page lengthนับ. `/teachers/options`คงmajorsและเพิ่มfilter_majorsจากข้อมูลในภาค; ไม่ใช้filter_majorsอนุมัติMajor Mutation. GET:id/profile-imageเป็นStaffอ่านรูปTeacherในภาคเท่านั้น ไม่มีPublic URL/Path, Upload/DeleteหรือรูปStaffเอง. FrontendreuseHead image lifecycle helperเดิมที่อยู่ในBaselineโดยไม่แก้ไฟล์นั้น.
+- Mutation Teacher/Create/Reset/Deactivate/Head protection/Admin exclusions/Workload checks/Initial password onboardingเดิมคงไว้. Staffไม่ได้สิทธิ์แก้Emailหลังสร้าง/Department/Head flag/Role/Statusเปิดกลับ/Permissions. Read flagsในListใช้เพื่อUI; Backendเดิมตรวจซ้ำไม่ใช้Frontendเป็นSecurity boundary.
+- รักษาStudentSubmit→advisor_review→department_head_review→approved, F07เมนูอื่น/Program grants, S01/S02/T15/H05/H04/H01/H05-B01, Draft/Revision, JWT expiry/RememberMe/Cross-tab/Logout/Live RBACและGoogle mapping/nonce/domain/hosted-domain/flags. ไม่มีNative alert/confirm. ไม่เปิดPrivate storageหรือแก้Teacher/Head UI/Shared helperที่ใช้เป็นReference.
+
+**PENDING DATABASE DESIGN — REQUIRES APPROVAL BEFORE IMPLEMENTATION**
+
+DepartmentStaff Modelปัจจุบันไม่มีprofile_image; ไม่ได้ตรวจPhysical DBเพราะPermission. เสนอเพิ่มเฉพาะ `department_staffs.profile_image VARCHAR(255) NULL` / Sequelize `DataTypes.STRING(255), allowNull:true` เริ่มNULLทั้งหมด ไม่มีBackfill/Actor merge. หากอนุมัติให้ตรวจTarget/ข้อมูลก่อนและใช้Model-driven initialization/integrity workflowปัจจุบัน ห้ามเพิ่มMigration workflowหรือStartup sync/alterเอง. วางPrivate owner root `department-staff/<staff UUID>/profile/<random UUID>.<jpg|png|webp>`; ReferenceภายในDBไม่ส่งให้Client; Staff-only `/api/staff/me/profile-image` GET/POST/DELETE ต้องใช้Live Staff+central controls/locks, JPG/PNG/WEBP MIME+Extension+Signature≤5MB, owner-root/realpath guardsแบบTeacher, No-store/nosniff. Frontendต้องUpload/Change/Delete/Default/Navbar update/Abort+Revoke/Session cleanupและRefresh/Login persistenceหลังSchemaพร้อม. **ทั้งหมดส่วนStaff photoนี้เป็นDesignเท่านั้น ยังไม่มีColumn/Model/Storage/Endpoint changes.** ไม่ใช้Position/English nameหรือTeacher image referenceเพื่อหลีกเลี่ยงSchema approval.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/Diff/Git statusและเนื้อหาUTF-8เท่านั้น ไม่รันUnit/Integration/E2E/API/DB tests/Browser automation/Playwright/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. Docker metadata accessที่ถูกปฏิเสธเป็นความพยายามอ่านDBตามคำสั่ง ไม่ใช่ผลทดสอบ. ผลUser AcceptanceของHeadที่ผู้ใช้ระบุในPromptเป็นReferenceเท่านั้น ไม่ใช่ผลF07หรือRegressionใหม่.
+
+**MANUAL ACCEPTANCE — F07 — PENDING USER RESULTS (ผู้ใช้ดำเนินการเอง)**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| F07-01 | Sidebarครบ5กลุ่ม/9เมนู; CatalogเฉพาะProgram grantsเดิม, ไม่มีลิงก์สลับTeacher/Head; Hash/deep link/Active state/Titleเดิมถูกต้อง. |
+| F07-02 | DesktopCollapse264↔80/Labelอ่านได้ด้วยScreen reader/Tooltip/Tab+Enter/Focus; Mobile320/390/Tablet/Desktop1280เปิดDrawer+Overlay/Close/Escape/Backdrop/Tab trap/Return focus/Resizeไม่มีScroll lockค้าง. |
+| F07-03 | ข้อมูลส่วนตัวแสดงStaffจริง/DefaultAvatar/ชื่อไทยอังกฤษ4ฟิลด์; Email/Department/Position/Role/Statusอ่านอย่างเดียว ไม่มีMajorหรือRefreshปกติ; Load errorมีRetry. |
+| F07-04 | Edit/Saveบางฟิลด์/Cancelไม่มีMutation, Dirty Cancelใช้Shared confirmation/Navigation+Hash guardรักษาร่าง; Saveแล้วNavbarชื่อทันที/RefreshและLoginใหม่ชื่อยังอยู่. |
+| F07-05 | PATCHตรง: Empty/Unknown/id/staff_id/email/department/position/role/status/is_active/permissions/profile_imageรวมผสมชื่อถูกต้องต้องปฏิเสธทั้งคำขอ; ไม่แก้Account policy/สิทธิ์. |
+| F07-06 | Requiredชื่อไทย/Whitespace/เกิน100; English nullable/เว้นว่าง/A–Z/เกิน255; invalid/control charactersไม่มีPartial write. Network/5xxระหว่างSaveรักษาร่างและไม่ส่งซ้ำอัตโนมัติ; Acknowledged Saveแต่Read-back errorแสดงRetryแยก. |
+| F07-07 | Staff securityใช้เฉพาะ/api/staff/account-security; Eye toggleทั้ง3ช่อง/Labels/Currentผิด/Confirmผิด/สั้น/เกิน72bytes/Reuse/Defaultถูกปฏิเสธ ไม่มีCredentialในStorage/Toast/Response. |
+| F07-08 | Passwordเปลี่ยนสำเร็จต้องLoginใหม่ทุกอุปกรณ์/Tokenเดิมใช้APIไม่ได้/Tokenบัญชีใหม่ไม่ถูกล้างจากคำตอบเก่า; Storageไม่พร้อมต้องไม่เปลี่ยนPassword. ใช้บัญชีที่ได้รับอนุญาต ไม่สร้าง/เพิ่มสิทธิ์เพื่อทดสอบ. |
+| F07-09 | Googleอ่านสถานะเชื่อมจากBackendจริงทั้งEnabled/Disabled; Disabledไม่โหลดGIS/challenge/link, ไม่มีการเปิดFlagsเอง. EnabledยืนยันPassword→GIS→Shared confirmation→mappingตามเดิมและEyeไม่เปลี่ยนค่ารหัสผ่าน. |
+| F07-10 | Directoryเปิดอัตโนมัติ/ไม่มีRefresh; SummaryTotal/Active/Inactiveตรงทั้งDepartmentจริงและไม่เปลี่ยนเป็นPage countเมื่อSearch/Filter; Errorแสดง—และRetry. |
+| F07-11 | Searchชื่อ/นามสกุล/Email/Case/Whitespace/อักขระ%_backslashกับMajor+StatusทำANDในภาคเดิม; Debounce350ms/Enter/Clearกลับหน้าแรก; คำขอAช้าไม่ทับBหรือClear. |
+| F07-12 | MajorDropdownมาจากข้อมูลในภาค (รวมLegacy) แยกCatalogใช้Add/Edit; Option errorมีRetry ไม่สร้างสาขา/เปลี่ยนMajorอัตโนมัติ. |
+| F07-13 | PageSize10/15/20/25/50, เลขหน้า/Chevrons/Range/TotalหลังFilterจริง, Empty/Last page/Clampเมื่อข้อมูลลด; GETตรงlimit/offsetยังArray, ผสมPagination/InvalidQueryถูกปฏิเสธ. |
+| F07-14 | Table/MobileCardsมีลำดับ/Avatar44/คำนำหน้าชื่อ/Emailเต็ม/Major/Status/ปุ่มพร้อมข้อความ; รูปTeacherอ่านผ่านStaff scoped API/404fallback ไม่รั่วPath/Blobหรือบัญชีเดิมเมื่อSearch/Page/Sessionเปลี่ยน. |
+| F07-15 | Head read-only: UIไม่ให้Edit/Reset/DeactivateและเรียกMutationตรงต้อง403; Admin membershipsปิดReset/Deactivateตามสิทธิ์เดิมและBackendปฏิเสธซ้ำ; ไม่ขยายสิทธิ์Inactive. |
+| F07-16 | AddTeacher PrimaryBlueเปิดModal/Focus trap/Required/EmailDomain/Duplicate/Field errors; OnboardingและForced first password changeเดิม; Responseไม่คืนPassword/Hash. |
+| F07-17 | Editชื่อ/Title/MajorจากCatalog, Legacy/nullคงเดิม, Cancel/Escape/Backdropที่Dirtyใช้Nested confirmationครั้งเดียว ปิดแล้วOverlay/Focus/Scrollกลับถูกต้อง; SaveNetwork/409รักษาร่าง/Reconcileเดิม. |
+| F07-18 | Reset/Deactivateผ่านShared confirmation/Workload/Admin guardsเดิม/ไม่มีข้อมูลประวัติหาย; Mutationสำเร็จโหลดList/Summaryใหม่, Read-back errorไม่ส่งMutationซ้ำ. |
+| F07-19 | Staff.departmentNULL/ว่าง: Directoryปฏิเสธพร้อมคำแนะนำผู้ดูแล แต่เมนูอื่นยังใช้สิทธิ์เดิม; Departmentชื่อไม่ตรงไม่Map/เปิดScopeเอง. ผู้ดูแลตรวจLiveค่าและยืนยันAssignmentก่อนแก้จริง (ยังไม่ระบุบัญชี/ค่าในรอบนี้). |
+| F07-20 | Out-of-department IDs/List department override/Photo endpoint/Expired/Inactive/Revoked/TeacherหรือStudent tokenถูกBackendปฏิเสธ; เปลี่ยนScopeหรือSessionกลางSearch/Detail/Saveไม่มีข้อมูล/Blobเก่าค้าง. |
+| F07-21 | ชื่อ/Emailยาว/เมนูย่อ/Modal/Profile/Password/Dropdown/Paginationที่320/390/Tablet/1280ไม่ล้นทั้งหน้า; Keyboard/aria-current/aria-busy/Labels/Retry/Focusครบ. |
+| F07-22 | RegressionS01/S02/T15/H05/H04/H01/H05-B01, Staffคำร้อง/เอกสาร/Company response/Jobs/CO09/Activities/Catalog grants และChecklistหลัก59กรณี. ไม่ถือผลHeadเดิมเป็นผลRegressionF07. |
+
+StaffPhotoUpload/Change/Delete/MIME/Signature/5MB/Navbar/Refresh/Login/Cross-session checklist **PENDING SCHEMA APPROVAL** จึงยังไม่พร้อมManual Acceptanceส่วนนี้; ไม่สร้างPASS/FAIL/BLOCKEDผลทดสอบเอง.
+
+**GIT BASELINE / NOT MODIFIED:** ก่อน19 Modified/3 Untracked/0 Deleted; หลัง28 Modified/12 Untracked/0 Deleted. Baseline3 Untracked `departmentHeadIcons.js`, `departmentHeadSidebar.js`, `departmentHeadTeacherImages.js` คงเดิมและนำมาReuseแบบอ่าน/Import; baselineStudent/Teacher/Headอีกส่วนรักษาไว้. รอบนี้แก้14tracked (5ไฟล์มีงานค้างเดิม: Handoff/README/roleWorkflow controller/routes/service; อีก9ไฟล์เดิมสะอาด) และเพิ่ม9ไฟล์ตามตาราง. ไม่มีไฟล์ลบ/Commit/Push/Stash/Reset/Clean/Restore, ไม่อ่านหรือแก้.env/Secrets, ไม่แก้Models/Schema/Integrity/Migrations/DB data/Docker configuration/Dependencies/AGENTS/SkillหรือUI Student/Teacher/Head. DiffเทียบHEADรวมBaselineเดิม ไม่ใช่ทุกบรรทัดเป็นงานF07.
+
+**PENDING DECISIONS / REMAINING ISSUES:** (1) อนุมัติStaff photoSchema/Installationก่อนImplementต่อ; (2) ผู้ดูแลที่เข้าถึงDBต้องระบุLive Staff account/NULL-empty-mismatchและยืนยันDepartmentก่อนเปลี่ยนข้อมูล; Assignment workflowในAdminยังไม่มีและอยู่นอกขอบเขต; (3) Runtime/Visual/Responsive/Security/Session/Race/Revocation/Storageทั้งหมดรอผู้ใช้ทดสอบ. รายการกับSummaryเป็นคนละคำขอจึงเปลี่ยนต่างจังหวะได้หากมีMutationพร้อมกัน; Count/RowsในListคำตอบเดียวใช้Snapshotเดียว. Same-field concurrent profile/directory editยังLast writer winsตามSchemaเดิม ไม่มีRevision/If-Matchเพิ่ม. StaffPhotoยังไม่อัปโหลดหรือPersist ไม่อ้างว่าเสร็จครบF07.
+
+**NEXT TASK:** รอผลF07-01–22/Checklist59กรณีจากผู้ใช้และแก้เฉพาะConfirmed issues; รอSchema approvalและAssignment confirmationสำหรับส่วนค้าง ไม่เริ่มงานAdmin/Schema/StaffPhotoหรือรันทดสอบเอง.
+
+## PREVIOUS HANDOFF — H04 / H01 UX/UI Refinement Round 3 / Head Sidebar — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ปรับเฉพาะUIปุ่มจัดการ/Table/Pagination H04/H01 และSidebar Head พร้อมDesktop Collapse/Mobile Drawer; คงDesign System/Private photos/Search/Filters/Server-pagination/Navigation/H05-B01/API/Auth/Backendเดิม. **SOURCE: IMPLEMENTED — PENDING USER ACCEPTANCE.** รอบ3แทนPresentation SidebarเดิมเฉพาะHead ไม่เปลี่ยนRoute/Role/Session/Testing agreement.
+
+**BEFORE / AFTER — SOURCE IMPLEMENTATION**
+
+| ส่วน | ก่อน | หลังรอบ3 |
+| --- | --- | --- |
+| Actions | Eye/Pencilลอย ไม่มีข้อความ | Desktop: ปุ่มขอบอ่อนสีขาว “รายละเอียด” และพื้นฟ้าอ่อน “แก้ไข”/Square Pen, สูง36px/Radius8px. Compact641–1199px: Icon36×36+Tooltip/Accessible label. Mobile≤640px: ข้อความ+Icon/สูง44px/Wrapเมื่อแคบ. Hover/Active/Focus/DisabledครบในSource. |
+| Table | Padding14px/เส้นเข้ม/คอลัมน์Actionsแคบ | แถวปกติประมาณ60px (Avatar44+Padding8), Headerพื้นเทา/เส้นE2E8F0/Row hoverอ่อน, Majorประมาณ10% และStatus/Actionsจัดแนวเดียวกัน. ชื่อ/Emailwrapได้ ไม่ใช้ellipsis/line-clamp; มีTitleและDetailอ่านเต็ม. แถวยาวขยายความสูงตามเนื้อหา. |
+| Pagination | Previous/Nextเป็นข้อความ/ปุ่มใหญ่ | Chevronsพร้อมAccessible labels/Title, เลขหน้า36px/Current Primary Blue/Disabledชัด; PageSize+Rangeด้านซ้ายและControlsด้านขวาบนDesktop. MobileWrap/จอ≤380pxแยกเลขหน้าอีกแถว. Logic/Totalจริง/10–50/Clamp/Request guardsจากรอบ2เดิม. |
+| Sidebar | 3กลุ่ม/สัญลักษณ์ตัวอักษร/Activeขอบหนัก/Mobileแสดงเมนูบนหน้า | 4กลุ่มพื้นที่ทำงาน/จัดการข้อมูล/สลับพื้นที่ทำงาน/บัญชีผู้ใช้ตามคำสั่ง ใช้Layout Dashboard/Clipboard Check/Users Round/Presentation+Arrow Up Right/User Round. Itemขั้นต่ำ44px/Icon20px/Gap4–16px/Activeฟ้าอ่อน/ไม่มีInset shadow; Workspace linkแยกกลุ่มและมีขอบอ่อน. |
+| Navigation presentation | ไม่มีCollapse/Drawer | Desktop≥768pxย่อ264→80px/ขยายกลับได้ มีLabel/Title/aria-expandedและชื่อLinkอ่านได้แม้ซ่อนข้อความทางสายตา. Mobileใช้Drawer+Overlay/Close/Escape/Backdrop/Tab trap/Return focus; ResizeหรือPagehideปิดและคืนDOM/Scroll/Inertผ่านShared modal. |
+
+**VISUAL TOKENS / RESPONSIVE:** ใช้Primary#1D4ED8, Soft#EFF6FF, Active#E8EFFF, Heading#0F172A, Body#334155, Secondary#64748B, Background#F5F7FA, Border#E2E8F0, Hover#F8FAFC, Success#15803D โดยScopeที่H04/H01/Modal/HeadSidebarและMobile menu controlเท่านั้น. ไม่เปลี่ยนGlobal tokenของTeacher/Staff/StudentหรือสีNavbar/HeadOverview/Approval. ใช้Spacing4/8/12/16/24และRadius8–12ในUIที่ปรับ ไม่มีGradient/Shadowหนัก/Animationใหม่. DesktopTable/TabletScrollภายในContainer/MobileCardsและ44pxphotoจากรอบ2คงอยู่. Visual/Viewportจริงยังไม่ได้ตรวจด้วยBrowser.
+
+**NAVIGATION PRESERVATION:** เพิ่มUI helper `mountHeadSidebar` ในHead mountเท่านั้น. ย้ายSidebar DOMเดิมเข้าShared Content ModalเฉพาะตอนเปิดMobileและคืนตำแหน่งเดิมเมื่อปิด; ไม่มีสำเนาลิงก์/Listenerสองชุด. เก็บhref#headOverview/#coopApprovals/#headTeachers/#own-account และ `/src/teacher_coop/teacher_coop.html` เดิมพร้อมdata-head-view, Active/aria-current/Dirty navigation guardsจากcontrollerเดิม. Drawer clickไม่preventDefault/เปลี่ยนURLเองและไม่เปลี่ยนRole/Session; Head→Teacherยังผ่านลิงก์และH05-B01 baselineเดิม. Collapseใช้Memory/Classของหน้า ไม่อ่าน/เขียนAuth Storage. เมนูเปิดใช้ได้เมื่อHelperพร้อม; หากยังไม่MountคงNavigationเดิมแทนซ่อนเมนูทั้งหมด. Brand/Header/Logout/contextยังเดิม.
+
+**UPDATED FILES — รอบ3แก้6tracked / เพิ่ม2ไฟล์ / ไม่ลบไฟล์**
+
+| File | งานรอบนี้ |
+| --- | --- |
+| `frontend/src/department_head/department_head.html` | Sidebar4groups/IDs/labels/Icon slots/Collapse-Close-Open/Overlay; href/Navigation attributesเดิม |
+| `frontend/src/pages/departmentHead.js` | ImportและMountSidebar UI helper2บรรทัด; ไม่เปลี่ยนNavigation/Session/business handlers |
+| `frontend/src/pages/departmentHeadTeachers.js` | Shared icons/Action text+variants/Name-Email Titles/Chevron decoration; List/Save/Images/Search/Paginationlogicเดิม |
+| `frontend/src/styles/department_head.css` | Scoped Tokens/Action states/Compact rows/Columns/36pxPager/Responsive/Sidebar-Collapse-Drawer |
+| `frontend/src/pages/departmentHeadIcons.js` — NEW | Outline SVG styleเดียวกับรูปแบบเดิม ใช้ร่วมNavigation/Actions/Pager/Default avatar ไม่มีPackageเพิ่ม |
+| `frontend/src/pages/departmentHeadSidebar.js` — NEW | Presentation state/Desktop Collapse/Shared Mobile Drawer/Focus/Viewport cleanup โดยไม่ยุ่งAuth/API |
+| `README.md`, `HANDOFF_fitm-intern.md` | การใช้งานSidebar/Responsive/Before-After/ข้อจำกัด/Manual checklist; รักษาประวัติเดิม |
+
+**BASELINE / GIT:** ก่อน **18 Modified / 1 Untracked / 0 Deleted**, หลัง **19 Modified / 3 Untracked / 0 Deleted**. รอบนี้ต่อยอด5baseline trackedfiles (HTML/TeachersJS/CSS/README/Handoff), แก้อีก1trackedที่เดิมสะอาด (departmentHead.js) และเพิ่ม2helpers. `departmentHeadTeacherImages.js` เป็นUntrackedเดิมจากรอบ2 ไม่ใช่ไฟล์เพิ่มรอบ3และไม่ได้แก้. Backend/API/Student/TeacherAccountEditor/Validatorsและงานค้างเดิมทั้งหมดรักษาไว้. Countsเป็นผลรวมสะสม ไม่ใช่ผลงานรอบ3ทั้งหมด. ไม่Commit/Push/Branch/PR/Reset/Clean/Stash/Restore.
+
+**RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow, Scoped UI/No Questions/User-Owned Testing. ไม่เปลี่ยนBackend Business Logic/API Contracts/Auth/Authorization/RBAC/Department guards, Database/Models/Schema/Migrations/Environment/Secrets/Storage/Dependencies/Skill. ไม่แก้Student/Teacher/Staff Workspaces, H05-B01/roleAccount/teacherAccountEditor หรือPhoto helperจากรอบ2. ไม่มีRefreshเพิ่ม. ไม่อ่านbackend/.env ไม่เรียกBackend/Database/Dockerหรือเปลี่ยนข้อมูลจริง.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/Diff/Git status/เนื้อหาUTF-8เท่านั้น ไม่รันBrowser/Automation/Tests/API/DB/Build/Lint/Typecheck/Syntax checks/Automated validation/Health checks. ไม่มีภาพPreview/ScreenshotหรือผลRuntimeใหม่; ไม่ยกผลรอบเก่าเป็นผลผ่านรอบ3.
+
+**MANUAL ACCEPTANCE CHECKLIST — ROUND 3 — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| HUIR3-01 | Desktop≥1200: รายละเอียดEye+Text/ขาวขอบอ่อน, แก้ไขSquarePen+Text/ฟ้าอ่อน สูง36pxตรงแนวทุกแถว; Hover/Active/Focus/Disabledถูกต้องและActionsเดิมยังเปิดTargetถูกคน. |
+| HUIR3-02 | Compact641–1199: Icon36×36+Tooltip/ชื่อAccessible; Mobile≤640: Text+Iconสูง44px/กดได้ง่าย/Wrapเมื่อแคบ ไม่มีActionหาย. |
+| HUIR3-03 | Tableแถวปกติประมาณ60px เส้นอ่อน/Gray header/สุภาพเมื่อHover; Majorไม่กินพื้นที่เกินจำเป็น, Status/Actionsตรงแนว. ชื่อ/Emailยาวอ่านเต็มได้ผ่านWrap/Title/Detailและไม่ถูกตัดข้อมูล. |
+| HUIR3-04 | PagerChevrons/aria-label, เลขหน้า36px/Currentฟ้า/First-Last disabled; Range/PageSizeซ้าย ControlsขวาบนDesktop, Mobile320/390ไม่มีOverflowแม้มีหลายหน้า/ellipses. |
+| HUIR3-05 | เลือก10/15/20/25/50/Previous/Next/หมายเลข/Empty/หน้าสุดท้าย/Filter/ClampหลังSave: Countจริง/Request/page1resetเดิม ไม่โหลดทั้งภาคมาแบ่งหน้าและไม่มีRefresh. |
+| HUIR3-06 | Sidebar4groups/ไอคอนตามรายการ, Item44px/Activeฟ้าอ่อน/no thick inset/Gray Hover; ทุกเมนูhref/Active/aria-current/Breadcrumb/Titleตรงกัน. |
+| HUIR3-07 | DesktopCollapse→Navigateทุกเมนู→Expand: Rail80/264px, Labels/Title/Keyboardยังเข้าถึงได้และCurrentไม่หาย; ไม่มีRole/Session/tokenเปลี่ยนหรือRequestAuthใหม่จากการCollapse. |
+| HUIR3-08 | MobileเปิดDrawer: Focusเข้าปุ่มClose, Tabวน, Escape/Backdrop/CloseคืนFocusปุ่มเปิดและScroll; เลือกเมนูแล้วปิด/ไปViewถูกต้อง. Resizeระหว่างเปิด/กลับBFCacheไม่ค้างOverlay/Inertหรือซ่อนSidebarบนDesktop. |
+| HUIR3-09 | Head↔Teacher workspaceทั้งDesktopExpanded/Collapsed/Mobile: hrefเดิม/Sessionยังใช้ได้/ไม่มีRoleSelectorหรือLoginซ้ำตามH05-B01; Logout/Expiry/RememberMe/Cross-tabยังเดิม. |
+| HUIR3-10 | รูปจริง/Default/Loading/Error/เปลี่ยนหน้า/Search/Sessionยังทำงานแบบรอบ2; Summary/Filtered Total/Department Scopeไม่เปลี่ยน และไม่มีPublicStorage/FilePathเปิดเผยใหม่. |
+| HUIR3-11 | Detail/Edit/DirtyCancel/Keyboard/Validation/DoubleSubmit/Save-success+Read-back-errorคงฟังก์ชันเดิม; ลองHistory/HashขณะมีDraftแล้วGuardยังรักษาร่าง. |
+| HUIR3-12 | ตรวจ1280/1440/1024/768/390/320px/ชื่อและEmailยาว/Keyboard: TableScrollอยู่ในContainer, Sidebar/Pagerไม่ทำหน้าOverflow; Navbar/Branding/HeadOverview/Approval/Student/Teacher/Staffคงเดิม. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มีPolicy/Schema/API decisionใหม่. Browser rendering/Keyboard/Screen-reader/Drawer lifecycle/Responsive/Visual/NavigationและRegressionยังรอผู้ใช้; Source reviewไม่รับรองRuntimeผ่าน. แถวชื่อ/Emailยาวขยายเกิน60pxเพื่อไม่ตัดข้อมูล; Tableอาจเลื่อนภายในContainerเมื่อพื้นที่จำกัด. Offset pagination/Last-writer-winsข้อจำกัดรอบ2ยังเดิม. **NEXT TASK:** รอผลHUIR3-01–12และChecklist59กรณี/ผลรอบ2ที่เกี่ยวข้อง แล้วแก้เฉพาะConfirmed bugs; ไม่เริ่มงานอื่นหรือรันทดสอบเอง.
+
+## Previous Handoff — H04 / H01 UX/UI Refinement Round 2 — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ปรับ Source ปัจจุบันเฉพาะ H04/H01: เอา Refresh ออก, รูปจริงผ่าน Private Head-scoped API, Compact Search/Filters/X, Server-side Paginationพร้อมยอดจริง/Page Size10–50, คง Summary/Design System/RBAC/User-owned testing. **SOURCE: IMPLEMENTED — PENDING USER ACCEPTANCE.** ข้อกำหนดรอบ2แทน Default-avatar-only และ Pagination25+1/ไม่มีFiltered Total ของรอบก่อนเฉพาะ H04/H01; ไม่เปลี่ยนข้อตกลงAuth/Schema/Testing.
+
+**IMPLEMENTED / API CONTRACT CHANGES / PAGINATION LOGIC**
+
+- ลบ `headTeachersRefresh`/Refresh SVG/Listener/Control binding ออกจากหน้าH04/H01 โดยไม่เหลือ Action slot; ไม่แก้ Refresh ของ HeadOverview/Approval. เปิดเมนูผ่านshow()โหลดอัตโนมัติและ Save สำเร็จโหลด List/Summary/รูปใหม่; Retryใช้เมื่อโหลดผิดพลาด ไม่ใช้แทนปุ่มRefreshปกติ.
+- Compact Toolbar: Search Icon/Placeholder “ค้นหาชื่อ นามสกุล หรืออีเมล”, Debounce350ms/Enter/Xล้างเฉพาะคำค้น, Catalog dropdown ทุกสาขาวิชา/ยังไม่กำหนดสาขา, ทุกสถานะ/ใช้งานอยู่/ปิดใช้งาน และล้างตัวกรองทั้งหมด. ทุกเงื่อนไขกลับหน้า1; Input invalidate sequence/รูปทันทีระหว่างDebounce. Xไม่ล้างMajor/Status; Clearทั้งหมดคงขนาดหน้าที่เลือก. Catalog error/emptyไม่สร้างสาขาและยังกรองไม่กำหนดสาขาได้.
+- `GET /api/department-head/teachers?page=...&pageSize=...` และDefaultไม่มีPagination Queryคืน `{ success: true, data: { items, pagination: { page, pageSize, totalItems, totalPages } } }`. Default page1/pageSize10, รองรับ10/15/20/25/50; ตรวจPositive Safe Integer/ขนาดที่อนุญาต. Callerเดิมที่ส่ง `limit` หรือ `offset` ชัดเจนยังได้Arrayเดิม/Validationเดิม; ผสมกับpage/pageSizeถูก400. Caller Sourceที่พบมีHead adapterนี้เพียงตัวเดียวและเปลี่ยนพร้อมกัน; Staff listไม่ได้ใช้Contractนี้.
+- Queryเพิ่มเติม `majorState=unassigned` ใช้กับ Major null/ว่าง/ช่องว่าง; ห้ามส่งร่วมmajorหรือค่าอื่น. Filter departmentเดิมยืนยันเท่ากับLive Head departmentเท่านั้น; q/major/status/unknown fields validationเดิมคงไว้. CountและRowsใช้whereเดียวกัน: Department AND (ชื่อ ORนามสกุล OREmail escapedILIKE) AND Major/Unassigned AND Status, ก่อนLimit/Offset.
+- Backendอ่านLive Head/Scopeพร้อมSHARE lock, Count/RowsในREPEATABLE READ transactionเดียวกันเพื่อให้ยอดและหน้าตรงSnapshotเดียวกัน. เรียงfirst_name ASC/id ASC, ส่งเฉพาะหน้าที่ร้องขอ; Clampหน้าที่เกินเหลือหน้าสุดท้าย (หรือpage1/totalPages0/itemsว่างถ้าไม่มีผล). UIตรวจPagination/Scopeก่อนรับข้อมูล, แสดงเลขหน้า/Highlight aria-current/Previous/Next/Rangeยอดจริง และเลือกPageSizeได้. ไม่มีFrontend slicingของทั้งภาค ไม่มีMock Total. การเรียงแน่นอนสำหรับชุดข้อมูลเดิม; ข้อมูลที่ถูกแก้ระหว่างคนละPage requestอาจย้ายตำแหน่งตามค่าปัจจุบัน ไม่FreezeSnapshotข้ามคำขอ.
+- Summary Endpoint/Contractจากรอบก่อนคงไว้: Aggregateทั้งภาคทุกสถานะ ไม่รับSearch/Filterและไม่ใช้Page length. Summary/FilterCatalogแยกsequence/token/department/active-view guards; Loading/Empty/Error/RetryและRead-back failureแยกจากSaveตามเดิม.
+
+**PROFILE IMAGE AUTHORIZATION / LIFECYCLE**
+
+- อ่านSourceเดิมก่อนพบ `/me/profile-image` owner-only จึงเพิ่มRead-only `GET /api/department-head/teachers/:id/profile-image` ตามคำสั่งงานนี้. อยู่ภายใต้authenticateToken + Live Teacher middlewareแบบheadOnlyเดิม; Serviceใช้actorเดิมตรวจactor_type/teacher_id/role/expiry/live status/central account controls แล้วตรวจHead flag/nonblankDepartmentซ้ำ. อ่านHead/Targetด้วยSHARE locksในTransaction; Targetค้นด้วยid AND DepartmentจากHeadในDB ไม่รับScopeจากFrontend.
+- รูปอ่านreferenceจากDBและOwned Private Storage pathเดิม: Owner directory/UUID filename/JPG-PNG-WebP/realpath/root/isFile checks. Responseส่งbytesพร้อมCache-Control private,no-store, nosniff/no-referrer, ปิดLast-Modified/Range; ไม่SerializeReference/InternalPath/Filesystem error. Targetนอกภาค/ไม่พบ/ไม่มีรูปใช้404ข้อความเดียวกัน. ไม่มีCross-teacher upload/delete, Public storage/URL หรือSchema/Retentionเปลี่ยน. Serviceactorเพิ่มOptional lock argumentเฉพาะReadใหม่; Owner Save/Deleteยังใช้UPDATElockและGuardเดิม.
+- `departmentHeadTeacherImages.js` โหลดAuthenticated Blobใกล้Viewportด้วยIntersectionObserverและConcurrencyไม่เกิน4 (Browserไม่มีObserverใช้Queueจำกัด4), Modalโหลดทันที/ใช้รูปเดียวกับแถวในหน้าปัจจุบัน. ตรวจMIME/ขนาด, Defaultระหว่างLoading/404/Network/Decodeerror, Avatar44pxวงกลม/object-fit:coverทุกจุด. เปลี่ยนหน้า/Search/ออกเมนู/Pagehide/Session clearยกGeneration, Abortrequests, RevokeURLsและล้างDOMรูป; Token guardก่อนApply/Load/Errorกันภาพหรือ401เก่าทับSessionใหม่. ไม่ใช้Public img URL หรือTokenในURL.
+- Detail/Edit/Two-column form/Email read-only/Field errors/Dirty confirmation/Nested modal/focus/Double-submit/Partial PATCHเดิมคงไว้. Saveโหลดข้อมูลล่าสุดและรูปใหม่; คงร่างเมื่อError/Reloadไม่สำเร็จ และไม่RetryMutationอัตโนมัติ.
+
+**UPDATED FILES — รอบนี้แก้10 tracked files / เพิ่ม1ไฟล์ / ไม่ลบไฟล์**
+
+| Files | งานรอบนี้ |
+| --- | --- |
+| `backend/src/services/roleWorkflow.service.js` | Paginated List/Filtered Count/Unassigned filter/Repeatable-read/Legacy compatibility |
+| `backend/src/routes/roleWorkflow.routes.js` | Mount Head-only teacher photo GET |
+| `backend/src/services/teacherProfileImage.service.js`, `backend/src/routes/teacherProfileImage.routes.js` | Department-scoped read/Private bytes/Sanitized errors โดยคงOwner CRUD |
+| `frontend/src/api/departmentHead.api.js` | Page/pageSize/MajorState/Binary photo adapter |
+| `frontend/src/pages/departmentHeadTeacherImages.js` — NEW | Lazy authenticated queue/Blob/Abort/Generation/Default fallback |
+| `frontend/src/pages/departmentHeadTeachers.js` | Remove Refresh, X/Filters/Server Pagination/Counts/Photo lifecycle/Scope/Session guards |
+| `frontend/src/department_head/department_head.html`, `frontend/src/styles/department_head.css` | Compact toolbar/Pages/PageSize/NoRefresh/44px photos/Responsive |
+| `README.md`, `HANDOFF_fitm-intern.md` | Current contracts/Scope/ข้อจำกัด/Manual checklist; รักษาประวัติเดิม |
+
+**GIT BASELINE / RULES APPLIED:** ก่อนงาน **16 Modified / 0 Untracked / 0 Deleted**, หลัง **18 Modified / 1 Untracked / 0 Deleted**. รอบนี้ต่อยอด8ไฟล์ที่มีงานค้างเดิมและแก้2trackedไฟล์ที่เดิมสะอาด (Teacher image routes/service); เพิ่มHead image helper1ไฟล์. Modifiedทั้งหมดเป็นผลสะสมไม่ใช่งานรอบ2ทั้งหมด. รักษาBaselineStudent/TeacherAccountEditor/Validators/ControllerและประวัติHandoff. ใช้AGENTS.md + fitm-intern-workflow, Scoped implementation/No Questions/User-Owned Testing. อ่านSource/Callers/Diff/Git status/เนื้อหาUTF-8 ไม่Commit/Push/สร้างBranch/PR/Reset/Restore/Clean/Stash.
+
+**SECURITY PRESERVATION / NOT MODIFIED:** คงNavbar/Sidebar/Branding/HeadOverview/Approval, Authentication/Identity/JWT/RememberMe/Logout/Cross-tab/Expiry/Live RBAC, S01/S02/T15/H05/F07/Mentor/Company. H04 PATCHยังปฏิเสธEmail/Password/Hash/Role/Department/HeadFlag/Status/Permissionsทั้งคำขอตามBaseline; แก้ได้เพียงfirst_name/last_name/major. ไม่มีModels/Schema/Migration/Environment/Secrets/Storage visibility/Retention/Dependencies/Skillเปลี่ยน. ไม่อ่านbackend/.env ไม่เชื่อมต่อDB/API/Dockerและไม่แก้ข้อมูล/ไฟล์รูปจริง.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** ไม่รันUnit/Integration/E2E/API/DBtests/Browser automation/Build/Lint/Typecheck/Syntax checks/Automated validation/Health checks. อ่านDiff/UTF-8เป็นSource reviewเท่านั้น ไม่รับรองRuntime/Visualผ่าน. ผลผู้ใช้/ผลเก่าในPreviousคงที่มาและวันที่ ไม่ยกเป็นผลผ่านรอบ2.
+
+**MANUAL ACCEPTANCE CHECKLIST — ROUND 2 — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| HUIR2-01 | เปิดเมนูโหลดเอง ไม่มีRefresh/Icon/ช่องว่างค้าง; Navbar/Sidebar/Branding/เมนูอื่นคงเดิม. Successful loadไม่แสดงRetryปกติ, ErrorแสดงRetryตามบริบท. |
+| HUIR2-02 | Searchชื่อ/นามสกุล/Email, Debounce350ms, Enterทันที, Xล้างเฉพาะq, Clearทั้งหมด: กลับหน้า1/ยอดตรงเงื่อนไข; รอResponseAช้าSuccess/Error/401ระหว่างDebounceBไม่ทับB. |
+| HUIR2-03 | Catalogจริง/ทุกสาขา/ยังไม่กำหนดสาขา(null/blank)/Statusร่วมSearchทำงานANDในภาคเดียว. Catalog empty/errorยังกรองไม่กำหนดสาขาได้และไม่สร้างค่าปลอม; Retryเฉพาะloaderror. |
+| HUIR2-04 | Default10; เลือก15/20/25/50/10จากหน้าอื่นกลับหน้า1. เทียบRange/Total/จำนวนหน้าและRowsกับข้อมูลจริงที่มีอยู่; ไม่มีโหลดทั้งภาคมาแบ่งหน้าในBrowser. |
+| HUIR2-05 | Previous/Next/หมายเลข/Current Highlight/First-Last disabledถูกต้อง รวมชื่อซ้ำ/ข้อมูลเกิน50/หน้าสุดท้ายไม่เต็ม/0รายการ. SearchหรือSaveทำหน้าสุดท้ายหายให้Clampถูกต้อง ไม่มีPage Totalปลอม. |
+| HUIR2-06 | GETpage/pageSizeผิดชนิด/ศูนย์/ติดลบ/ทศนิยม/เกินSafe Integer/ขนาดนอกชุด/Queryซ้อน/ผสมlimit/offset/major+majorStateถูก400; Legacylimit/offsetยังArray. Departmentอื่นถูก403 ไม่เพิ่มScopeผ่านQuery. |
+| HUIR2-07 | Summaryตรงยอดจริงทั้งหมดในภาค ทั้งActive/Inactive ไม่ใช่Filtered/Page count; Search/PageSize/Paginationไม่เปลี่ยนความหมายSummary; โหลดSummaryพังเป็น“—”+RetryโดยListยังใช้ได้. |
+| HUIR2-08 | Teacherมีรูปจริง: Table/Mobile/Detail/Editเห็นรูปตรงบัญชี วงกลม44px/cropถูกต้อง; ไม่มีรูป/ไฟล์หาย/รูปdecodeไม่ได้/Networkใช้Default ไม่มีBroken image; มีLoadingระหว่างอ่าน. |
+| HUIR2-09 | SlowภาพA→เปลี่ยนหน้า/Search/Clear/Hide/Logout/Loginบัญชีอื่น/กลับBFCache: รูปเก่าและLate401ไม่กลับมา, BlobถูกRevoke/คำขอถูกAbort/ไม่โหลดเกิน4พร้อมกัน. Modalใช้ภาพTargetตรงกับแถว. |
+| HUIR2-10 | PhotoGET: Headอ่านTeacherภาคเดียวได้; UUIDนอกภาค/ไม่มี/ไม่มีรูป404แบบเดียวกัน; Teacher/Staff/Expired/Inactive/ถอนHead/CentralrevokedถูกGuardปฏิเสธ. Response/Errorsไม่มีServerPath/StorageReference/Token และStorageยังPrivate. |
+| HUIR2-11 | Owner /me/profile-image Upload/Read/RemoveและH05/T15ยังContractเดิม; Headไม่มีUpload/Deleteรูปคนอื่น. PATCHH04ห้ามEmail/Password/Role/Department/HeadFlag/Status/Permissionsแม้ส่งผสมชื่อและไม่Partialwrite. |
+| HUIR2-12 | Save/DoubleSubmit/400/403/404/409/Network/5xx/Read-backerrorคงGuard/ร่าง/Feedbackเดิม; Saveสำเร็จRead-backและภาพล่าสุด, รายการหลุดFilter/ย้ายหน้าไม่ค้างDetailผิดคน และไม่PATCHซ้ำอัตโนมัติ. |
+| HUIR2-13 | Desktop1280/Tablet768/Mobile390/320/ชื่อ-Emailยาว: Table/CompactTable/MobileCards/Search/Filters/Paginationไม่ทำหน้าOverflow; Keyboard/Labels/CurrentPage/Tooltip/ModalTab/Escape/FocusReturn/CancelDirtyไม่ค้าง. |
+| HUIR2-14 | Session/JWT/RememberMe/Logout/Cross-tabและS01/S02/T15/H05/F07RegressionตามChecklist59กรณีโดยผู้ใช้; ไม่สร้างบัญชีหรือเพิ่มสิทธิ์เพียงให้ทดสอบผ่าน. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มีPolicy/Schema decisionใหม่. ต้องDeployFrontend+Backendร่วมกันและมีTeacher profile_image storageเดิมพร้อม; ถ้าคอลัมน์/Storageไม่พร้อมAPIรูปคืน503และUIDefault ไม่ติดตั้ง/Alterอัตโนมัติ. Runtime/Auth/fileaccess/Count consistency/Browserdecode/Lazy/Memory/Responsive/Keyboard/Regressionยังรอผู้ใช้. Offset paginationเรียงแน่นอนแต่ไม่Freezeชุดข้อมูลข้ามคำขอเมื่อมีผู้อื่นแก้ระหว่างหน้า; Last-writer-winsของH04ฟิลด์เดียวกันยังเดิม ไม่มีRevision/If-Matchใหม่. **NEXT TASK:** รอผลHUIR2-01–14/Checklist59กรณีและแก้เฉพาะConfirmed bugs; ไม่เริ่มโมดูลอื่นหรือรันทดสอบเอง.
+
+## Previous Handoff — H04 / H01 Modern Admin Dashboard Redesign — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** Redesign เฉพาะหน้าจัดการอาจารย์ของหัวหน้าภาค H04/H01 เป็น Modern Admin Dashboard โดยคง Navbar/Sidebar/Design System/ฟังก์ชันและสิทธิ์เดิม. **SOURCE: IMPLEMENTED — PENDING USER ACCEPTANCE.** ไม่เปลี่ยนหน้าภาพรวม Head หรือ Workflow อื่น.
+
+**IMPLEMENTED / CONTRACT FINDINGS**
+
+- Content ของ `#headTeachers` ใช้ความกว้างที่มี ลด Padding ด้านข้างเฉพาะเมื่อเปิดเมนูนี้; คง Breadcrumb เดิม พร้อม Page Title/Department จาก Live Head profile. เพิ่ม Summary Cards ทั้งหมด/Active/Inactive, Loading/Unavailable/Retry แยกจาก List.
+- API เดิม `GET /api/department-head/teachers` คืน Array แบ่งหน้า ไม่มี Total/Summary จึงจำเป็นต้องเพิ่ม Read-only `GET /api/department-head/teachers/summary`. คง List/PATCH response เดิม; Endpoint ใหม่ใช้ Middleware Head เดิม, Query allowlist ว่าง, Live Head + Department จาก DB ภายใน Transaction พร้อม SHARE lock ของ Head, Group COUNT ตาม Status ใน Aggregate statement เดียว ครอบคลุมทั้งภาคก่อน Pagination และไม่รับ Search/Filter. Success envelope คืน `data: { department, total, active, inactive }`, Cache-Control `private, no-store`. ไม่เปลี่ยน Schema/Models/ข้อมูลจริง.
+- Frontend ไม่ใช้ Page length/Mock เป็น Summary; ตรวจ Department/จำนวนเต็มไม่ติดลบ/ผลรวม ก่อนแสดง. โหลดไม่ได้แสดง “—” และ Retry ไม่อ้างยอดเก่า. ต้อง Deploy Backend พร้อม Frontend; API List ยังไม่มี Filtered Total จึง Pagination แสดงเพียงเลขหน้า/ช่วงรายการตามจริง แบบ 25+1 เดิม.
+- Search Icon/Refresh Icon, Catalog Major dropdown, Status/Clear/Search เดิม, Debounce 350ms; เปลี่ยน Filter กลับหน้าแรก. Search input invalidate List sequence ทันทีระหว่างรอ Debounce เพื่อไม่รับ Success/Error/401 เก่า. Summary/Catalog มี Request sequence + Token/Active view/Department guards แยก; Clear session ล้างข้อมูลและ Timer. Catalog error/empty ไม่สร้างตัวเลือกปลอมและยังใช้ชื่อ/Email/Status ได้. Catalog filter ใช้รายการจริง; ค่า Legacy ของ Target ยังคงใน Edit ได้ตามข้อตกลงก่อนหน้า.
+- Table มีลำดับต่อเนื่องข้ามหน้า, Default Avatar40px/Academic Title/ชื่อ, Email, Major “—” เมื่อว่าง, Status badge และ Eye/Pencil พร้อม Tooltip/Accessible label. Tablet เลื่อนภายใน Container ที่เข้าถึงด้วย Keyboard; Mobile เปลี่ยน Table presentation เป็น Compact Cards โดยคงข้อมูล/Actions/Semantics. ไม่สร้าง Table/Card สองชุดซ้ำกัน.
+- รูปเดิมมี API เฉพาะ `/me/profile-image` ของเจ้าของบัญชี ไม่มี Cross-teacher photo read contract ของ Head จึงใช้ Default Avatar ใน List/Modal โดยไม่ร้องขอรูปคนอื่น ไม่เปิด Private Storage/เพิ่มสิทธิ์.
+- Detail/Edit ใช้ `mountContentModal` เดิมใน Shared feedback: Focus trap/Escape/Backdrop/Scroll lock/Focus return และ Nested discard confirmation. Compact Identity/Email/Status, Form2columnsบน Desktop, Email read-only, Field validation, Save loading/Double-submit guard และ Footer Cancel/Save. PATCH ส่งเฉพาะชื่อ/นามสกุล/Major ที่เปลี่ยน; Catalog/Legacy/null policy เดิม. อ่านรายชื่อล่าสุดหลัง Save โดยคงผล Save แยกจาก Read-back failure; ร่างยังอยู่เมื่อ Error/ต้อง Reload และไม่ส่ง Mutation ซ้ำเอง. ไม่แสดง Credentials/Hash.
+
+**UPDATED FILES — รอบนี้แก้ 9 tracked files / ไม่เพิ่มหรือลบไฟล์**
+
+| Files | งานรอบ Redesign |
+| --- | --- |
+| `frontend/src/department_head/department_head.html` | Scoped heading/cards/toolbar/dropdown/Shared modal markup/Email read-only/footer |
+| `frontend/src/pages/departmentHeadTeachers.js` | Table/Card rendering, Default Avatar/Actions, Debounce/race guards, Summary/Catalog reads, Shared modal + nested discard lifecycle/field errors |
+| `frontend/src/styles/department_head.css` | เพิ่ม Styles เฉพาะ Directory/Modal และ Content เมื่อเปิด H04/H01; ไม่เปลี่ยน Navbar/Sidebar/Head views อื่น |
+| `frontend/src/api/departmentHead.api.js` | Summary read adapter ผ่าน teacherRequest เดิม |
+| `backend/src/routes/roleWorkflow.routes.js`, `backend/src/controllers/roleWorkflow.controller.js`, `backend/src/services/roleWorkflow.service.js` | เพิ่ม Head summary route/privateRead/Department aggregate; ไม่เปลี่ยน List/PATCH guard/allowlist จาก Baseline |
+| `README.md`, `HANDOFF_fitm-intern.md` | UI/Contract/Deployment/ข้อจำกัด/Manual checklist; เก็บประวัติเดิมด้านล่าง |
+
+**GIT BASELINE / RULES APPLIED:** ก่อนงาน **14 Modified / 0 Untracked / 0 Deleted** ตาม git status; หลังงาน **16 Modified / 0 Untracked / 0 Deleted**. รอบนี้ต่อยอด7ไฟล์ที่มีงานค้างอยู่แล้ว (Controller/Service/Head API/HTML/JS/README/Handoff) และแก้อีก2trackedไฟล์ที่เดิมสะอาด (Routes/Head CSS). Modifiedทั้งหมดเป็นผลสะสมรวม Baseline ไม่ใช่ผลงานรอบนี้ทั้งหมด. รักษา Baseline Student S02/TeacherAccountEditor/H05-B01/Validators/README/Handoff และ Head security/catalog จากงานก่อน. ใช้ AGENTS.md + fitm-intern-workflow, Scoped implementation/No Questions/User-Owned Testing. อ่าน Source/Diff/Git status/เนื้อหา UTF-8 เท่านั้น ไม่ Commit/Push/Branch/PR.
+
+**WORKFLOWS PRESERVED / NOT MODIFIED:** Navbar/Sidebar/Branding/Head Overview/Approval, S01/S02/T15/H05/F07/Mentor/Company, JWT/Remember Me/Logout/Expiry/Cross-tab/Live Backend RBAC, Draft guards/partial PATCH/Catalog policy และ Department scope เดิม. ไม่แก้ Auth/Identity/Password/Status/Role/Department policies, Models/Schema/Migrations/Database/Storage visibility/Environment/Secrets/Docker/Dependencies/Skill. ไม่อ่าน `backend/.env` หรือเชื่อมต่อ Backend/DB.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Tests/API/DB requests/Browser automation/Build/Lint/Typecheck/Syntax checks/Automated validation/Health checks และไม่มี Runtime/Visual verification ใหม่. การอ่าน Diff/UTF-8 ไม่ใช่ผลทดสอบ. ผลผู้ใช้ใน Previous Handoff คงที่มา/วันที่เดิม ไม่ยกเป็นผลผ่าน Redesign.
+
+**MANUAL ACCEPTANCE — REDESIGN — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| HUI-01 | เปิด H04/H01: Navbar/Sidebar/Branding/Breadcrumb เดิม; Title/Department จริงและ Content ใช้พื้นที่เหมาะสม. เมนูอื่นยัง Layout เดิม. |
+| HUI-02 | เทียบ Summary กับจำนวนจริงทั้งภาค รวมข้อมูลเกิน25/หลายหน้า/Active/Inactive; Search/Major/Status/Pagination ไม่เปลี่ยนความหมายยอดรวม. ภาคอื่นไม่รวม; Emptyจริงเป็น0; Network/5xxเป็น“—”+Retry ไม่อ้างยอดจากหน้าปัจจุบัน. |
+| HUI-03 | Summary endpoint: Headปกติอ่านได้; Roleอื่น/Expired/Inactive/ถอนHeadถูก Guard ปฏิเสธ; Queryแทรกdepartment/filterถูก400 ไม่ขยายScope; Response private,no-store ไม่มีข้อมูลบุคคลหรือSecret. |
+| HUI-04 | พิมพ์ชื่อ/นามสกุล/Emailรวดเร็ว: Debounceประมาณ350ms, Response A(success/error/401)ช้ากว่าBหรือจบระหว่างDebounceไม่ทับB. Enter/Clear/Refreshใช้เงื่อนไขล่าสุด; Dropdownเปลี่ยนแล้วกลับหน้าแรก. |
+| HUI-05 | Major dropdownเป็นCatalogจริง; Catalog empty/errorมีข้อความ/Retry ยังค้นชื่อและสถานะได้. Select/Statusร่วมSearchทำงานANDในภาคเดียว; Clearคืนทุกตัวกรอง. |
+| HUI-06 | Desktop1280/Tablet768/Mobile390/320 และชื่อ/Emailยาว: Desktopมี6columns, Tabletเลื่อนภายในContainer, MobileCompactCards; หน้าเว็บไม่ล้นแนวนอน. Pagination25+1/ลำดับต่อหน้า/Empty/Retryถูกต้อง ไม่แสดงFiltered Totalปลอม. |
+| HUI-07 | Academic Title/ชื่อ/Email/Major/StatusตรงBackend; Majorว่างเป็น“—”; Avatarเป็นDefault ไม่มีคำขอรูปPrivateของคนอื่น; Eye/PencilมีTooltipและAccessible name. |
+| HUI-08 | เปิดดู/แก้ด้วยKeyboard: Focusเข้าModal/Tabวน/Escape/Backdrop/CloseคืนFocusสู่Actionเดิม. DirtyเปิดShared confirmation: แก้ต่อคงร่าง, ยืนยันยกเลิกปิดหรือกลับDetailตามAction; ไม่มี Overlay/Inert/Scroll lockค้าง. |
+| HUI-09 | DesktopForm2columns/Mobile1column; Emailอ่านอย่างเดียว, แก้เฉพาะชื่อ/นามสกุล/Major. Validationใต้ฟิลด์; Catalogเปลี่ยนระหว่างแก้ไม่ทำร่างMajorหายหรือกลายnullโดยเงียบ; ไม่มีPassword/Hash. |
+| HUI-10 | Saveเร็ว/กดซ้ำ/Enterซ้ำมีMutationเดียว, Loading/Disableเหมาะสม; Saveสำเร็จอ่านค่าล่าสุด. เปลี่ยนค่าจนหลุดFilterปิดDetail/ค้นใหม่ได้; Read-back errorแยกจากSave และRetryไม่ส่งPATCHซ้ำ. |
+| HUI-11 | Network/400/403/404/409/5xxคงร่าง/Field errors/Reload guardเดิม; Catalogล้มเหลวยังแก้ชื่อโดยคงMajorเดิมได้. Session/Cross-tab/Logout/เปลี่ยนบัญชีระหว่างList/Summary/Catalog/Saveไม่คืนข้อมูลเก่าหรือล้างSessionใหม่. |
+| HUI-12 | ตรวจH04/H01 Security/Legacy/Partial PATCH/PaginationเดิมจากPrevious Checklist และRegression H05-B01/T15/F07/S01/S02ตาม59-caseChecklistโดยผู้ใช้; ไม่สร้างบัญชีหรือเพิ่มสิทธิ์เพื่อทดสอบ. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มีPolicy/Schema decisionใหม่. รอRuntime/Backend aggregate/Concurrency/Accessibility/Responsive/Visual/Regressionจากผู้ใช้ และต้องDeployFrontend+Backendร่วมกันเพื่อSummary. ไม่มีHeadอ่านรูปTeacherคนอื่นและไม่มีFiltered TotalในList; ใช้Default/Rangeตามข้อจำกัดจริง. Last writer winsสำหรับแก้ฟิลด์เดียวกันยังเป็นข้อจำกัดเดิม ไม่มีRevision/If-Matchใหม่. **NEXT TASK:** รอผลHUI-01–12/Checklist59กรณีจากผู้ใช้และแก้เฉพาะConfirmed bugs; ไม่เริ่มโมดูลอื่นหรือรันทดสอบเอง.
+
+## Previous Handoff — Week 1 H04 Teacher Management / H01 Teacher Search — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ตรวจ Source และเติมเฉพาะ H04 (2.3.3.2 ข้อ4) / H01 (2.3.3.2 ข้อ1), ปิด Security Finding ของ Head teacher update, ใช้สาขาจากรายการเดิม และรักษา F07/S01/S02/T15/H05R1/H05-B01. **H04 / H01 SOURCE: IMPLEMENTED — PENDING USER ACCEPTANCE.** ไม่มีผลทดสอบ Runtime ใหม่.
+
+**ROOT CAUSE / SOURCE FINDINGS**
+
+1. `backend/src/validators/roleWorkflow.validator.js:42` (`teacherUpdate`) เดิมอนุญาต Email/Password/Department และมี own branch เก่าที่ไม่ถูกใช้; `roleWorkflow.service.js:487` (`updateTeacher`) ส่งค่าต่อ Model รวม password_hash จึงเปิดให้เรียก PATCH ตรงเพื่อแก้ข้อมูลบัญชีนอกฟอร์มได้ แม้ Frontend `departmentHead.api.js:30` (`updateHeadTeacher`) มี allowlist ชื่อ/นามสกุล/สาขาอยู่แล้ว. Frontend ไม่ใช่ Security boundary. ตรวจ callers แล้ว Validator/Service นี้ใช้เฉพาะ Head management; Staff F07 ใช้ Service/Validator ของ Staff แยกต่างหาก.
+2. `frontend/src/department_head/department_head.html:80` เดิมเป็น Text input ของ Major และ Service ไม่ตรวจ Catalog ใน H04 จึงยังไม่ตรง Requirement รายการที่กำหนด. ใช้ Catalog programs และ Profile-options API ที่มีอยู่แล้ว ไม่เพิ่ม Schema/ข้อมูลสาขา/นโยบายใหม่. ค่า Legacy ของแต่ละบัญชีคงได้ แต่ใช้เป็นค่าตั้งใหม่ให้บัญชีอื่นไม่ได้หากไม่มีใน Catalog.
+3. H01 มี Source ครบอยู่แล้ว: `listTeachers` ทำ Department AND (ชื่อ OR นามสกุล OR Email ด้วย escaped ILIKE) AND Major/Status ก่อน Pagination, เรียงชื่อ+id; `departmentHeadTeachers.js` มี Search/Clear/25+1 Pagination/Empty/Loading/Error/Retry และ Sequence+Token guards. ไม่เขียนใหม่. เพิ่ม Query validation/no-store และลด List status/Toast ที่ซ้ำกับ Inline feedback; ไม่กล่าวว่า Source เท่ากับผลตรวจรับ.
+
+**UPDATED FILES / IMPLEMENTATION**
+
+| File / Line / Function | งานรอบนี้ |
+| --- | --- |
+| `backend/src/validators/roleWorkflow.validator.js:42` — `teacherUpdate` | Allowlist เหลือ first_name/last_name/major; ปฏิเสธฟิลด์อื่น รวม Email/Password/Hash/Department/Role/Head flag/Status/Permissions แม้ส่งผสมฟิลด์ถูกต้อง ก่อนเริ่ม Transaction. คง non-empty/255 ตัวอักษรและ Major nullable เดิม; ไม่เปลี่ยน teacherSelfProfile ของ T15/H05R1. |
+| `backend/src/services/roleWorkflow.service.js:386/:487` — `listTeachers` / `updateTeacher` | ตรวจ Query allowlist/ชนิด Pagination; อ่าน Live Head/Department เดิม. Mutation คง Transaction/Head+Target UPDATE locks และเทียบ Department จาก DB; ตัด own/password-hash write branch, Update เฉพาะ validated fields; Major ที่เปลี่ยนเป็นค่าที่ไม่ใช่ null ต้องอยู่ใน Catalog ที่อ่าน+SHARE lock ภายใน Transaction. ค่าเดิม/Legacy/null คงตาม Contract เดิม. |
+| `backend/src/controllers/roleWorkflow.controller.js:59` — `listTeachers` | ใช้ privateRead เดิมให้ Cache-Control: private, no-store เฉพาะ Head teacher list; Error mapping เดิมคงอยู่. |
+| `frontend/src/api/departmentHead.api.js:36` — `getHeadTeacherOptions` | เพิ่ม Adapter อ่าน `/api/department-head/me/profile-options` ผ่าน teacherRequest/Authorization เดิม. updateHeadTeacher ที่บรรทัด30 มี allowlistถูกต้องอยู่แล้วจึงคงไว้. |
+| `frontend/src/department_head/department_head.html:80` | Text input Major เป็น Select ใน H04 เท่านั้น พร้อม Catalog note/Retry ที่83–84; Labels/Fields อื่นและ Head Self-profile ไม่มี Major ตาม H05R1 เดิม. |
+| `frontend/src/pages/departmentHeadTeachers.js:155/:164/:173` — `beginEdit` / `majorOptions` / `loadOptions` | โหลด Catalog เมื่อเปิดแก้, คงค่า Legacy ของ Target, Guard Token/Request/Editor sequence กัน response หลัง Cancel/เปลี่ยนบัญชี. Catalog ว่าง/ล้มเหลวปิดเฉพาะการเปลี่ยน Major ยังแก้ชื่อได้โดยคงค่าเดิม พร้อม Retry. ตรวจตัวเลือกก่อนส่งและ Server ตรวจซ้ำ. |
+| `frontend/src/pages/departmentHeadTeachers.js:222/:305` — `loadPage` / Form submit | คง Read-back/Search/Pagination/Draft/Scoped response guards; ลดข้อความ Loading/Empty/Error/Count ที่ซ้ำ และใช้ Inline save result แทน Toast ซ้ำ. ล้างสถานะกำลังบันทึก/ข้อความเก่าหลัง Save สำเร็จ แยก Save-success/Read-back-error; Cancel/Close/Session clear ป้องกัน Catalog response เก่าคืน Editor. |
+| `README.md:48` / `HANDOFF_fitm-intern.md:3` | อธิบาย H04/H01/Allowlist/Catalog/Scope/Workflow/ข้อจำกัด พร้อม Checklist; เก็บประวัติ H05-B01 และผลผู้ใช้เดิมด้านล่าง. |
+
+**SECURITY / WORKFLOW TO PRESERVE:** Router เดิม `backend/src/routes/roleWorkflow.routes.js:52` ใช้ authenticateToken + headOnly Teacher guard ก่อนทุก Head API. `teacherAuth.middleware.js:17` และ auth middleware ตรวจ signed claims/expiry/Live role/active/head flag/department/central session controls ตามเดิม; ไม่ใช้ Department/Role จาก Frontend เป็นสิทธิ์. H04 อ่าน Live Head/Target และ lock ใน Transaction ก่อนแก้ จึงปฏิเสธ Target นอกภาคและ Head ที่หมดสิทธิ์ตาม Guards เดิม. H01 ยึด head.department จาก DB; ส่ง department อื่นถูก403 ไม่ขยาย Scope. ไม่มี Endpoint/Create/Delete/Deactivate/Password/Email/Role/Department management ใหม่. Shared catalog อ่านอย่างเดียว ไม่เปิด Major ใน Teacher/Head Self-profile; F07 ใช้ Source เดิม. Workspace switching และ Token storage/session lifecycle ไม่แก้.
+
+**GIT BASELINE / RULES APPLIED / NOT MODIFIED:** HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`. ก่อน **10 Modified / 0 Untracked / 0 Deleted**, หลัง **14 Modified / 0 Untracked / 0 Deleted**. รอบนี้แก้8ไฟล์:4 baseline files (Service/Validator/README/Handoff) และ4 tracked files ที่เดิมสะอาด (Controller/Head API/Head HTML/Head Teachers JS). ไม่มีไฟล์เพิ่ม/ลบ. CSS เดิมมี Responsive/Grid/Wrap/44px controls อยู่แล้ว จึงคงไฟล์ CSS เดิม. รักษา Student S02 และ TeacherAccountEditor/H05-B01 baseline ทั้งหมด. ใช้ AGENTS.md + fitm-intern-workflow, Scoped Implementation/No Questions/User-Owned Testing. ไม่อ่าน/แก้ .env/Secrets, ไม่เชื่อมต่อ DB/Docker หรือเปลี่ยนข้อมูล/Models/Schema/Migrations/Triggers/FKs/Dependencies/Skill; ไม่ Commit/Push/Branch/PR/Reset/Clean/Stash/Restore.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** อ่าน Source/callers/Diff/Git status/UTF-8 เท่านั้น ไม่รัน Tests/API/DB/Browser automation/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. H05เดิม38/38และS01เดิม6/6เป็นผลผู้ใช้ในประวัติ ไม่ใช่ผล H04/H01 หรือ Regression หลังแก้. ไม่สร้าง PASS/FAIL/BLOCKED ของการทดสอบเอง.
+
+**MANUAL ACCEPTANCE — H04 / H01 — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| H04-01 | Head เปิดเมนู: รายชื่อเฉพาะภาควิชาจริง รวม Active/Inactive ตาม Filter; ดูรายละเอียดชื่อ/Email/สาขา/ภาควิชา/บทบาท/สถานะจากข้อมูลจริง ไม่แสดง Credentials/Hash. |
+| H04-02 | แก้ชื่อไทยอย่างเดียว/นามสกุลอย่างเดียว/ทั้งสอง: Payload มีเฉพาะค่าที่เปลี่ยน, Save result หนึ่งบริบท, โหลดรายชื่อ+รายละเอียดล่าสุด และ Refresh แล้วยังคงค่า. |
+| H04-03 | เปลี่ยนสาขาจาก Catalog: โหลด Options เดิม, เลือก/Save/Read-back; เมื่อชื่อ/สาขาใหม่ทำให้หลุด Filter หรือย้ายหน้า ไม่แสดงข้อมูลเก่าค้างและค้นใหม่พบ. |
+| H04-04 | Legacy Major/เดิมnull: แสดงค่าเดิมไม่ล้างอัตโนมัติ; แก้ชื่อโดย omitted major คงสาขาเดิม; เลือก Catalog หรือยังไม่ระบุ(null)ได้ตาม Contract เดิมเมื่อ Catalog พร้อม. |
+| H04-05 | Catalog ช้า/ว่าง/Network/5xx: ไม่มีค่าที่สร้างจาก Frontend, ไม่เปลี่ยน Major อัตโนมัติ; แก้ชื่อโดยคงสาขาเดิมได้เมื่อ Load จบ, Retry โหลดใหม่ได้. Cancel/เปิด Target อื่นระหว่างโหลดไม่ถูก Options เก่าทับ. |
+| H04-06 | Cancel/Close ที่ Dirty แสดง Shared Confirmation ครั้งเดียว; เลือกแก้ต่อรักษาร่าง, ยืนยันยกเลิกไม่ PATCH; ไม่มี Dirty บันทึกไม่ได้ และ Navigation guard เดิมยังป้องกันออกจากเมนู. |
+| H04-07 | ชื่อว่าง/Whitespace/เกิน255, Major ผิดชนิด/ไม่อยู่ Catalog, UUIDผิด/ไม่มี, Empty payload ได้ Validation error โดยไม่มี Partial write; ร่างคงอยู่. Majorใหม่ถูกถอนจาก Catalog หลังเปิดฟอร์มต้องถูก Server ปฏิเสธ. |
+| H04-08 | PATCH ตรงด้วย email/password/password_hash/department/role/is_department_head/status/permissions รวม null/ค่าเดิม/ผสม first_name:400 ทั้งคำขอ; ไม่เปลี่ยนชื่อบางส่วนหรือ Account fields/สิทธิ์/Session. ไม่ใส่ Secrets ลงรายงาน. |
+| H04-09 | Head A แก้ Teacher ภาคBด้วย UUIDตรงถูก403; การส่ง department/roleเพื่อขยาย Scope ถูกปฏิเสธ. Teacher/Staff ทั่วไป, Headถูกถอนสิทธิ์/Inactive/Expired token ถูก Guards ปฏิเสธ ไม่สร้างบัญชีเพิ่มเพื่อทดสอบ. |
+| H04-10 | Save Network/5xx/Timeout: ไม่อ้างว่าบันทึกสำเร็จ, ร่างยังอยู่และต้อง Reloadตรวจผลก่อน Retry. Saveสำเร็จแต่ GETล่าสุดพัง: บอกว่าบันทึกแล้ว/อ่านซ้ำล้มเหลว, Retryได้ ไม่ส่ง Mutationซ้ำเอง. |
+| H04-11 | สองผู้ใช้แก้ต่างฟิลด์: ส่งเฉพาะ changes ไม่ส่งค่า Untouchedทับ; สองคนแก้ฟิลด์เดียวกันมีข้อจำกัด Last writer wins ด้านล่าง ไม่คาดหวัง409จาก Revision ที่ไม่มี. |
+| H01-01 | ค้นชื่อ นามสกุล Email เต็ม/บางส่วนและ Emailต่างCase: ได้ข้อมูลตรงเงื่อนไขในภาคเดียว; Whitespaceหัวท้ายถูกtrim. คำค้น `%`, `_`, backslash เป็นตัวอักษร ไม่ทำ wildcardขยายผล. |
+| H01-02 | Major ตรงค่า (รวม Legacy ที่มีอยู่), Active, Inactive และคำค้น+Major+Statusร่วมกันทำงาน AND ก่อนแบ่งหน้า; Clear คืนทุกตัวกรอง/หน้าแรก. ไม่มีผลนอกภาควิชา. |
+| H01-03 | ข้อมูลมากกว่า25: หน้าแรก25/Next/Previous/หน้าสุดท้ายถูกต้อง, ไม่มี Nextหลอกเมื่อครบ25, ลำดับชื่อ+idแน่นอน; เปลี่ยนเงื่อนไขคืนหน้าแรก. |
+| H01-04 | ผลลัพธ์0/หน้าที่ว่าง: มี Empty stateหนึ่งบริบทและทางเปลี่ยนเงื่อนไข/กลับหน้า; Loadingมี aria-busy; Network/5xxมีError+Retry ไม่ค้างรายการเก่าและไม่มีข้อความ/Toastซ้ำ. |
+| H01-05 | Search Aช้า แล้วSearch B/เปลี่ยนFilter/Clearก่อนAจบ: success/error/401ของคำขอเก่าไม่ทับผลใหม่หรือปิดสถานะLoadingของคำขอล่าสุด; Retryใช้เงื่อนไขล่าสุด. |
+| H01-06 | GETตรง: departmentภาคอื่น403, unknown fields/array/objectซ้อน/invalid pagination/limitเกิน100/negative offset/Statusผิด400; q/majorเกินขนาด400. List responseมีprivate,no-store; ไม่เห็นHash/Password. |
+| UI-01 | Desktop1280/Mobile390/320: การ์ด/ชื่อและEmailยาว/Dropdown/ปุ่ม/ฟอร์มไม่ล้น; Keyboard/Label/Focus/Status/Confirmationอ่านได้ ใช้Designเดิม. ไม่เปลี่ยนSidebar/Branding. |
+| REG-01 | Logout/Refresh/Remember Me/Cross-tab/เปลี่ยนบัญชีระหว่างSearch/Save/CatalogLoad: UIเก่าไม่คืน, Late responseไม่ล้างSessionใหม่, Backendไม่อนุญาตบัญชีที่หมดสิทธิ์. |
+| REG-02 | F07ยังสร้าง/แก้/ปิดใช้งาน/จัดการสาขาตามPolicyเดิม; T15/H05R1ไม่มีMajorในSelf-profile/PayloadและBackendยังปฏิเสธ, H05-B01 Head↔Teacherยังไม่เสียSession; S01/S02/PrivatePhoto/Draft/Revision/Google/Passwordเดิมต้องตรวจ Regressionโดยผู้ใช้. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มี Policy/Schema decision ใหม่จำเป็นสำหรับขอบเขตนี้. Runtime/API/DB preservation/Responsive/Cache/Race/RBAC/Regressionยังไม่ทดสอบ; การอ่านSourceไม่รับรองผลจริง. Catalogว่างหรือServiceขัดข้องยังเปลี่ยนMajorไม่ได้จนข้อมูล/บริการพร้อม โดยไม่เพิ่มCatalogเอง. H04เดิมไม่มี If-Match/Profile revision สำหรับ Directory edit: Row locks+partial fieldsป้องกันการเขียนฟิลด์ที่ไม่ส่ง แต่ไม่ตรวจ stale same-field edits; Last writer winsยังเป็นข้อจำกัดเดิม ไม่เพิ่มRevision/Schemaหรืออ้าง409อัตโนมัติในงานนี้. Handoff/READMEเก่าที่ระบุHead managementเป็นBackend-onlyเป็นประวัติ ไม่ตรงSourceปัจจุบันที่มีUIแล้ว. **NEXT TASK:** ผู้ใช้ตรวจ H04-01–11/H01-01–06/UI-01/REG-01–02 แล้วส่งActual results; คงChecklist H05-B01/H05R1/T15/S02เดิม ไม่เริ่มโมดูลอื่นหรือรันทดสอบเอง.
+
+## Previous Handoff — H05-B01 Workspace Switching & Session Fix — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** แก้ Head→Teacher Workspace แล้ว Dashboard แจ้ง Session ใช้ไม่ได้/Navbar ค้างชื่อและต้อง Login ใหม่ จากผลทดสอบจริงที่ผู้ใช้รายงานครั้งนี้. รักษา Head↔Teacher permissions, H05R1 ไม่มี Major, S01/S02/T15, Remember Me/Expiry/Cross-tab/Logout และ Backend RBAC. **SOURCE: IMPLEMENTED — PENDING USER RETEST.** ไม่สรุป Runtime PASS จาก Source.
+
+**SOURCE-BACKED ROOT CAUSE — ไม่ใช่ JWT สำหรับ Head ใช้กับ Teacher ไม่ได้**
+
+1. `frontend/src/department_head/department_head.html:22` ใช้ native link ไป Teacher Workspace; หน้า Teacher มี `data-workflow-role=teacher` แม้ Actor ที่ Login เป็น Head. Shared `teacherAccountEditor.js` เดิม Mount `mountTeacherPassword()` ด้วยเงื่อนไขเพียง `!head` ซึ่งอ่านจาก Workspace DOM ก่อนโหลด Profile จริง จึง Mount ให้ Head ที่เข้าหน้า Teacher ด้วย.
+2. `frontend/src/pages/teacherPassword.js:81/:151` (`load`/initial mount) เรียก `GET /api/teachers/account-security` อัตโนมัติ. Backend `backend/src/services/teacherPassword.service.js:5/:18` (`session`/`work`) อนุญาตเฉพาะ role=teacher และ Live non-head Teacher; Head ได้403 PASSWORD_FORBIDDEN ตามนโยบายเดิม.
+3. Widget `teacherPassword.js:72/:76` (`signOut`/`sessionError`) ตีความ401/403เป็น Session loss แล้ว `clearRoleSession('teacher', {expectedToken})` ซึ่งเป็น Session ร่วม Teacher/Head. `teacherDashboard.js:70/:116/:140/:156` (`unavailableSession`/`refresh`/`clear`) จึงเข้าเส้นทางข้อความที่ผู้ใช้พบเมื่อ Token หาย/เปลี่ยนหรือได้รับ401/403. เกิด Race ระหว่าง Password status/Dashboard/การอ่านบัญชีอื่น; Navbar เดิมมี Writer ชื่อจาก Account/Coop แต่ Account clear ไม่ล้างชื่อ Header ทำให้ชื่อที่โหลดก่อนหน้ายังค้างได้. นี่เป็นหลักฐานเส้นทางจาก Source ไม่ใช่ Runtime trace ที่ Codex รัน.
+
+**SESSION/AUTHORIZATION FINDINGS — READ SOURCE ONLY**
+
+- `backend/src/services/teacherAuth.service.js:21` ออก Teacher actor JWT ด้วย teacher_id เดิมและ role=department_head เมื่อมี Head flag; `frontend/src/auth/roleAuthStorage.js:4/:8` ยอมรับทั้ง teacher/department_head ใน Teacher storage เดียว โดยตรวจ expiry/claim shape และใช้ `createStudentAuthStorage` เดิมสำหรับ Remember Me/SessionStorage/LocalStorage/generation revocation.
+- `frontend/src/api/teacherProjectAdvisor.api.js:6` (`teacherRequest`) ส่ง Teacher token ด้วย Authorization Bearer และ auth:false ไม่แนบ Student token; ตรวจ Token ก่อน/หลัง Response. `teacherDashboard.api.js:3`/Head API ใช้ Adapter เดียวกัน; API Client ไม่ต้องแก้ Header/Storage/Token.
+- `backend/src/routes/teacherDashboard.routes.js:6` ใช้ authenticateToken + createRequireTeacher ที่ยอมรับ Head ตามเดิม และ Dashboard scope อิง req.teacher.id/Advisor ownership. Head routes ใช้ headOnly; `middlewares/auth.middleware.js:49/:84/:91` ตรวจ signature/expiry/Live Actor/Central Revocation/role ปัจจุบัน และ `teacherAuth.middleware.js:17` ตรวจ Role/Head flag/Department ตามเดิม. Teacher ธรรมดาไม่ได้สิทธิ์ Head จากการเปลี่ยน URL และ Head ที่ถูกถอนสิทธิ์ใช้ Token เดิมผ่าน guards ไม่ได้.
+- การสลับ Workspace เป็นการเปลี่ยนหน้า ไม่ใช่การเปลี่ยน Actor หรือ Active Role Context จึงไม่ต้องออก JWT ใหม่ ไม่แก้ Claims/Role จาก Client และไม่ต้องเปิด Password API ให้ Head. การเปลี่ยนสิทธิ์จริง/Expiry/Revocation ยังคงทำให้ Session ใช้ไม่ได้ตามนโยบายเดิม.
+
+**UPDATED FILES / SOURCE FIX**
+
+| File / Line / Function | สิ่งที่แก้ |
+| --- | --- |
+| `frontend/src/pages/teacherAccountEditor.js:94/:120` — `render` / `ensureAccountSecurity` | ย้ายการสร้าง Password widget จากตอน Mount มาไว้หลัง Profile response ที่ผ่าน Token/sequence guard; สร้างครั้งเดียวเฉพาะ Teacher Workspace และ `row.is_department_head === false` ที่ Backend คืนมา. Head ไม่ถูก Mount widget/ไม่เกิด403 status request ที่ล้าง Session; Teacher ปกติยังใช้ widget/Current-New-Confirm/Password Validation/Revocation เดิม. UI condition ไม่ใช่ Permission authority; Backend ไม่เปลี่ยน. |
+| `frontend/src/pages/teacherAccountEditor.js:113/:202` — `render` / `clear` | Navbar ใน Teacher Workspace แสดง Head context เมื่อ Profile จริงเป็น Head; clear ล้างชื่อ Header และคืน role label เป็น Workspace text พร้อม existing Photo clear/Blob cleanup ป้องกันค้างชื่อ/รูปเก่า. คง safe Profile/Private image API และ current-token guards เดิม. |
+| `README.md:356` | บันทึก Shared-session switching, Password widget scope และสถานะ Pending user retest โดยไม่เปลี่ยนคำอธิบาย H05R1. |
+| `HANDOFF_fitm-intern.md:3` | บันทึก Source proof/Scope/Manual Checklist/Limitations และเก็บประวัติ H05R1/T15/S02/S01 ด้านล่าง. |
+
+**GIT BASELINE / RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow, User-Owned Testing/Scoped Implementation. HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`; ก่อน/หลัง **10 Modified / 0 Untracked / 0 Deleted** เท่าเดิม. รอบนี้แก้ต่อ 3 baseline files (Teacher Editor/README/Handoff) ไม่มีไฟล์เพิ่ม/ลบ. ไม่แตะ Source S02, Backend H05R1 allowlist/No-major, Teacher/Head management F07/H04/H01, Login/Google/Password widget implementation/Backend auth/session policies/Storage/API Client/Dependencies. ไม่เชื่อมต่อหรือแก้ Database/Schema/Models/ข้อมูลบัญชี/Environment/.env/Secrets/Docker; ไม่ Commit/Push/Branch/PR/Reset/Clean/Stash/Restore. การ Mount ล่าช้าเป็นการแก้ Session initialization ไม่ใช่เพิ่มสิทธิ์เปลี่ยนรหัสให้ Head.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** อ่าน Source/callers/Diff/Git status/UTF-8 เท่านั้น ไม่รัน Tests/API/DB/Browser/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. H05 เดิม38/38และS01เดิม6/6เป็นผลผู้ใช้ตามวันที่ในประวัติ ไม่ยกเป็นผล H05-B01/S02/T15 Regression หลังแก้และไม่สร้างผลผ่านใหม่เอง.
+
+**H05-B01 MANUAL ACCEPTANCE — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| H05B01-01 | Login Head→งานอาจารย์: Dashboard/Coop/Advisor/Self-profile/Photo โหลดตามสิทธิ์ ไม่ Login ใหม่; ไม่เรียก account-security status/change/logout โดย Password widget และไม่สร้าง JWT ใหม่จากการสลับ. |
+| H05B01-02 | Teacher→Head และสลับซ้ำ/Back/Forward/Refresh ทั้งสองหน้า: ใช้ Session เดิม; Head navigation แสดงหลัง Backend profile ยืนยัน และหน้า Head ยังตรวจ Live guards. ไม่คัดลอก Token/Secrets ลงรายงาน. |
+| H05B01-03 | Navbar ชื่อ/รูปจริงตรงบัญชีเดียวกัน; Head ใน Teacher Workspace แสดง Head/Teacher context; รูปผ่าน Private API ไม่ใช้ Public URL; Session clear/pagehide ไม่ค้างชื่อหรือรูปเดิม. |
+| H05B01-04 | Remember Me เปิด/ปิด: Switch/Refresh/ปิดเปิด Browserตามพฤติกรรมเดิม ไม่ย้าย Storage mode/ทำ Session หายเพียงเพราะเปลี่ยน Workspace. |
+| H05B01-05 | Teacher ธรรมดาไม่เห็น Head entry; เปิด Head URL/API ตรงไม่ได้ ไม่มีการเพิ่ม Head flag/แก้ Claims/เลือก Role ด้วย Client. |
+| H05B01-06 | ใน Setup ที่ผู้ใช้ได้รับอนุญาต ถอน Head privilege/Inactive/Central disable/revoke/Expired JWT: Backend ปฏิเสธตามเดิม ไม่ใช้ Cached UI เปิด Head API และไม่ bypass role mismatch เพื่อให้ Switch ผ่าน. |
+| H05B01-07 | Logout จากทั้งสอง Workspace/Cross-tab Logout หรือ Login เปลี่ยนบัญชี: Session และ UI ถูกล้างตามนโยบายเดิม; Response เก่าไม่แสดงบัญชีหรือรูปเก่า ไม่เพิกถอน Session ใหม่จาก Late error ของบัญชีเก่า. |
+| H05B01-08 | Teacher ปกติ Self-profile/Security: หลัง GET Profile สำเร็จจึง Mount widgetครั้งเดียว; Current/New/Confirm/Validation/Forced Change/Revocation/Loginใหม่ทำงานเดิม รวม Refresh/BFCache และ Save Profile หลายครั้งไม่สร้าง widgetซ้ำ. |
+| H05B01-09 | Slow Profile/Dashboard/Photo, Network/5xx/Retry: ไม่สร้าง Password widgetก่อนยืนยันบัญชีหรือเมื่อ Head Profile โหลดไม่สำเร็จ; ไม่ล้าง Session เพราะ Directory/Workspace selection และไม่มี Feedback/Private data จาก Session เก่า. |
+| H05B01-10 | H05R1/T15 ยังไม่มี Major ใน View/Edit/Payload และ APIยังปฏิเสธ Major; S01/S02/Google/Student Draft/Staff F07/Head H04/H01 เดิมไม่เปลี่ยน รวม Desktop1280/Mobile390/320 และ Keyboard navigation. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มี Policy/Schema decision ใหม่. Source มีหลักฐาน Root Cause แต่ Switch/Refresh/Remember Me/Cross-tab/Races/Navbar/Real Backend RBAC/Password regression ยังไม่ทดสอบ. ไม่มีการเปลี่ยน Backend เพื่อข้าม Head password restriction. **NEXT TASK:** ผู้ใช้ตรวจ H05B01-01–10 และส่ง Actual results; ไม่เริ่ม Audit/โมดูลอื่นหรือรันทดสอบเอง. ข้อจำกัดและผลเดิมใน Handoff รอบก่อนคงตามวันที่เดิม.
+
+## Previous Handoff — H05R1 Department Head Self-profile: Remove Major — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ปรับ Head Self-profile ให้สอดคล้องกับ T15: ไม่มี Label/Dropdown/Read-only/ตัวเลือกยังไม่ระบุสำหรับ Major, ไม่ส่ง Major ใน Self-profile Payload, Backend ปฏิเสธ Major และถอด Logic ที่ไม่จำเป็นใน Shared Editor. ไม่เปลี่ยนค่า/Column/Schema/Environment หรือสิทธิ์ Staff F07/Head H04/H01. **H05R1 SOURCE: IMPLEMENTED — PENDING USER ACCEPTANCE.**
+
+**H05 ORIGINAL ACCEPTANCE — USER-VERIFIED 38/38:** ผู้ใช้ยืนยันโดยตรงในคำสั่งงานนี้ว่า H05 ก่อนปรับผ่านครบ **38/38 รายการ ไม่พบ Bug** บันทึกวันที่ 26 พฤศจิกายน 2026 (Asia/Bangkok). เป็นผลของผู้ใช้ต่อ Source ก่อน H05R1 ไม่ใช่ Codex รันทดสอบ ไม่เติมชื่อ/รายละเอียดรายกรณี/Browser/บัญชีที่ผู้ใช้ไม่ได้ส่ง และไม่ยกผล 38/38 เป็นผล Retest หลังแก้. ผล T15 เดิมยังคงที่มาเดิม ไม่เพิ่มผลผ่านหรือจำนวนตรวจรับเอง.
+
+**เหตุผลและ Root Cause ของการปรับ:** รอบ T15 แยก field list/Validator ตามบริบทเพื่อคง Major ให้ Head Self-profile จึงยังมี Major/options/Catalog/Retry ใน Head ตามนโยบายรอบนั้น ไม่ถือเป็น Bug ที่ทำให้ผล H05 เดิมเสีย. คำสั่ง H05R1 นี้แทนที่สิทธิ์แก้ Major เฉพาะ Head Self-profile ในข้อตกลงรอบ T15; Teacher restriction เดิมและสิทธิ์ Staff/Head management คงเดิม.
+
+**UPDATED FILES / SOURCE IMPLEMENTATION**
+
+| File / Function / Line | การแก้ไขและผลกระทบ |
+| --- | --- |
+| `frontend/src/pages/teacherAccountEditor.js:8` — `mountTeacherAccountEditor`, fields `:11`, `changes :67`, `render :94`, `load :121` | Shared Teacher/Head ใช้ field list 6 ช่องเดียวกัน: ชื่อไทย/นามสกุลไทย/ชื่ออังกฤษ/นามสกุลอังกฤษ/คำนำหน้าวิชาการ/ภาควิชา. ไม่มี Major ใน View/Edit/Dirty Payload หรือ Read-only replacement. ถอด Major Select builder, `updateMajorOptions`, `loadOptions`, Catalog state/note/retry/listener/cleanup และข้อความชวนแก้สาขา. Grid เดิมสองคอลัมน์วาง 3 แถว และ Mobile ใช้หนึ่งคอลัมน์เดิม ไม่เปลี่ยน Shared CSS/Branding. Head flag ยังใช้เลือก API/Navigation/Photo/Security ตามเดิม. |
+| `backend/src/validators/roleWorkflow.validator.js:71` — `teacherSelfProfile` | Allowlist เดียวสำหรับทั้งสอง Self-profile APIs เหลือชื่อไทย/อังกฤษและ Academic Title; ถอด role exception ที่เคยอนุญาต Major ให้ Head และถอด normalization ของ Major ใน Self-profile. Payload มี Major ไม่ว่าค่าใหม่/เดิม/null หรือผสมฟิลด์ถูกต้องถูกปฏิเสธด้วย 400 ทั้งคำขอ. `teacherUpdate` สำหรับ H04 ไม่เปลี่ยน. |
+| `backend/src/services/roleWorkflow.service.js:465` — `updateOwnProfile` | ใช้ Validator ใหม่ก่อน Transaction และถอด Catalog lookup/major write branch ที่ Self-profile ไม่ใช้แล้ว. คง Role/Live Actor/Owner/Row lock/Transaction/explicit fields เดิม. ไม่มี Major ในค่าที่ Update จึงไม่ล้างข้อมูลเก่า. `profileOptions` Read API คงไว้เพื่อรักษา API compatibility แต่ Shared Editor ไม่เรียกแล้ว; `updateTeacher`/`listTeachers` ของ H04/H01 คงเดิม. |
+| `README.md:354` | ปรับ usage ของ Teacher/Head Self-profile ให้ตรงนโยบายใหม่ พร้อมแยกผล H05 เดิม 38/38 จาก H05R1 pending. |
+| `HANDOFF_fitm-intern.md:3` | บันทึก User Results/Scope/Source/Preservation/Limitations/Manual Checklist นี้ และรักษา Handoff T15/S02/ประวัติด้านล่าง. |
+
+**BASELINE / GIT BEFORE-AFTER:** HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`. ก่อนและหลังงาน **10 Modified / 0 Untracked / 0 Deleted** เท่าเดิม; รอบนี้แก้ต่อ 5 baseline files ในตาราง ไม่เพิ่ม/ลบไฟล์. รักษางาน Student S02 เดิมทั้ง 5 Source files ไม่แตะ; ไม่ Commit/Push/Branch/PR/Reset/Clean/Stash/Restore.
+
+**RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow, User-Owned Testing/Scoped Implementation. ไม่เปลี่ยน Models/Column major/Schema/Migration/Database/ข้อมูลสาขาจริง/Trigger/FK; ไม่อ่านหรือแก้ `.env`/Environment/Secrets/Docker. Authentication/Authorization guards/Validation ของฟิลด์ที่ยังแก้ได้/Session/Password Change/Revocation/Google/Photo/Draft/Error feedback เดิมคงอยู่. Staff `teacherValues` ยังอนุญาต Major และ Head management `teacherUpdate` ยังอนุญาต Major ตาม Policy เดิม; H01 query/filter/DTO ไม่เปลี่ยน. Self-profile serializer/read API ยังคืนข้อมูลเดิมเพื่อรักษา Contract แต่ UI ไม่แสดง Major. ไม่รับรอง Regression จากการอ่าน Source แทนผลทดสอบ.
+
+**TESTS: NOT RUN — USER-OWNED TESTING.** ไม่รัน Tests/API/Database/Browser/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. อ่าน Source/callers/Diff/UTF-8/Git status เท่านั้น. H05 38/38 เป็น User Results ก่อนปรับ; ไม่มีผลทดสอบ H05R1 ที่ Codex สร้างขึ้น.
+
+**H05R1 MANUAL ACCEPTANCE — PENDING USER RESULTS**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| H05R1-01 | Head View/Edit ไม่มี Label/Dropdown/Read-only/ยังไม่ระบุของ Major, ไม่มี Catalog/Retry สาขาหรือ Request profile-options; Grid 6 ช่องสมดุลที่1280/390/320pxและ Keyboard/Focus เดิม. |
+| H05R1-02 | Head แก้ชื่อไทย/อังกฤษ/Academic Title→Save→Read-back→Reload ได้; Payload ไม่มี Major, สาขาที่มีอยู่ยังอ่านผ่านหน้าจัดการอาจารย์ที่มีสิทธิ์ได้เท่าเดิม. |
+| H05R1-03 | PATCH `/api/department-head/me` ส่ง Major ค่าเดิม/ใหม่/null/ผสมชื่อถูกต้องได้400 โดยไม่เปลี่ยน Major หรือบันทึกชื่อบางส่วน; role/department injection ไม่ขยายสิทธิ์. |
+| H05R1-04 | T15 Teacher View/Edit/Payload ยังไม่มี Major; PATCH `/api/teachers/me` ส่ง Major ยังถูกปฏิเสธ; Save/Cancel/Draft/Error/Google/Photo/Password/Session เดิมทำงานตาม Acceptance เดิม. |
+| H05R1-05 | Staff F07 และ Head H04 ยังแก้ Major ตามสิทธิ์เดิมได้; H01 ยังค้นหา/กรอง Major และแสดงรายชื่อ Department เดิม; Student S02 ไม่เปลี่ยน. |
+| H05R1-06 | Required/English uppercase/Length/Nullable title, 401/403, ถอน Head privilege, Expiry/Cross-tab, Network/Read-back failure/Cancel dirty และผล H05 เดิม38กรณียังต้องตรวจ Regression โดยผู้ใช้ ไม่ใช้ผลเก่าแทน Source ใหม่. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มีนโยบายใหม่ค้างสำหรับ H05R1. Actual API rejection/DB preservation/Responsive/Shared Component regression และผล H05R1 ยังไม่ทดสอบ. Findings H04/Concurrent same-field write/งาน S02/Cleanup blocker เดิมไม่อยู่ในขอบเขตรอบนี้. **NEXT TASK:** ผู้ใช้ตรวจ H05R1-01–06 และรายงาน Actual results; ไม่เริ่มโมดูลอื่นหรือรันทดสอบเอง.
+
+## Previous Handoff — T15 Teacher Self-profile: Remove Major — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** นำ Label/Dropdown/Read-only Major ออกจาก Teacher Self-profile, ไม่ส่ง `major` ใน Payload และให้ Backend ปฏิเสธการแก้ผ่าน Teacher Self-profile API; คงข้อมูลเดิม/Column และสิทธิ์ Staff/Head รวม Head Self-profile เดิม. ห้ามกระทบ Student Profile/F07/H04/H01 หรือเปลี่ยนระบบรหัสผ่าน. **SOURCE IMPLEMENTATION: IMPLEMENTED — PENDING USER ACCEPTANCE.**
+
+**ROOT CAUSE / SHARED COMPONENT:** `mountTeacherAccountEditor()` ใน `frontend/src/pages/teacherAccountEditor.js:8` ใช้ field list เดียวสำหรับ Teacher/Head จึง Render Major ทั้ง View/Edit และรวม `major` ใน `changes()` Payload; ยังโหลด Catalog/แสดง Help และ Retry ของสาขาใน Teacher. Backend `teacherSelfProfile()` ใช้ allowlist เดียวซึ่งอนุญาต Major ทั้งสอง Endpoint โดยไม่ได้รับ Server-selected role.
+
+**IMPLEMENTED — FRONTEND:** `teacherAccountEditor.js:11` เพิ่ม Major เฉพาะ Head Workspace. Teacher เหลือชื่อไทย/นามสกุลไทย/ชื่ออังกฤษ/นามสกุลอังกฤษ/คำนำหน้าวิชาการ/ภาควิชา รวม 6 ช่อง วางเป็น 3 แถวใน Grid สองคอลัมน์เดิมและใช้ Responsive หนึ่งคอลัมน์เดิม ไม่สร้าง Placeholder/ช่อง Major Read-only. ทั้ง `render()` และ `changes()` ใช้ field list นี้จึงไม่มี Major ใน Teacher View/Edit/Payload. `controls()` ที่บรรทัด 77 รองรับ input ที่ไม่มี Major; Catalog note/retry ไม่ Mount สำหรับ Teacher (`:64`), `updateMajorOptions()`/`loadOptions()` ที่ `:122/:132` ข้าม Teacher ก่อนเข้าถึง Major หรือเรียก API Catalog. ข้อความหลัง Load ที่ `:157` แยก Teacher/Head. Head ยังคง field/DTO/Catalog/Payload ตามเดิม.
+
+**IMPLEMENTED — BACKEND FIELD AUTHORIZATION:** `backend/src/validators/roleWorkflow.validator.js:71` เปลี่ยนเป็น `teacherSelfProfile(body, role = 'teacher')`; อนุญาต Major เฉพาะ Server role `department_head`, ค่า Default ปฏิเสธ Major. `backend/src/services/roleWorkflow.service.js:465` (`updateOwnProfile`) ส่ง role ของ Endpoint เข้า Validator หลังตรวจ supported role แล้ว. Controller/Router เดิมกำหนด role จาก Server และยังผ่าน JWT/Live Role guards ไม่รับ role จาก Payload; `PATCH /api/teachers/me` ปฏิเสธ Payload ที่มี Major (string/null/ค่าเดิม/ผสมฟิลด์อื่น) ด้วย 400 ก่อนเริ่ม Transaction จึงไม่บันทึกฟิลด์อื่นบางส่วน. `PATCH /api/department-head/me` คง Major/Catalog validation เดิม. Model/Column/Serializer/read API ไม่เปลี่ยน; Update ใช้ `fields: Object.keys(values)` เดิม ไม่เปลี่ยน Major เมื่อ omitted.
+
+**UPDATED FILES / GIT BASELINE:** HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`. ก่อนงาน **6 Modified / 0 Untracked / 0 Deleted** จาก S02 และ Handoff/S01/Cleanup รอบก่อน. รอบนี้แก้ 5 ไฟล์: `frontend/src/pages/teacherAccountEditor.js`, `backend/src/validators/roleWorkflow.validator.js`, `backend/src/services/roleWorkflow.service.js`, `README.md:354` (อธิบาย Teacher/Head usage ใหม่) และ Handoff นี้ต่อจาก Baseline. หลัง **10 Modified / 0 Untracked / 0 Deleted**; Source Student 5 ไฟล์จาก Baseline ไม่แตะ ไม่เพิ่ม/ลบไฟล์หรือ Commit/Push/Branch/PR.
+
+**RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow, User-Owned Testing/Scoped Implementation. คง Current/New/Confirm Password/Validation/Forced Change/Session Revocation/Account Security component และ Backend routes/services เดิมทั้งหมด; ไม่แก้ `teacherPassword*`, Authentication/Identity/Google/Session/RBAC guards. คง Staff Teacher validators/services/routes, Head `teacherUpdate`/`updateTeacher`/`listTeachers`, F07/H04/H01, Head Self-profile, Photo, Student Profile/S02 Baseline, Branding/Colors/Layout นอกการตัด Major. CSS เดิมเพียงพอเพราะช่องที่เหลือเป็นจำนวนคู่ จึงไม่แก้ Shared CSS. **DATABASE NOT MODIFIED:** ไม่เชื่อมต่อหรือเปลี่ยนข้อมูลจริง/Column/Models/Schema/Migration/Triggers/FKs; ไม่อ่านหรือแก้ `.env`/Environment/Secrets/Docker/Dependencies/Skill.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/callers/Diff/Git status/UTF-8 เท่านั้น ไม่รัน Tests/API/Database/Browser/Build/Lint/Typecheck/Syntax/Automated validation/Health checks. ไม่สร้างผล PASS/FAIL หรือใช้ผล S01/ประวัติแทน Acceptance ของ T15.
+
+**MANUAL ACCEPTANCE — PENDING USER RESULTS ทุกกรณี**
+
+| ID | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| T15M01 | Teacher เปิด View/Edit: ไม่มี Label/Dropdown/Read-only Major/ข้อความโหลดหรือ Retry สาขา; ฟอร์ม 6 ช่องสมดุลที่ 1280/390/320px, Keyboard/Labels/Focus เดิม และไม่มี Request โหลด Profile-options เพื่อ Major. |
+| T15M02 | แก้ชื่อไทย/อังกฤษ/คำนำหน้าวิชาการ→Save→Read-back/Reload: Payload มีเฉพาะฟิลด์ที่เปลี่ยน ไม่มี Major และค่าที่บันทึกตรง; สาขาเดิมอ่านผ่าน Staff/Head ที่มีสิทธิ์ยังเท่าเดิม. |
+| T15M03 | เรียก PATCH `/api/teachers/me` โดยมี Major เป็นค่าเดิม/ค่าใหม่/null/ผสมชื่อที่ถูกต้อง: ได้ 400 ทั้งคำขอ ไม่มีการเปลี่ยน Major หรือบันทึกชื่อบางส่วน; Payload แอบส่ง role/department ไม่เปิดสิทธิ์. |
+| T15M04 | Head Workspace Self-profile ยังคง Major/Catalog/Save/Validation เดิม; Head บน Teacher Workspace ใช้ Teacher endpoint ที่ไม่เปิดแก้ Major เช่นกัน ไม่ใช้ Flag ของ Client ให้สิทธิ์. |
+| T15M05 | Staff F07 และ Head H04 ยังแก้ Major ตามสิทธิ์เดิม; H01 ยังแสดง/ค้นหา/กรอง Major ได้; Student Profile และงาน S02 เดิมไม่เปลี่ยน. |
+| T15M06 | Current/New/Confirm Password, Wrong current/Mismatch/Password validation/Forced Change/Session Revocation/เข้าสู่ระบบใหม่ และ Account Security อยู่ร่วมกับ Profile/Photo/Google ตามเดิม. |
+| T15M07 | Cancel/Dirty confirmation/Network/Validation/401/403/Save-success-readback-failure/เปลี่ยน Session: Draft/Feedback/Protected fields และ Session handling เดิมยังถูกต้อง ไม่มี Major หลุดใน Payload. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มีนโยบายใหม่ค้าง; คำสั่งรอบนี้แทนสิทธิ์แก้ Major เฉพาะ Teacher Self-profile ที่เอกสารเก่าระบุร่วมกับ Head. Runtime API rejection/DB preservation/Head-Staff regression/Responsive/Password regression ยังไม่ได้ทดสอบ. ข้อจำกัด Concurrent same-field writes ของ Teacher Profile เดิมและ Findings H04 จาก Audit ไม่ได้แก้ในงานนี้. **NEXT TASK:** ผู้ใช้ตรวจ T15M01–T15M07 และส่ง Actual results; รักษา S02 Retest/S01 user results/Docker deletion blocker ด้านล่าง ไม่เริ่มงานต่อเอง.
+
+## Previous Handoff — S02 Student Profile Bug Fix Round 1 — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** แก้ S02-B01–B05 จากผลทดสอบจริงที่ผู้ใช้รายงานวันที่ 26 พฤศจิกายน: Modal รูปมี Tabs ไม่จำเป็น, Navbar ไม่เปลี่ยนรูป, False Revision Conflict, ข้อความ Unsaved ซ้ำ และที่อยู่ทะเบียนบ้านซ้ำ. **SOURCE IMPLEMENTATION: IMPLEMENTED — PENDING USER RETEST ทั้ง 5 ข้อ.** ไม่ถือ Source Review เป็นผลทดสอบผ่าน และไม่เริ่มงาน Cleanup/Week 1 หัวข้ออื่นต่อ.
+
+| Bug | Root Cause จาก Source / ฟังก์ชัน / การแก้ไข |
+| --- | --- |
+| S02-B01 | `frontend/src/student_coop/student_coop.html:1413` ยังมี Edit tablist/สอง tabpanels และปุ่มพาไปข้อมูลติดต่อ ทั้งที่ Modal ใช้รูปเป็นหลัก. ลบเฉพาะ Tabs/Panels/Contact shortcut และ callers ใน `frontend/src/pages/student_coop.js:1467` (`openProfileEditModal`/`openProfileImageEditor`); คง File input/Upload/Status/Shared focus และ Hidden compatibility inputs สำหรับ Draft adapter เดิม. Main Profile tabs/Family/Emergency/Contact fields คงอยู่. |
+| S02-B02 | Navbar เดิมมีเพียง Default icon ไม่มี image target; `showProfileImagePreview` อัปเดตเฉพาะ Profile/Modal และใช้ Blob เดียวกับไฟล์ที่ยังไม่บันทึก. เพิ่ม Navbar image/fallback, `renderCommittedProfileImage` (`student_coop.js:842`) ให้ทุกตำแหน่งใช้รูปที่ API ยืนยัน แยก Selected preview เฉพาะ Modal. `loadProfileImage` (`:873`) ยังอ่าน Authenticated Private API ซึ่ง Backend มี `Cache-Control: private, no-store`; กันผลเก่าด้วย Request sequence/Session token/Image reference. Revoke Blob เมื่อแทนที่/ยกเลิก selection/pagehide/Session clear; rehydrate เมื่อกลับหน้าที่ถูก cache. เพิ่ม Shared-confirmed remove ผ่าน DELETE endpoint เดิมพร้อม If-Match, คืน Default ทุกตำแหน่ง ไม่เปลี่ยน Storage visibility/Backend/Schema หรือ Physical file retention. |
+| S02-B03 | Backend Aggregate revision รวม `profile_image` และ revision counter; Upload เดิมส่ง snapshot ใหม่ให้ Workspace แต่ตั้งเพียง `studentProfileRevision` โดยไม่ advance `studentInfoRevision`/Legacy baseline ผ่าน Common commit. `saveAll` จึงพบ Revision คนละฉบับหลัง own photo mutation ทั้งที่ค่าประวัติบน Server ยังว่างได้. แก้ `uploadSelectedProfileImage` (`student_coop.js:914`) จับ Submitted revision, ตรวจ Aggregate response, เรียก `applyProfileWorkspaceCommit` (`:610`) และ `acceptSnapshot` ด้วย ownRevision เดิมก่อน refresh รูป. คง Draft/late edits และ rebase เฉพาะ baseline ที่ตรง revision ของ mutation; baseline เก่าจาก Conflict จริงยังไม่ถูกยกระดับอัตโนมัติ. Initial academic controls/load sequence guards เดิมคงไว้; เพิ่ม Token guard ให้ initial/reload snapshot. ไม่ปิด If-Match/409/Conflict Detection และไม่ Retry mutation อัตโนมัติ. |
+| S02-B04 | Document-level input handler เขียน Unsaved ที่ `studentInfoMessage` ขณะที่ Workspace entry เขียนข้อความเดียวกันใน Card ลูก เกิดข้อความซ้ำและข้อความระดับ Parent ค้างหลัง Save All. ตัด Writer ระดับ Parent, คง per-entry dirty status/Shared save status; `applyProfileWorkspaceCommit` ล้างข้อความ Unsaved เก่าเฉพาะข้อความนั้น, `setProfileField`/`acceptSnapshot` ใน `studentProfileWorkspace.js:702/:718` ผูกข้อความกับ Dirty จริงและล้างเมื่อสะอาด. คง Draft flags/Before-unload/Navigation/Logout guards. |
+| S02-B05 | `syncCurrentAddress`/Registered address setup (`studentProfileWorkspace.js:72/:822`) สร้างทั้ง Generated preview กับ Legacy textarea ที่แสดงพร้อมกัน. เหลือ Preview หลักหนึ่งช่องจาก Structured fields; Legacy-only account แสดงข้อความเดิมเป็น fallback. เก็บ Legacy input แบบ read-only/hidden เพื่อคง Draft/API mapping และเปิดอ่านข้อความเดิมที่ต่างผ่าน Disclosure แทน Textarea ซ้ำ. ไม่ derive/patch `hometown_address` จาก Structured fields ไม่ลบหรือ Backfill Database. Current-address workflow เดิมคงอยู่. |
+
+**UPDATED FILES / BASELINE:** HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`. ก่อนงานมี **1 Modified** คือ `HANDOFF_fitm-intern.md` จากผล S01/Docker permission blocker รอบก่อน; รักษาเนื้อหานั้นเป็น Previous ด้านล่าง. หลังงาน **6 Modified / 0 Untracked / 0 Deleted**: แก้ Source 5 ไฟล์ `frontend/src/student_coop/student_coop.html`, `frontend/src/pages/student_coop.js`, `frontend/src/pages/studentProfileWorkspace.js`, `frontend/src/api/studentProfile.api.js`, `frontend/src/styles/student_coop.css` และแก้ Handoff ต่อจาก Baseline. ไม่เพิ่ม/ลบไฟล์ ไม่ Commit/Push/Branch/PR.
+
+**RULES APPLIED / WORKFLOWS PRESERVED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow, Scoped Implementation/User-Owned Testing. คง Branding/Layout/Colors/Navigation เดิมนอก UI ที่เกี่ยวกับ 5 Bugs, Main Profile/Contact/Family/Emergency, Draft/Receipt/Rebase/If-Match/Revision/real Conflict protection, private image API/Storage, JWT/RBAC/Remember Me/Logout/Cross-tab และ Google/Academic/Coop workflows. Backend/Models/Schema/Migrations/Database/Student data/Environment/Secrets/Docker/Dependencies/README/Skill ไม่เปลี่ยน ไม่ลบบัญชีหรือข้อมูลจริง. Remove-photo control เรียก API เดิมเมื่อผู้ใช้ยืนยันใช้งานภายหลังเท่านั้น รอบนี้ไม่ได้เรียก API/ลบรูปจริง.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/callers/Diff/Git status/UTF-8 เท่านั้น ไม่รัน Unit/Integration/E2E/API/DB tests, Browser automation, Build, Lint/Typecheck, Syntax/Automated validation หรือ Health checks. Root Cause เป็นข้อพบจาก Source ที่สอดคล้องกับรายงานผู้ใช้ ยังไม่มี Runtime reproduction หรือผล Retest ของ Source ใหม่. ผล S01 6/6 ที่ผู้ใช้ยืนยันและ Docker blocker รอบก่อนยังมีที่มา/วันที่เดิม ไม่ยกเป็นผลผ่าน S02.
+
+**MANUAL RETEST — PENDING USER RESULTS ทุกกรณี**
+
+| ID / Bug | ผู้ใช้ตรวจ / Expected |
+| --- | --- |
+| S02R1-01 / B01 | เปิดรูปด้วย Avatar/ปุ่มเปลี่ยนรูป: มีเฉพาะเลือกไฟล์/Preview/Upload/นำรูปออก/Status/Close ไม่มีสอง Tabs; Keyboard/Escape/Focus/Shared modal ใช้ได้. |
+| S02R1-02 / B01 | Main Profile ยังเปิด Personal/Contact/Family/Emergency และแก้/บันทึกข้อมูลเดิมได้; ปิด Photo Modal ไม่ทำ Draft หลักหาย. |
+| S02R1-03 / B02 | เลือกรูป A: ก่อน Upload เปลี่ยนเฉพาะ Preview; Upload สำเร็จ Navbar/Profile/Modal เปลี่ยนทันที; เปลี่ยนเป็น B แล้วทุกตำแหน่งเป็น B โดยไม่ Refresh. |
+| S02R1-04 / B02 | Refresh และ Logout→Login ใหม่ด้วยบัญชีเดิมโหลดรูปจาก Private API; บัญชีอื่นไม่เห็นรูปเดิม; Slow GET/Session change ไม่คืนรูปหรือ Feedback ของบัญชีเก่า. |
+| S02R1-05 / B02 | นำรูปออก→Cancel ไม่เรียก DELETE; Confirm ใช้ If-Match แล้วทุกตำแหน่ง Default ทันทีและหลัง Reload; Draft หลักยังอยู่. Invalid file/เกิน 5MB/Network/Error ไม่แสดงว่า Upload สำเร็จ. |
+| S02R1-06 / B03 | บัญชีใหม่ไม่มี Profile: รอ Initial load→กรอกข้อมูล→Save ครั้งแรก→Reload ค่าคงอยู่ ไม่มี False conflict เมื่อไม่มีผู้แก้จากภายนอก. |
+| S02R1-07 / B03 | กรอก Academic/Personal/Address Draft→Upload หรือ Remove รูป→แก้เพิ่ม→Save All ครั้งแรกได้; If-Match เป็น Revision หลัง Photo mutation และ Draft/late typing ไม่หาย. |
+| S02R1-08 / B03 | เปิดสองหน้า: หน้า A บันทึกจริง→หน้า B ที่มี Draft เก่า Save/Upload ต้องได้ Conflict/409 และเก็บ Draft; ตรวจฉบับล่าสุดก่อนบันทึกต่อ ไม่มี Auto-overwrite/Auto-retry. |
+| S02R1-09 / B03 | Slow initial/reload GET แข่ง Photo/Save และ Double Submit: Response เก่าไม่ทับ Revision ใหม่; Network/400/409/5xx คง Draft/Selected file ตามสถานะ ไม่อ้าง Save สำเร็จเมื่อยังไม่ยืนยัน. |
+| S02R1-10 / B04 | แก้ข้อมูลแต่ละ Card เห็นข้อความ Unsaved หนึ่งครั้งในบริบทนั้น; Save สำเร็จไม่มี Late edits แล้วข้อความหาย; ย้อนค่าเดิมต้องไม่ค้าง Dirty. Before-unload/เปลี่ยนเมนู/Logout ยังคงเตือน Draft จริง. |
+| S02R1-11 / B05 | กรอก Structured registered address: Preview หลักหนึ่งช่องอัปเดตตามค่า; ไม่มี Legacy textarea ซ้ำ. บัญชี Legacy-only อ่านที่อยู่เดิมได้ และเมื่อ Structured ต่างกันเปิดดูข้อความเดิมได้; Save/Reload ไม่ล้าง/เขียนทับ `hometown_address` อัตโนมัติ. |
+| S02R1-12 / ทุกข้อ | Desktop1280/Mobile390/320, Keyboard/Labels/Focus/Shared feedback, กลับจาก BFCache/ยกเลิกออกหน้า, Refresh/Login และ Profile Save เดิม: ไม่มีภาพเก่า/Blob ที่ถูก revoke ค้าง/ข้อความซ้ำ/Layout ล้น. |
+
+**PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS:** ไม่มี Policy/Schema decision ใหม่สำหรับ 5 Bugs. Browser rendering/Live persistence/Real concurrency/Blob lifecycle/Private API/Responsive/Retest ทั้งหมดรอผลผู้ใช้; Source Review ไม่รับรอง Runtime ผ่าน. Physical image bytes retention คง Backend เดิม ไม่มี cleanup ใหม่. **NEXT TASK:** ผู้ใช้ตรวจ S02R1-01–12 และส่ง Actual results/confirmed bugs; ไม่เริ่มงานอื่นหรือรันทดสอบเอง. Docker deletion permission blocker และผล S01 ใน Previous ด้านล่างคงเดิม.
+
+## Previous Handoff — Local Two-Student Deletion Permission Blocker / User-Verified S01 — 26 November 2026
+
+**อัปเดต: 26 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ลบบัญชีนักศึกษาทดสอบสองบัญชีตาม Student IDs ที่ผู้ใช้ระบุในบทสนทนา เฉพาะ Local Development พร้อมตรวจ Docker Context/Database Target/actual FKs/ข้อมูลสัมพันธ์ ใช้ Transaction และตรวจผลก่อน Commit; หยุดเมื่อพบ Immutable Snapshot/Retention Policy ห้ามข้าม Trigger/FK หรือแก้ Source/Schema/Environment. บันทึกผลตรวจรับ S01 ที่ผู้ใช้ยืนยัน โดยไม่บันทึก Student IDs หรือข้อมูลส่วนบุคคลซ้ำในเอกสารนี้.
+
+**DATABASE OPERATION — NOT EXECUTED / PERMISSION BLOCKER:** `docker context show` คืน `desktop-linux`; Context endpoint เป็น `npipe:////./pipe/dockerDesktopLinuxEngine`. `docker inspect` ของ `intern_backend`/`intern_postgres` สำหรับ Labels/Mounts/Networks ถูกปฏิเสธด้วย `permission denied while trying to connect to the docker API`. จึงยังพิสูจน์ Container/Workspace/Network/Database Target จริงไม่ได้ และหยุดก่อนเชื่อมต่อ Database ตามข้อกำหนด ไม่เปลี่ยน Context/สิทธิ์หรือใช้ช่องทางอื่นข้ามข้อจำกัด ไม่ขออนุมัติซ้ำ.
+
+**ACTUAL DELETIONS — 0 ROWS:** ไม่ได้ส่ง SQL, BEGIN/DELETE/COMMIT หรือแก้ข้อมูลใด ๆ. Student accounts, Google OAuth mappings, sessions/account controls, Profile/ข้อมูลส่วนตัว และ Physical Storage ลบจริงอย่างละ 0; ไม่ใช่ผล SELECT ว่าจำนวนที่เหลือเป็น 0. สถานะคงเหลือของบัญชีเป้าหมาย/actual FKs/dependencies/Immutable Snapshot/Retention ยัง **UNKNOWN — DATABASE NOT INSPECTED**. อ่าน Source ของเครื่องมือ Cleanup เดิมประกอบเท่านั้น ไม่รันเครื่องมือที่เลือกนักศึกษาทั้งฐานหรือ SQL ประวัติที่มีข้อยกเว้น Immutable Functions. ผล Cleanup ที่ผู้ใช้รายงานวันที่ 22 พฤศจิกายนด้านล่างเป็นประวัติ ไม่ใช่ผลของสองบัญชีในคำสั่งปัจจุบัน.
+
+**S01 — USER-VERIFIED ACCEPTANCE, 6/6 — 26 NOVEMBER 2026:** แหล่งหลักฐานคือผู้ใช้ยืนยันโดยตรงในคำสั่งงานครั้งนี้ ไม่ใช่ Codex รันทดสอบหรือยืนยันระบบแทนผู้ใช้. S01 ในหัวข้อนี้หมายถึง Requirement ลงทะเบียน/เข้าสู่ระบบนักศึกษาใน Week 1 Audit ไม่ใช่ Test ID ชื่อซ้ำใน Checklist สหกิจ.
+
+| รายการตรวจรับ S01 | ผลที่ผู้ใช้ยืนยัน |
+| --- | --- |
+| Email/Password Registration | ผ่าน — USER-VERIFIED |
+| Email/Password Login | ผ่าน — USER-VERIFIED |
+| Google Registration | ผ่าน — USER-VERIFIED |
+| Google Login | ผ่าน — USER-VERIFIED |
+| Remember Me | ผ่าน — USER-VERIFIED |
+| Logout | ผ่าน — USER-VERIFIED |
+
+ผลนี้เพิ่มหลักฐานผู้ใช้ให้ S01 จาก Audit ก่อนหน้า ไม่ขยายเป็นผลผ่านของ S02/T15/H05/F07/H04/H01, Regression ทั้งระบบ, Deployment อื่น หรือการลบบัญชี. ผู้ใช้ไม่ได้ระบุ Browser/Environment/เวลาแต่ละกรณีเพิ่มเติม จึงไม่เติมรายละเอียดเอง.
+
+**UPDATED FILES / GIT:** Baseline สะอาด, HEAD `5f23250a4f383aaa9ee994054cea3a161d64fae2`. รอบนี้แก้เฉพาะ `HANDOFF_fitm-intern.md` เพื่อบันทึก Blocker และผลผู้ใช้; ไม่เพิ่ม/ลบไฟล์ ไม่ Commit/Push/สร้าง Branch/PR. อ่าน Diff/เนื้อหาและ Git status เท่านั้น.
+
+**RULES APPLIED / NOT MODIFIED:** AGENTS.md + fitm-intern-workflow; คำสั่งลบข้อมูลเฉพาะครั้งนี้และการรักษาข้อมูลนอกเป้าหมาย. ไม่แก้ Source/Models/Schema/Trigger/FK/Environment/Docker Configuration/Secrets/README/Skill หรือข้อมูล Teacher/Staff/Company/ส่วนกลาง. Context metadata เป็นหลักฐาน Local Docker Desktop endpoint เท่านั้น ไม่ใช่หลักฐานตรวจ Database Target สำเร็จ.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่มี Tests/Browser/API/Database tests/Build/Lint/Syntax/Health checks. การตรวจ Target ที่ได้รับอนุญาตหยุดที่ Docker permission; ไม่มีผลตรวจ Database ก่อนหรือหลังลบ. แยกผล S01 ที่ผู้ใช้ยืนยันด้านบนจากผลการดำเนินการของ Codex.
+
+**PENDING DECISIONS / BLOCKERS / REMAINING ISSUES:** Docker API permission ทำให้การลบและการยืนยันผลยังค้าง ไม่มีการตัดสินข้อยกเว้น Retention. **NEXT TASK:** เมื่อเครื่องมือได้รับสิทธิ์เข้าถึง Local Docker ตามปกติและมีคำสั่งให้ดำเนินการต่อ ให้ตรวจ Context/Container/Database Target และบัญชีสองเป้าหมายใหม่ ตรวจ actual FKs/Ownership/Retention ก่อน Mutation; ถ้าพบ Immutable Snapshot/Retention ให้หยุด หากดำเนินการได้ต้อง Transaction/ตรวจผลก่อน Commit/ตรวจคงเหลือหลัง Commit พร้อมจำนวนลบจริง โดยไม่ข้าม Trigger/FK ไม่เริ่มขั้นตอนต่อเองในสถานะสิทธิ์ปัจจุบัน.
+
+## Previous Handoff — Tabbed Accounts Navigation and Student CRUD — 22 November 2026
 
 **อัปเดต: 22 พฤศจิกายน 2026 (Asia/Bangkok). งานที่ได้รับ:** ตามไฟล์แนบ Tabbed Navigation & Student CRUD ให้ลงมือแก้ UI ก่อน เริ่ม Student Tab แล้วใช้ pattern เดียวกับ Teacher/Staff/Admin/All, ซ่อน Refresh เฉพาะ Accounts, reuse API/CRUD เดิม ไม่เปลี่ยน Schema/Identity Policy หรือรัน Runtime checks
 

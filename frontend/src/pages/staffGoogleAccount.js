@@ -1,11 +1,12 @@
 import { googleConfig, googleStaffStatus, googleStaffChallenge, googleStaffLink, googleStaffConfirm } from '../api/googleAuth.api.js';
 import { loadGoogleProvider, confirmGoogleLink } from './googleLogin.js';
 import { showToast } from '../ui/feedback.js';
+import { staffIcon } from './staffIcons.js';
 
 export function mountStaffGoogleAccount({ document, target = window, root, getToken,
   config = googleConfig, status = googleStaffStatus, challenge = googleStaffChallenge,
   link = googleStaffLink, confirm = googleStaffConfirm, toast = showToast,
-  loadProvider = () => loadGoogleProvider(document, target) }) {
+  loadProvider = () => loadGoogleProvider(document, target), onBusyChange = () => {} }) {
   const el = (tag, text = '') => { const node = document.createElement(tag); node.textContent = text; return node; };
   const card = el('section'); card.className = 'staff-google-account'; card.setAttribute('aria-labelledby', 'staffGoogleHeading');
   const heading = el('h3', 'เชื่อมต่อบัญชี Google'); heading.id = 'staffGoogleHeading';
@@ -16,19 +17,22 @@ export function mountStaffGoogleAccount({ document, target = window, root, getTo
   const help = el('p', 'ยืนยันรหัสผ่านเดิม แล้วเลือก Google Workspace @itm.kmutnb.ac.th และตรวจสอบทั้งสองบัญชีก่อนยืนยัน');
   help.id = 'staffGoogleHelp'; password.setAttribute('aria-describedby', help.id);
   const connect = el('button', 'ยืนยันรหัสผ่านและเชื่อม Google'); connect.type = 'submit'; connect.className = 'teacher-button';
-  form.append(label, password, help, connect); form.hidden = true;
+  const toggle = el('button'); toggle.type = 'button'; toggle.className = 'teacher-button'; toggle.setAttribute('aria-label', 'แสดงรหัสผ่านปัจจุบัน'); toggle.setAttribute('aria-pressed', 'false'); toggle.append(staffIcon(document, 'eye'));
+  toggle.addEventListener('click', () => { const visible = password.type === 'password'; password.type = visible ? 'text' : 'password'; toggle.setAttribute('aria-label', `${visible ? 'ซ่อน' : 'แสดง'}รหัสผ่านปัจจุบัน`); toggle.setAttribute('aria-pressed', String(visible)); });
+  const passwordWrap = el('div'); passwordWrap.className = 'teacher-password-input'; passwordWrap.append(password, toggle);
+  form.append(label, passwordWrap, help, connect); form.hidden = true;
   const provider = el('div'); provider.className = 'staff-google-provider'; provider.tabIndex = -1;
   provider.setAttribute('role', 'group'); provider.setAttribute('aria-label', 'เลือกบัญชี Google');
   const cancel = el('button', 'ยกเลิกการเชื่อม'), retry = el('button', 'ลองตรวจสอบสถานะอีกครั้ง');
   for (const button of [cancel, retry]) { button.type = 'button'; button.className = 'teacher-button'; button.hidden = true; }
   card.append(heading, badge, message, form, provider, cancel, retry); root.append(card);
-  let generation = 0, busy = false, exchanging = false, allowed = false, linked = false, failed = false, expiry, popupTimer;
+  let generation = 0, busy = false, exchanging = false, allowed = false, linked = false, failed = false, blocked = false, expiry, popupTimer;
   let sessionToken = getToken(), confirmationAbort;
   const current = (ticket, token) => ticket === generation && !!token && token === getToken();
-  function controls() {
-    form.hidden = !allowed || busy; password.disabled = busy; connect.disabled = busy;
+  function controls(notify = true) {
+    form.hidden = !allowed || busy; password.disabled = busy || blocked; connect.disabled = busy || blocked; toggle.disabled = busy || blocked;
     cancel.hidden = !busy; cancel.disabled = exchanging; retry.hidden = !failed || busy;
-    card.setAttribute('aria-busy', String(busy));
+    card.setAttribute('aria-busy', String(busy)); if (notify) onBusyChange();
   }
   function state(text, detail, error = false) {
     badge.textContent = text; message.textContent = detail;
@@ -37,7 +41,7 @@ export function mountStaffGoogleAccount({ document, target = window, root, getTo
   function reset() {
     ++generation; target.clearTimeout(expiry); target.clearTimeout(popupTimer);
     confirmationAbort?.abort(); confirmationAbort = null;
-    password.value = ''; provider.replaceChildren(); provider.inert = false;
+    password.value = ''; password.type = 'password'; toggle.setAttribute('aria-label', 'แสดงรหัสผ่านปัจจุบัน'); toggle.setAttribute('aria-pressed', 'false'); provider.replaceChildren(); provider.inert = false;
     busy = false; exchanging = false; controls();
   }
   function clear() {
@@ -68,22 +72,19 @@ export function mountStaffGoogleAccount({ document, target = window, root, getTo
     if (!token) { clear(); return; }
     try {
       const cfg = await config(); if (!current(ticket, token)) return;
-      if (cfg.enabled !== true || cfg.linkingEnabled !== true) {
-        state('ยังไม่เปิดใช้งาน', 'ยังไม่เปิดใช้งานการเชื่อมต่อ Google'); return;
-      }
       const result = await status(); if (!current(ticket, token)) return;
       if (typeof result?.linked !== 'boolean' || typeof result.enabled !== 'boolean' || typeof result.canLink !== 'boolean')
         throw Error('ยังยืนยันสถานะ Google ไม่ได้ กรุณาลองอีกครั้ง');
-      linked = result.linked; allowed = result.enabled && !linked && result.canLink;
+      linked = result.linked; allowed = cfg.enabled === true && cfg.linkingEnabled === true && result.enabled && !linked && result.canLink;
       state(linked ? 'เชื่อม Google แล้ว' : !result.enabled ? 'ยังไม่เปิดใช้งาน' : 'ยังไม่ได้เชื่อม Google',
-        linked ? 'เข้าสู่ระบบครั้งถัดไปด้วย Google หรืออีเมลและรหัสผ่านเดิมได้'
+        linked ? result.enabled ? 'เข้าสู่ระบบครั้งถัดไปด้วย Google หรืออีเมลและรหัสผ่านเดิมได้' : 'บัญชีนี้เชื่อม Google แล้ว ขณะนี้ระบบยังไม่เปิดใช้งาน Google ใช้อีเมลและรหัสผ่านเดิมได้'
           : allowed ? 'ยืนยันรหัสผ่านบัญชีปัจจุบันเพื่อเริ่มเชื่อม Google'
             : 'ขณะนี้บัญชียังไม่พร้อมเชื่อม Google กรุณาติดต่อผู้ดูแลระบบ');
     } catch (error) { if (current(ticket, token)) failure(error); }
     finally { if (ticket === generation) { busy = false; controls(); } }
   }
   form.addEventListener('submit', async event => {
-    event.preventDefault(); if (busy || !allowed || !password.value) return;
+    event.preventDefault(); if (busy || blocked || !allowed || !password.value) return;
     const token = getToken(); if (!token) { clear(); return; }
     const ticket = ++generation; busy = true; failed = false;
     state('รอยืนยันเจ้าของบัญชี', 'กำลังยืนยันรหัสผ่านบัญชีเจ้าหน้าที่...');
@@ -142,5 +143,5 @@ export function mountStaffGoogleAccount({ document, target = window, root, getTo
   cancel.addEventListener('click', () => { if (!exchanging) cancelled(); });
   retry.addEventListener('click', load);
   target.addEventListener('storage', () => { if (getToken() !== sessionToken) clear(); });
-  return { load, clear, cancel: reset };
+  return { load, clear, cancel: reset, isBusy: () => busy, setBlocked: value => { blocked = !!value; controls(false); } };
 }

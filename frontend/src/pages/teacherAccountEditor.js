@@ -9,7 +9,7 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
   const head = document.body.dataset.workflowRole === 'department_head';
   const path = head ? '/api/department-head/me' : '/api/teachers/me';
   const fields = [['first_name', 'ชื่อภาษาไทย'], ['last_name', 'นามสกุลภาษาไทย'], ['first_name_en', 'ชื่อภาษาอังกฤษ'], ['last_name_en', 'นามสกุลภาษาอังกฤษ'],
-    ['academic_title', 'คำนำหน้าทางวิชาการ'], ['major', 'สาขา'], ['department', 'ภาควิชา']];
+    ['academic_title', 'คำนำหน้าทางวิชาการ'], ['department', 'ภาควิชา']];
   const el = (tag, text = '', cls = '') => { const node = document.createElement(tag); node.textContent = text; node.className = cls; return node; };
   function icon(path) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -28,8 +28,8 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
   fieldset.append(el('legend', 'แก้ไขข้อมูลส่วนตัว'));
   const grid = el('div', '', 'teacher-account-fields'), inputs = {}, fieldErrors = {};
   for (const [key, labelText] of fields) {
-    const label = el('label', labelText), input = el(key === 'major' ? 'select' : 'input'); input.id = `teacherAccount_${key}`;
-    if (key !== 'major') { input.type = 'text'; input.maxLength = 255; }
+    const label = el('label', labelText), input = el('input'); input.id = `teacherAccount_${key}`;
+    input.type = 'text'; input.maxLength = 255;
     input.required = ['first_name', 'last_name'].includes(key); if (key === 'department') input.readOnly = true;
     input.autocomplete = key === 'first_name' ? 'given-name' : key === 'last_name' ? 'family-name' : 'off';
     const error = el('span', '', 'teacher-account-field-error'); error.id = `${input.id}_error`; error.setAttribute('aria-live', 'polite');
@@ -41,8 +41,6 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
   for (const key of ['first_name_en', 'last_name_en']) inputs[key].setAttribute('aria-describedby', `${hint.id} ${fieldErrors[key].id}`);
   const departmentNote = el('p', 'ภาควิชามีผลต่อสิทธิ์เข้าถึงคำร้อง ขณะนี้ยังไม่มีขั้นตอนคำขอและอนุมัติการย้ายภาควิชา กรุณาติดต่อผู้ดูแลระบบ จึงยังแก้ไขด้วยตนเองไม่ได้', 'teacher-account-hint');
   departmentNote.id = 'teacherDepartmentPolicy'; inputs.department.setAttribute('aria-describedby', departmentNote.id);
-  const catalogNote = el('p', '', 'teacher-account-hint'); catalogNote.setAttribute('aria-live', 'polite');
-  const catalogRetry = el('button', 'ลองโหลดสาขาอีกครั้ง', 'teacher-button'); catalogRetry.type = 'button'; catalogRetry.hidden = true;
   const draft = el('p', '', 'teacher-account-unsaved'); draft.setAttribute('role', 'status'); draft.setAttribute('aria-live', 'polite');
   const actions = el('div', '', 'teacher-account-actions');
   const edit = el('button', 'แก้ไขข้อมูล', 'teacher-button teacher-button--primary'); edit.type = 'button';
@@ -61,10 +59,10 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
   technicalBody.append(accountId, copyId); technical.append(technicalSummary, technicalBody); protectedRoot.append(technical);
   personalHeader.append(personalIntro, edit); message.classList.add('teacher-account-feedback');
   const recovery = el('div', '', 'teacher-account-recovery'); recovery.append(retry);
-  personal.append(personalHeader, message, view, form, departmentNote, catalogNote, catalogRetry, recovery); layout.append(personal, protectedRoot);
+  personal.append(personalHeader, message, view, form, departmentNote);
+  personal.append(recovery); layout.append(personal, protectedRoot);
   content.classList.add('teacher-account-content'); content.replaceChildren(summary, layout);
   let row = null, editing = false, busy = false, loadFailed = false, serial = 0, loadedToken = getToken(), google, photo, security;
-  let majors = [], catalogBusy = false, catalogAvailable = false;
   const normalized = (key, value) => ['first_name', 'last_name'].includes(key) ? String(value ?? '').trim() : String(value ?? '').trim() || null;
   const changes = () => Object.fromEntries(fields.filter(([key]) => key !== 'department' && normalized(key, inputs[key].value) !== normalized(key, row?.[key])).map(([key]) => [key, normalized(key, inputs[key].value)]));
   function say(text, error = false) { message.textContent = text; message.dataset.type = error ? 'error' : 'info'; message.setAttribute('role', error ? 'alert' : 'status'); }
@@ -77,8 +75,6 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
     edit.hidden = editing || !row; edit.disabled = busy || googleBusy;
     view.hidden = editing; form.hidden = !editing; fieldset.disabled = busy || googleBusy;
     save.disabled = busy || googleBusy || !Object.keys(changes()).length;
-    inputs.major.disabled = busy || googleBusy || !catalogAvailable;
-    catalogRetry.disabled = busy || googleBusy || catalogBusy;
     photo?.setBlocked(busy || editing || !!google?.isBusy() || !!security?.isBusy());
     security?.setBlocked(busy || editing || !!google?.isBusy() || !!photo?.isBusy());
     retry.disabled = busy || editing || googleBusy; retry.hidden = !loadFailed || busy;
@@ -106,7 +102,7 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
     status.querySelector('dd').replaceChildren(teacherStatusBadge(document, row.status === 'active' ? 'ใช้งานอยู่' : 'ไม่เปิดใช้งาน', row.status === 'active' ? 'verified' : 'inactive'));
     const name = [row.academic_title, row.first_name, row.last_name].filter(Boolean).join(' ');
     avatar.textContent = [row.first_name, row.last_name].map(value => [...(value?.trim() || '')][0] || '').join('') || '—';
-    updateMajorOptions(); photo?.setProfile(row, token);
+    photo?.setProfile(row, token);
     summaryName.textContent = name || 'ยังไม่ระบุชื่อ'; summaryPosition.textContent = row.position || 'ยังไม่ระบุตำแหน่ง';
     summaryDepartment.textContent = row.department || 'ยังไม่ระบุภาควิชา';
     summaryStatus.textContent = row.status === 'active' ? 'ใช้งานอยู่' : 'ไม่เปิดใช้งาน'; summaryStatus.dataset.tone = row.status === 'active' ? 'success' : 'neutral';
@@ -114,31 +110,22 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
     for (const id of ['teacherName', 'teacherWelcomeName', 'headName', 'headWelcomeName']) {
       const node = document.getElementById(id); if (node) node.textContent = name;
     }
+    if (!head) {
+      const roleLabel = document.querySelector('.navbar .nav-user-info small');
+      if (roleLabel) roleLabel.textContent = row.is_department_head === true ? 'หัวหน้าภาควิชา · พื้นที่ทำงานอาจารย์' : 'พื้นที่ทำงานอาจารย์';
+    }
+    ensureAccountSecurity();
     controls();
   }
+  function ensureAccountSecurity() {
+    // Workspace selection does not change the authenticated actor. The password
+    // API excludes Heads, including when they are viewing the Teacher workspace.
+    if (head || row?.is_department_head !== false || security) return;
+    const securityRoot = el('section'); content.append(securityRoot);
+    security = mountTeacherPassword({ document, target, root: securityRoot, request, getToken, toast,
+      onBusyChange: () => { google?.setEditing(editing || !!security?.isBusy()); controls(); } });
+  }
   const current = (ticket, token) => serial === ticket && !!token && getToken() === token;
-  function updateMajorOptions() {
-    const selected = editing ? inputs.major.value : row?.major || '';
-    inputs.major.replaceChildren(el('option', 'ยังไม่ระบุ'));
-    inputs.major.firstChild.value = '';
-    for (const value of new Set([...majors, ...(row?.major ? [row.major] : []), ...(selected ? [selected] : [])])) {
-      const option = el('option', value); option.value = value; inputs.major.append(option);
-    }
-    inputs.major.value = selected;
-  }
-  async function loadOptions() {
-    if (catalogBusy) return;
-    const token = getToken(), ticket = serial; catalogBusy = true; catalogRetry.hidden = true; controls();
-    try {
-      const result = await request(`${path}/profile-options`, { auth: false, headers: { Authorization: `Bearer ${token}` } });
-      if (!current(ticket, token)) return;
-      if (result?.success !== true || !Array.isArray(result.data?.majors) || result.data.majors.some(value => typeof value !== 'string' || !value.trim())) throw Error('ข้อมูลสาขาไม่ถูกต้อง');
-      majors = result.data.majors; catalogAvailable = majors.length > 0; updateMajorOptions();
-      catalogNote.textContent = catalogAvailable ? '' : 'ยังไม่มีข้อมูลสาขาใน Catalog จึงยังเปลี่ยนสาขาไม่ได้';
-    } catch (error) {
-      if (current(ticket, token)) { catalogAvailable = false; catalogNote.textContent = error.message || 'โหลดสาขาไม่สำเร็จ'; catalogRetry.hidden = false; }
-    } finally { catalogBusy = false; controls(); }
-  }
   async function fetchProfile(token) {
     const response = await request(path, { auth: false, headers: { Authorization: `Bearer ${token}` } });
     if (response?.success !== true || !response.data?.id || (row && response.data.id !== row.id)) throw Error('รูปแบบข้อมูลบัญชีไม่ถูกต้อง');
@@ -150,8 +137,8 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
     try {
       if (!token) throw Error('กรุณาเข้าสู่ระบบใหม่');
       const data = await fetchProfile(token); if (!current(ticket, token)) return;
-      render(data, token); await loadOptions(); if (!current(ticket, token)) return;
-      say('แก้ไขชื่อ คำนำหน้าทางวิชาการ และสาขาของตนเองได้');
+      render(data, token); if (!current(ticket, token)) return;
+      say('แก้ไขชื่อและคำนำหน้าทางวิชาการของตนเองได้');
     } catch (error) { if (ticket === serial) { loadFailed = true; say(error.message || 'โหลดข้อมูลบัญชีไม่สำเร็จ กรุณาลองใหม่', true); } }
     finally { if (ticket === serial) { busy = false; controls(); } }
   }
@@ -209,22 +196,23 @@ export function mountTeacherAccountEditor({ document, target, root, content, mes
     } finally { if (ticket === serial) { busy = false; setButtonLoading(save, false, 'กำลังบันทึก...', 'บันทึกการเปลี่ยนแปลง'); controls(); if (saved && !editing) edit.focus(); } }
   });
   google = mountTeacherGoogleAccount({ document, target, root: personal, getToken, toast, onBusyChange: controls });
-  if (!head) {
-    const securityRoot = el('section'); content.append(securityRoot);
-    security = mountTeacherPassword({ document, target, root: securityRoot, request, getToken, toast,
-      onBusyChange: () => { google?.setEditing(editing || !!security?.isBusy()); controls(); } });
-  }
   photo = mountTeacherProfileImage({ document, target, summary, avatar, path, request, getToken, toast,
     onBusyChange: value => { google?.setEditing(editing || value); controls(); } });
-  catalogRetry.addEventListener('click', loadOptions);
   retry.textContent = 'ลองโหลดข้อมูลอีกครั้ง'; retry.addEventListener('click', load);
   function clear() {
     ++serial; row = null; editing = false; busy = false; loadFailed = false; loadedToken = getToken(); view.replaceChildren(); protectedList.replaceChildren(); form.reset();
     avatar.textContent = '—'; summaryName.textContent = 'ยังไม่ได้โหลดข้อมูลบัญชี'; summaryPosition.textContent = '—'; summaryDepartment.textContent = '—';
     summaryStatus.textContent = 'ยังไม่ได้ตรวจสอบ'; summaryStatus.dataset.tone = 'neutral'; accountId.textContent = '—'; technical.open = false;
     for (const [key] of fields) showFieldError(key);
+    for (const id of ['teacherName', 'headName']) {
+      const name = document.getElementById(id); if (name) name.textContent = 'กำลังตรวจสอบผู้ใช้งาน...';
+    }
+    if (!head) {
+      const roleLabel = document.querySelector('.navbar .nav-user-info small');
+      if (roleLabel) roleLabel.textContent = 'พื้นที่ทำงานอาจารย์';
+    }
     security?.clear(); google.clear(); google.setEditing(false); controls(); say('สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่', true);
-    photo.clear(); majors = []; catalogAvailable = false; catalogNote.textContent = ''; catalogRetry.hidden = true;
+    photo.clear();
   }
   const onView = event => { if (event.detail.view === 'own-account') { load(); if (!editing) google.load(); } };
   document.addEventListener(head ? 'head:viewchange' : 'teacher:viewchange', onView);

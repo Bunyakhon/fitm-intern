@@ -5,12 +5,14 @@ import { TEACHER_TOKEN_KEY } from "../api/teacherProjectAdvisor.api.js";
 import { showToast, setButtonLoading } from "../ui/feedback.js";
 import { teacherStatusBadge } from "./teacherStatus.js";
 import { mountDepartmentHeadTeachers } from './departmentHeadTeachers.js';
+import { mountHeadSidebar } from './departmentHeadSidebar.js';
 import "./roleAccount.js";
 
 export function mountDepartmentHead(dependencies) {
   const { document, storage, location } = dependencies;
   const target = document.defaultView;
   const get = id => document.getElementById(id);
+  mountHeadSidebar({ document });
   const toast = dependencies.toast || showToast;
   const me = dependencies.me || getCurrentDepartmentHead;
   const list = dependencies.list || getHeadCoopRequests;

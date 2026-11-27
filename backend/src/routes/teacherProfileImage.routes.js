@@ -29,4 +29,23 @@ function createTeacherProfileImageRouter(models) {
   });
   return router;
 }
-module.exports = { createTeacherProfileImageRouter };
+// Read-only H04 route. The owning router supplies the existing JWT + live Head middleware.
+function createHeadTeacherProfileImageHandler(models) {
+  const service = createTeacherProfileImageService(models);
+  return async (req, res) => {
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    const fail = failure => {
+      const status = failure.code === 'ENOENT' ? 404 : [400, 401, 403, 404, 503].includes(failure.status) ? failure.status : 500;
+      // Never serialize filesystem errors, storage references or internal paths.
+      return res.status(status).json({ success: false, message: status === 404 ? 'ไม่พบรูปโปรไฟล์'
+        : status === 401 ? 'Session ใช้งานไม่ได้' : status === 403 ? 'ไม่มีสิทธิ์อ่านรูปโปรไฟล์'
+          : status === 400 ? 'ข้อมูลคำขอรูปไม่ถูกต้อง' : 'ไม่สามารถโหลดรูปโปรไฟล์ได้' });
+    };
+    try {
+      const file = await service.readForDepartmentHead(req.user, req.params.id);
+      return res.sendFile(file, { cacheControl: false, lastModified: false, acceptRanges: false, dotfiles: 'deny' },
+        failure => { if (failure && !res.headersSent) fail(failure); });
+    } catch (failure) { return fail(failure); }
+  };
+}
+module.exports = { createTeacherProfileImageRouter, createHeadTeacherProfileImageHandler };

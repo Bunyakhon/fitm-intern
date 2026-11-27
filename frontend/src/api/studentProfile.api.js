@@ -31,6 +31,10 @@ export function uploadStudentProfileImage(data, revision) {
   });
 }
 
+export function deleteStudentProfileImage(revision) {
+  return apiRequest("/api/student-profile/profile-image", { method: "DELETE", headers: withRevision(revision) });
+}
+
 export function uploadStudentResume(file) {
   const formData = new FormData();
   formData.append("resume", file);
