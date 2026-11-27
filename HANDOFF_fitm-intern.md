@@ -1,3 +1,143 @@
+## CURRENT HANDOFF — F07 Round 8.1: Direct Teacher Account Deletion — 28 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED · FINAL STATUS: PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน tests/API/DB/browser/build/lint/typecheck/syntax checks/automated validation/health checks. อ่าน Source/Git Diff/เนื้อหาUTF-8เท่านั้น; ไม่แก้หรือลบบัญชีจริง ไม่เพิ่ม/แก้Schema/Models/.env/Database Role ไม่Apply DDL ไม่Commit/Push.
+
+### Latest policy / superseded Round8
+
+ผู้ใช้ยกเลิกระบบส่งคำขอลบบัญชีและ Approval สำหรับ Teacher deletion ทั้งหมด รวมข้อเสนอ Schema `teacher_account_deletion_requests` จากRound8. **ไม่มี Pending Schema Decision/Approval Queue ก่อนลบอีกต่อไป.** Staffลบตรงภายในภาคของตนเองได้; Super Adminลบตรงตามสิทธิ์เดิม. ทั้งสองบทบาทไม่ต้องมี Retention Clearance. เก็บ Audit/Retention tables/source/historyเดิม ไม่Drop/เปลี่ยนSchema. ข้อเสนอเก่าด้านล่างเป็นประวัติที่ยกเลิกแล้ว ห้ามนำไปพัฒนาต่อหรือApply.
+
+ผู้ใช้ยืนยัน Lifecycle เปิด–ปิดบัญชีผ่าน8/8จากคำสั่งRound8; ไม่ใช่ผลทดสอบCodex. ไม่แก้ Shared Lifecycle Service หรือ Logic Staff/Admin activate/deactivate, Central Hold policy, Password/Forced Change/Role/Department/Session policy. หลักฐานผู้ใช้ก่อนหน้า: Staff Photo/Audit DDLติดตั้งแล้ว และBackend Restart/เชื่อมต่อPostgreSQLสำเร็จ; ไม่Applyซ้ำและไม่ถือเป็นผลDeletionรอบ8.1.
+
+### Completed implementation / deletion workflow
+
+- **Staff UI:** คืนปุ่ม “ลบบัญชี” สีแดงในDetail/Floating Action Menu และShared Confirmationเดิม. เปิดตรวจเงื่อนไขเมื่อinactive/nonprotected; แสดงpassed/blockersเพียงชุดเดียวพร้อมชื่อ/อีเมลเป้าหมาย. Submitเปิดเมื่อBackend plan.allowed=true/Auditพร้อม/blockersว่างและพิมพ์DELETEตรง. ไม่มีข้อความหรือเงื่อนไขClearance ไม่มีrequest/pendingSchema notice. Double-submit/session/sequence guardsเดิมอยู่ครบ.
+- **Staff API:** คืน `GET /api/staff/teachers/:id/deletion-plan` และ `DELETE /api/staff/teachers/:id` เดิม; DELETE body allowlistเฉพาะconfirm_text=DELETE. Live Staff authorization/exactDepartmentและtargetถูกตรวจในtransactionเดิม. Head/anyAdmin membershipปฏิเสธ403, out-of-scope404, invalidconfirmation400, dependency/control/status409, Auditไม่พร้อม503. ไม่เพิ่มroutesใหม่และไม่สร้างคำขอ.
+- **Central Hold:** Staffต้องTeacher.status=inactiveและcontrol.enabled=trueจริง. Control=false/unknown/missingยังปฏิเสธ ไม่ปลดHoldหรือสร้างControlเพื่อให้ลบได้. Super Adminใช้สิทธิ์Deletionเดิมตรวจprotected/self/สิทธิ์/password/confirmed/confirm_identifier/If-Match; inactiveTeacherที่Controlfalseยังลบได้โดยAdminเมื่อผ่านเงื่อนไขอื่น ไม่มีการปลดHold/activateก่อนลบ.
+- **Shared inspector:** ใช้staffTeacherDeletion.serviceเดิมร่วมกับAdminDeletionจากRound8. ตัดClearance lookup/gate/check/clearance_idออกสำหรับStaffและAdmin; ไม่เรียกdurableAudit.clearanceจากDeletion. Staff Audit readinessยังจำเป็นและตรวจguardจริงตามเดิม. Shared ready helperยังคืนmetadataของAudit/Retentionตามเดิมเพื่อรักษาcallersอื่น แต่ผลRetentionไม่ใช่เงื่อนไขDeletion. Retentionเดิมเป็นretained resourceเท่านั้น.
+- **Preserved dependencies:** FKจริงรวมcomposite/Model refs/UUID+JSON+snapshot/application history/Google identity/RLS visibility/DeleteTrigger+Rule/รูปและPrivate owner-root files. ยืนยันไม่ได้ปฏิเสธ ไม่Cascade/SET NULL/unlink/purgeธุรกิจหรือidentityเพื่อให้ลบได้. ไม่อ้างว่าได้ตรวจข้อมูลDBจริงระหว่างพัฒนา.
+- **Atomic mutation:** DELETEตรวจdependenciesซ้ำภายใต้ADMIN_LOCK/Teacher+application table locksเดิม. Staff bumpmonotonicrevoked_before/versionโดยไม่แก้enabled → insertStaff Durable Audit actionDELETE_TEACHER/reasonSTAFF_REQUEST/targetUUID → destroyTeacherในtransactionเดียวกัน. ไม่ส่งclearanceId/RETENTION_CLEARED. Adminคงprivilegedtransaction/password/version/governance/AdminAuditและtombstoneเดิม. Failure/audit/sessionexpiry rollbackทั้งหมด; Teacherที่ไม่มีแล้วใช้Login/APIไม่ได้และไม่คืนสิทธิ์Tokenเก่า.
+- **After success:** Staffใช้refreshSaved(...,false)เดิมหลังBackendack ปิดSingle Active Dialogแล้วloadTable+Summary+Pagination, Clampหน้าที่เกิน/empty state ไม่เปิดDetailของบัญชีที่ลบ. ErrorคงDialogและแสดงBackend blockers/เหตุผล; ไม่retryMutationอัตโนมัติ. Floating Portal, focus/keyboard/mobile, reset/edit/searchและdirty stateเดิมคงอยู่. Adminpreflightตัดข้อความRetention Clearanceออก ใช้ลบตรงเดิม.
+
+### UPDATED FILES — 7 files changed from Round8 baseline / added0 / deleted0
+
+| File | Delta รอบ8.1 |
+| --- | --- |
+| `backend/src/services/staffTeachers.service.js` | คืนplan/destroyพร้อมliveguards+Audit+Revocation; ตัดClearanceจากaudit; เปลี่ยนเฉพาะdelete_reasonในLifecycle payload |
+| `backend/src/services/staffTeacherDeletion.service.js` | เอาClearance lookup/check/responseออก คงdependency/Control/Protected/Audit/storage guards |
+| `frontend/src/pages/staffTeachers.js` | คืนDeletion API imports/callers/preflight/checks/typedconfirmation/refreshเดิม โดยกู้เฉพาะDeletion fragmentsจากgit show HEADเทียบWorkingTree |
+| `frontend/src/department_staff/department_staff.html` | คืนปุ่มแดง/Deletion checks+DELETE inputเดิม เอาrequest/pendingSchema noticeออก |
+| `frontend/src/pages/superAdminManagement.js` | เอาข้อความRetention ClearanceออกจากTeacher Deletion preflight |
+| `README.md` | Direct Deletion contractล่าสุดและยกเลิกrequestSchema |
+| `HANDOFF_fitm-intern.md` | Latestpolicy/workflow/checklist/Git และทำเครื่องหมายproposalเก่าCANCELLED |
+
+**Git baseline:** 9 Modified /0Untracked /0Deleted → **หลัง8.1: 7 Modified /0Untracked /0Deleted**. StaffJS/StaffHTMLที่แก้กลับเฉพาะDeletionตรงกับHEADจึงไม่ปรากฏModifiedหลังงาน แต่เป็นdeltaจากRound8 baselineที่ได้รับคำสั่งให้คืน. Baseline `staffTeachers.controller.js` และ `superAdminDeletion.service.js` ยังคงModifiedจากRound8และ**ไม่ได้แก้รอบนี้**; ไม่ทับงานเดิม. ไม่ใช้gitreset/restore/checkout/revert/clean/stash และไม่Undoงานอื่น. DiffHEADรวมงานRound8ที่คงอยู่ ไม่ใช่delta8.1ทั้งหมด.
+
+### Manual Acceptance Checklist — USER TO RUN / PENDING USER RESULTS
+
+1. Staffในภาคเดียวกัน: inactiveTeacherทั่วไปไม่มีข้อมูลผูกพัน/identity/รูป/ไฟล์ และ**ไม่มีClearance** → Detail/Menuปุ่มแดง → checksไม่มีRetention → พิมพ์DELETE → ลบทันที ไม่มีrequest/approval/wait. ตรวจชื่อ+อีเมลก่อนยืนยันและลองcancel/Escape/focus/mobileในDialogเดียว.
+2. หลังลบสำเร็จ: TeacherหายจากTable; Summaryลดตามจริง; PaginationClampเมื่อแถวสุดท้ายของหน้าถูกลบ/empty state; ไม่เปิดDetailที่ลบแล้ว. Double-clickไม่สร้างsuccessfulAuditซ้ำ.
+3. StaffDELETEตรง: activeปฏิเสธ409; Head/anyAdmin membershipปฏิเสธ403; otherDepartment404; noauth/sessionexpiredปฏิเสธ; confirm_textผิด/มีpayloadอื่น400. ไม่เชื่อFrontenddisabledแทนBackendguards.
+4. Staff control=false/CentralHold/unknown/missing: preflightไม่ผ่านและDELETEตรงก็ปฏิเสธ ไม่มีenabledเปลี่ยน/Teacherหาย/Auditสำเร็จปลอม. Staffคนอื่นในภาคมีสิทธิ์เท่ากันตามliveDepartment ไม่ผูกกับผู้สร้างบัญชี.
+5. FK/Advisor/CoopHistory/UUID+JSONSnapshot/GoogleIdentity/รูป/PrivateFiles/RLS/Trigger/Ruleที่ต้องเก็บ: preflightและmutationปฏิเสธตามจริง ไม่มีcascade/null/unlink/purge. เพิ่มข้อมูลหรือเปลี่ยนrole/status/controlระหว่างplanกับconfirmต้องrecheckและปฏิเสธ.
+6. Audit/revocationstorage unavailable, insertAudit failure, Sessionexpiry/lockconflict: rollbackTeacherและControlทั้งหมด. สำเร็จมีStaffDELETE_TEACHER(reasonSTAFF_REQUESTไม่มีClearanceID)หรือAdminaccount.deleteตามผู้กระทำจริง; Audit/Retention/tombstoneยังอยู่หลังลบ. Tokenก่อนลบใช้ไม่ได้.
+7. SuperAdmin: inactive/nonHead/nonAdminที่ไม่มีข้อมูลผูกพัน → preflight/password/identifier/If-Matchแล้วลบตรงได้โดยไม่ต้องมีrequestหรือClearance; permission/self/active/protected/wrongpassword/staleversionยังปฏิเสธ. ไม่มีClearanceข้อความในDialog. บัญชีControlfalseลบได้โดยAdminตามสิทธิ์โดยไม่ปลดHold.
+8. Regressionเฉพาะจุดเชื่อม: Lifecycleที่ผู้ใช้ยืนยัน8/8ยังเหมือนเดิม, SharedInitialPassword/ForcedChange/Role/Departmentไม่เปลี่ยน; SingleActiveDialog/FloatingMenu/ค้นหา/แก้ไข/Resetยังคงเดิม. ผู้ใช้เลือกบัญชีทดสอบและดำเนินการลบเองเท่านั้น.
+
+### RULES APPLIED / NOT MODIFIED / Pending Decisions / Remaining Issues / NEXT TASK
+
+AGENTS.md + fitm-intern-workflow + latestuserpolicy / scopedDeletion / User-ownedtesting. ไม่แก้Schema/Models/Environment/DDL/AuditหรือRetentiontables/Week1Approval/Authentication/RBAC/Lifecyclelogic ไม่แก้ข้อมูลหรือลบบัญชีจริง ไม่Commit/Push ไม่สำรวจRepositoryทั้งหมด.
+
+**Pending Decisions / Blockers:** ไม่มีSchema/Approvaldecisionค้างในขอบเขตนี้ ข้อเสนอRound8ถูกยกเลิก. **Remaining Issues:** ยังไม่ได้ทดสอบDeletion/runtime/locks/storage/rollback/UI; สิ่งที่ต้องเก็บรักษาจะยังปฏิเสธการลบตามguards ไม่ข้ามเพื่อให้ลบได้. ไม่อ้างผล8/8Lifecycleเป็นDeletionacceptance.
+
+**NEXT TASK:** รอผลManualAcceptanceรอบ8.1จากผู้ใช้และแก้เฉพาะปัญหายืนยัน ไม่พัฒนาคำขอ/Approvalหรือโมดูลถัดไปเอง. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+---
+
+## HISTORICAL HANDOFF — F07 Round 8: Teacher Account Deletion — 27 November 2026 — SUPERSEDED BY ROUND 8.1
+
+**Asia/Bangkok · PARTIAL IMPLEMENTATION — REQUEST SCHEMA PENDING · FINAL STATUS: PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน tests/API/DB/browser/build/lint/typecheck/syntax checks/automated validation/health checks. อ่าน Source/Diff/Git เท่านั้น; ไม่แก้หรือลบบัญชีจริง ไม่ Apply DDL/แก้ Schema/Models/.env/Database Role ไม่ Commit/Push. Baseline รอบนี้ Working Tree สะอาด **0 Modified / 0 Untracked / 0 Deleted**; หลังแก้ **9 Modified / 0 Untracked / 0 Deleted**. งานและประวัติเดิมคงอยู่ ไม่มี Reset/Revert/Undo/Restore/Stash/Clean.
+
+### User evidence / current scope
+
+ผู้ใช้ยืนยันในคำสั่ง Round8 ว่า **ระบบเปิด–ปิดบัญชีผ่าน8/8แล้ว**; เป็นผลผู้ใช้ ไม่ใช่ Codex ทดสอบ. รักษา Shared Teacher Lifecycle, Staff/Admin status services, Central Hold, Password/Session policy และ UI เปิดเขียว/ปิดส้มจาก Source ปัจจุบันทั้งหมด. ข้อมูล Round7.3 ด้านล่างเป็นประวัติ; ข้อความที่เคยระบุบังคับไป Recovery แยกไม่ใช่สถานะของ Shared Lifecycle ใน Source ปัจจุบัน.
+
+ผู้ใช้ยืนยัน Staff Profile/Audit DDL ติดตั้งแล้ว และ Backend Restart/เชื่อมต่อ PostgreSQL สำเร็จจากรอบก่อน; ไม่ Apply ซ้ำ. รอบ8แทนนโยบายเดิมที่ Staff ลบถาวรโดยใช้ Retention Clearance: **Staff ส่งคำขอเท่านั้น; Super Admin เป็นผู้ลบ ทั้งจากคำขอและลบตรง ไม่ต้องสร้าง Clearance เพิ่ม**. ไม่ลบ Retention/Audit tables หรือประวัติ.
+
+### Source findings / root cause ของช่องว่าง Deletion
+
+- `staffTeachers.service.js` เดิมมี destroy path ใน remove หลัง Clearance; UI มี DELETE confirmation. ขัดกับนโยบาย Round8 จึงต้องปิดทั้ง UI/Service ไม่ใช่เปลี่ยนชื่อปุ่มอย่างเดียว.
+- `superAdminDeletion.service.js` มี Deletion preflight/password/If-Match/transaction/Admin Audit เดิม ใช้ซ้ำได้ แต่เดิมไม่ได้บังคับ Teacher native inactive และตรวจหลักผ่าน FK/Storage; เพิ่มการใช้ Teacher inspector เดิมเพื่อครอบคลุม UUID/JSON/history/rules/visibility โดยไม่สร้างระบบลบใหม่.
+- Source Schema ที่เกี่ยวข้องไม่มี Model คำขอลบบัญชี. `superAdminApproval.service.js` ใช้ CoopRequest/CoopRequestReview, review stages และ activation gate ที่ปิดอยู่ ไม่ใช่ Generic Approval Queue; ไม่เปิด gate/แก้ Approval ของ Week1.
+- `staffAccountAuditLog.model.js` กับ `staffTeacherAuditIntegrity.js` จำกัด action/reason ด้วย CHECK และ append-only; request_id เป็น correlation ของ mutation ไม่ใช่ Approval request entity. `staffTeacherRetentionClearance.model.js` เป็นหลักฐาน Clearance ไม่รองรับ pending/rejected/requester/reason. ไม่เปลี่ยน CHECK/ใช้ DELETE_TEACHER ปลอมเป็นส่งคำขอ และไม่ซ่อนสถานะคิวไว้ใน JSON Audit. ไม่ query Schema ของ DB จริงระหว่างพัฒนา; ข้อเสนอยึด Models/Schema definitions ใน Source.
+
+### Completed implementation / workflow ที่รักษา
+
+1. Staff: ชื่อปุ่ม Detail/Floating Action Menu เป็น **ส่งคำขอลบบัญชี**; disabled พร้อมข้อความว่ารออนุมัติ Schema และยังส่งไม่ได้. นำ confirmation/DELETE handler เดิมออกโดยคง Shared Dialog/Reset/Deactivate/Reactivate/Dirty state. ไม่แสดงสถานะส่งสำเร็จหรือ pending ปลอม.
+2. Staff DELETE compatibility endpoint ยังคง live auth/scope/target checks แล้วปฏิเสธ403 `STAFF_TEACHER_DELETE_FORBIDDEN`; out-of-scope404. Service ไม่มี destroy หรือ mutation path แม้เรียก API เก่าโดยตรง. Deletion-plan คืน allowed=false/request_available=false; lifecycle เปลี่ยนเฉพาะข้อความ delete_reason ไม่แตะเงื่อนไขเปิด–ปิด.
+3. Super Admin direct delete ใช้ endpoint/UI เดิมได้โดยไม่ต้องมี Staff request/Retention Clearance. Teacher ต้อง native inactive และไม่ใช่ Head/anyAdmin membership แม้ membership ปิดอยู่. คง accounts.read/accounts.write/accounts.status/permissions.write/password/confirmed/confirm_identifier/If-Match/self/governance เดิม; ไม่ขยายสิทธิ์.
+4. Reuse Teacher inspector ใน Admin-only mode: ไม่มี Clearance/Staff Audit readiness gate แต่คง FKจริงรวมcomposite/Model FK completeness/UUID+JSON application references/history/Google identity/RLS visibility/Delete Trigger+Rule/Private files. Audit/tombstone/Retention tables เป็น retained resources ไม่ purge เพื่อให้ลบได้. ข้อมูล/สิทธิ์อ่าน/Schema/Storage ที่ยืนยันไม่ได้ปฏิเสธการลบ. เป็น conservative preflight ตาม Source และ visible DB dependencies ไม่อ้างว่าได้ตรวจข้อมูลจริงแล้ว.
+5. DELETE recheck ภายใน privileged transaction + locks เดิม; session tombstone cutoff/version, Teacher destroy, governance และ AdminAuditLog commit/rollback ร่วมกัน. UUID target อยู่ใน Audit หลังลบ ไม่มี Cascade/SET NULL/unlink/ไฟล์ cleanup/Password หรือ Role mutation. Actor อื่นใช้ Deletion เดิม. Admin UI อธิบายเงื่อนไข inactive/Head/Admin/no Clearance ใน preflight เดิม.
+
+### Historical Schema proposal — CANCELLED BY USER, 28 November 2026 — NOT IMPLEMENTED / NOT APPLIED
+
+**CANCELLED — ไม่ต้องอนุมัติหรือเพิ่มตารางนี้ตามคำสั่ง Round8.1. ข้อเสนอเก่า:** เพิ่มตาราง `teacher_account_deletion_requests` เพียงตารางเดียว ก่อนเพิ่ม Model/Schema/DDL หรือเปิดเส้นทางส่งคำขอและพิจารณา. ยังไม่สร้างไฟล์ DDL หรือรันการเปลี่ยนฐานข้อมูลใด ๆ. ไม่เสนอระบบ Generic Approval ใหม่และไม่แก้ Schema ของ CoopRequest/Retention/Staff Audit.
+
+| ข้อมูลขั้นต่ำ | ข้อเสนอ |
+| --- | --- |
+| id | UUID primary key, server-generated |
+| target_id | UUID ของ Teacher; **ไม่มี FK ไป teachers** เพื่อให้คำขออยู่หลังลบ |
+| department | Department snapshot ตอนส่ง; scope ตรวจจาก live Staff/Teacher ฝั่ง Server |
+| target_snapshot | JSONB allowlist: UUID/ชื่อ/อีเมล/ภาค เพื่อแสดงเป้าหมายย้อนหลังหลังลบ; เก็บข้อมูลส่วนตัวเท่าที่หน้าคำขอต้องใช้ ไม่เก็บ password/hash/token/private path |
+| requested_by | UUID FK department_staffs(id) ON DELETE/UPDATE RESTRICT; ทำให้ตรวจผู้ส่งย้อนหลังได้ |
+| reason | ข้อความ Trim ไม่ว่าง จำกัด1000ตัวอักษร |
+| status | pending / approved / rejected; default pending พร้อม CHECK |
+| reviewed_by / reviewed_at / decision_reason | UUID FK super_admins(id) RESTRICT + timestamp + เหตุผลพิจารณา; pending ต้องไม่มีผู้พิจารณา/เวลา, terminal ต้องมี; reject ต้องมีเหตุผลไม่ว่าง |
+| version / created_at / updated_at | integer>=1 สำหรับ concurrency และ timestamps จาก Server |
+| Indexes / constraints | partial UNIQUE(target_id) WHERE status='pending' ป้องกันคำขอซ้ำพร้อมกัน; index(status,created_at,id), index(department,created_at,id). คำขอ/target snapshot/requester/reason immutable; pending เปลี่ยน terminal ครั้งเดียว และห้าม DELETE/TRUNCATE request history |
+
+**Workflow หลังได้รับอนุมัติ Schema (ยังไม่ได้พัฒนา):** Staff live auth/exact department/Head+Admin checks → reason+target confirmation → insert pending atomic ภายใต้ ADMIN_LOCK/target lock; unique conflict409 ไม่มีส่งซ้ำ. ไม่จำเป็นต้องปิดบัญชีก่อนส่งคำขอ แต่ต้อง inactive ก่อน Admin อนุมัติลบ. Staff เห็นรายการ/สถานะเฉพาะภาคปัจจุบัน; ภาคเปลี่ยนให้ปฏิเสธการพิจารณาแล้วโหลด/reviewใหม่ ไม่ใช้ snapshot แทน live scope. Super Admin list/count อ่านคำขอจากตารางเดียวกันภายใต้ accounts.read และสิทธิ์ลบเดิม; ไม่ใช้จำนวน CoopRequest เป็นจำนวนคำขอลบ.
+
+Admin approve: preflight รวม request version + target deletion version → password/confirmed/If-Match → lock/re-authorize/recheck → เรียก Deletion operation ภายใน transaction **เดียวกัน** (แยก transaction-local operation จาก wrapper เดิมเมื่อลงมือรอบถัดไป ไม่เรียก remove ที่เปิด nested transaction) → ลบ Teacherทันที + set approved/reviewed_by/time + Admin Audit account.delete ที่มี request_id/requested_by/reviewed_by → commit. ลบไม่ได้ให้ rollback และคง pending ไม่สร้าง approved ที่ยังไม่ได้ลบ. Reject ใช้สิทธิ์/password/versionเดิม + เหตุผล → set rejected + Admin Audit; ไม่ลบ/เปลี่ยนสถานะบัญชี. ไม่บันทึก Staff mutation audit โดยปลอม Admin เป็น Staff; ตัวคำขอเก็บ submission receipt ถาวร ส่วน Admin action ใช้ Admin Audit เดิม.
+
+Direct Admin delete ยังไม่มี request ได้; หากมี pending ต้อง finalize คำขอที่ตรงกันเป็น approved ใน transactionเดียวกันพร้อม receipt/admin actor เพื่อไม่ทิ้ง pending หลังtargetถูกลบ. Request table เป็น retained resource และไม่มี Teacher FK จึงต้อง exclude เฉพาะตารางนี้จาก generic UUID+JSON dependency blocker เมื่ออนุมัติพัฒนา; ไม่ exclude ประวัติสหกิจหรือข้อมูลธุรกิจอื่น. ไม่ต้องเพิ่ม Clearance table/นโยบายใหม่. UI reason/confirmation/draft/double-submit/pending+approved+rejected/admin queue+count และการตรวจผู้ส่ง/ผู้อนุมัติหลังลบต้องพัฒนาต่อหลังอนุมัติ Schema; **ยังไม่มี route/service/UI เหล่านี้ในรอบนี้**.
+
+### UPDATED FILES — 9 existing / added0 / deleted0
+
+- `backend/src/controllers/staffTeachers.controller.js`: public error code สำหรับ Staff delete403.
+- `backend/src/services/staffTeachers.service.js`: ปิด direct destroy และ plan compatibility; เปลี่ยนเฉพาะ delete reason ใน lifecycle payload.
+- `backend/src/services/staffTeacherDeletion.service.js`: reuse dependency inspector ใน Admin mode ไม่ใช้ Clearance/Staff Audit readiness.
+- `backend/src/services/superAdminDeletion.service.js`: ใช้ shared Teacher preflight/Inactive/Protected guards ใน Deletion เดิม.
+- `frontend/src/pages/staffTeachers.js`: disabled request action; ถอด Staff direct delete confirmation/callers ไม่แตะ activate/deactivate functions.
+- `frontend/src/department_staff/department_staff.html`: ป้าย request/ข้อความรอ Schema และถอดฟอร์ม DELETE เดิม.
+- `frontend/src/pages/superAdminManagement.js`: ข้อความ preflight เฉพาะ Teacher deletion.
+- `README.md`: contract/current partial state แทนคำแนะนำ Staff delete เดิม.
+- `HANDOFF_fitm-intern.md`: ผลงาน/ข้อเสนอขั้นต่ำ/ข้อจำกัด/Manual checklist; เก็บประวัติเดิมด้านล่าง.
+
+### Manual Acceptance Checklist — USER TO RUN / PENDING USER RESULTS
+
+1. Staff Detail/Menu แสดง “ส่งคำขอลบบัญชี” disabled พร้อมเหตุผล; ไม่มี DELETE confirmation/call หรือข้อความส่งสำเร็จ. Head/Admin ยังคงอ่านได้อย่างเดียว.
+2. ผู้ใช้ตรวจ APIเก่า DELETE Staff: normal same-department403, other-department404, unauthorized/session-expiredถูกปฏิเสธ; Teacher/control/audit ไม่มี mutation จากคำขอที่ถูกปฏิเสธ.
+3. Admin Teacher active: preflightปฏิเสธและ DELETE directก็ปฏิเสธ409 แม้ส่งIf-Match/passwordถูกต้อง; central disabledอย่างเดียวเมื่อnativeยังactiveไม่ผ่าน. Head/anyAdmin accountปฏิเสธ แม้inactive.
+4. Admin Teacher inactiveไม่มีประวัติ/ความสัมพันธ์/identity/รูป/ไฟล์ และไม่มี Clearance: reviewเป้าหมาย/พิมพ์identifier/password/If-Match → ลบจากAdminทันที; table reloadเดิมและAudit/tombstoneยังอยู่. ใช้เฉพาะบัญชีทดสอบที่ผู้ใช้จัดเตรียมและอนุญาตลบเอง.
+5. Admin Teacherที่มี FK/JSON snapshot/UUID history/Google identity/Storage/RLS/trigger/rule ที่ต้องรักษา: ไม่ลบ ไม่ Cascade/SET NULL/unlink. มีข้อมูลเพิ่มระหว่าง preflightกับconfirmต้องตรวจใหม่และปฏิเสธ.
+6. Admin wrong password/missingหรือstaleIf-Match/ไม่มีสิทธิ์/self/session-expiry/audit failure: transactionrollback ไม่มีTeacherหายโดยไม่มีAudit. Tokenเก่าใช้ไม่ได้หลังลบ.
+7. Regression เฉพาะจุดเชื่อม: Shared Dialog/Floating Menu ยังหนึ่งชุด; Staff reset/edit/search/page/summaryเดิม; Staff/Admin เปิด–ปิดบัญชีที่ผู้ใช้ยืนยัน8/8ยังทำงานเหมือนเดิม (ไม่ได้แก้ logicรอบนี้).
+8. **รอ Schema / ยังทดสอบไม่ได้:** Staff reason+confirmation/duplicatepending/3statuses, Admin queue+pendingcount/approve+delete/reject/directdeletewithpending และ requester+reviewer historyหลังลบ ไม่อ้างว่าเสร็จแล้ว.
+
+### RULES APPLIED / NOT MODIFIED / Remaining Issues / NEXT TASK
+
+AGENTS.md + fitm-intern-workflow / implementationเฉพาะDeletion / User-owned testing. ไม่แก้ Shared Lifecycle Service, Admin status/recovery, Staff activate/deactivate/reset policy, Role/Department/Email/Password, Week1 Approval activation, Schema/Models/Environment หรือRetained Audit/Retention tables. ไม่ลบบัญชีจริง ไม่สำรวจ Repository ทั้งหมด.
+
+**Pending Decisions / Blockers:** ส่วน Staff submission + Admin approval queue ต้องรออนุมัติ Schemaขั้นต่ำข้างต้นตามคำสั่งผู้ใช้ข้อ3 “หาก Schema เดิมไม่รองรับคำขอลบ ให้เสนอเฉพาะส่วนที่จำเป็นก่อนเปลี่ยน Schema”. ไม่ถาม confirmationสำหรับงานปกติและไม่ข้ามข้อจำกัดนี้. ไม่มีผลทดสอบรอบ8; dependency visibility/locks/storage/directdeleteต้องให้ผู้ใช้ตรวจจริง. ไม่ถือผล8/8 Lifecycleเป็นผลDeletion.
+
+**NEXT TASK:** รอการตัดสินใจ Schema และผลตรวจรับส่วนที่ทำแล้วจากผู้ใช้; เมื่ออนุมัติจึงพัฒนาเฉพาะคำขอลบ/Approvalตามproposal ไม่เริ่มโมดูลอื่นเอง. **FINAL STATUS: PENDING USER ACCEPTANCE.**
+
+---
+
 ## CURRENT HANDOFF — F07 Round 7.3: Staff / Super Admin Account Lifecycle — 27 November 2026
 
 **Asia/Bangkok · SOURCE IMPLEMENTED · RECOVERY NOT EXECUTED · FINAL STATUS: PENDING USER ACCEPTANCE**

@@ -166,7 +166,7 @@ function createStaffTeachersService(m = require('../models')) {
     return { row, admin, control, data: { id, department: row.department, status: row.status, is_department_head: row.is_department_head, has_admin_membership: admin, protected: protectedAccount,
       can_reset_password: !protectedAccount, can_deactivate: !protectedAccount && row.status === 'active', can_reactivate: canReactivate,
       reactivation_reason: reasons[reasonCode] || '', reactivation_code: reasonCode, account_control_condition: controlCondition,
-      can_delete: false, delete_reason: 'ต้องตรวจเงื่อนไขการลบและ Retention Clearance ล่าสุดก่อนยืนยัน', durable_audit_available: auditReady } };
+      can_delete: false, delete_reason: 'ต้องตรวจเงื่อนไขการลบจากข้อมูลล่าสุดก่อนยืนยัน', durable_audit_available: auditReady } };
   }
   async function lifecycle(claims, id) { return transaction(claims, async (tx, department) => (await lifecycleRow(id, department, tx)).data); }
   async function reactivate(claims, id, body, context) {
@@ -201,14 +201,14 @@ function createStaffTeachersService(m = require('../models')) {
       const plan = await deletionInspector.inspect(state, tx, true);
       if (!plan.allowed) throw Object.assign(new WorkflowError(plan.durable_audit_available
         ? 'ยังลบบัญชีไม่ได้ กรุณาตรวจเงื่อนไขและใช้การปิดใช้งานเพื่อเก็บประวัติ'
-        : 'ยังไม่พร้อมบันทึก Audit ของเจ้าหน้าที่ กรุณาให้ผู้ดูแลอนุมัติและติดตั้ง Staff Audit Schema ก่อนลบ', plan.durable_audit_available ? 409 : 503),
-      { code: plan.durable_audit_available ? 'STAFF_TEACHER_DELETE_UNAVAILABLE' : 'STAFF_AUDIT_NOT_READY', blockers: plan.blockers, checks: plan.checks });
+        : 'ยังไม่พร้อมบันทึก Audit ของเจ้าหน้าที่ กรุณาติดต่อผู้ดูแลระบบ', plan.durable_audit_available ? 409 : 503),
+        { code: plan.durable_audit_available ? 'STAFF_TEACHER_DELETE_UNAVAILABLE' : 'STAFF_AUDIT_NOT_READY', blockers: plan.blockers, checks: plan.checks });
       await durableAudit.requireReady(tx);
+      // Keep central enabled unchanged and retain the monotonic session tombstone.
       await passwordPolicy.revokeTeacherSessions(m, id, tx);
-      await audit(tx, claims, id, department, 'DELETE_TEACHER', ['deleted','sessions_revoked'], context,
-        { before: 'inactive', clearanceId: plan.clearance_id });
-      // No identity purge, SET NULL, cascade or physical file cleanup. All live
-      // dependencies have been checked again under locks; retain audit/tombstone.
+      await audit(tx, claims, id, department, 'DELETE_TEACHER', ['deleted','sessions_revoked'], context, { before: 'inactive' });
+      // Audit, revocation and deletion commit together. Never purge dependents,
+      // identity links, private files or retained Audit/Retention evidence.
       await state.row.destroy({ transaction: tx });
       return { id, deleted: true, preserved_audit: true, sessions_revoked: true,
         cleanup: { status: 'not_required', files_deleted: false }, retained_resources: plan.retained_resources };

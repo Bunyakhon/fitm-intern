@@ -4,10 +4,11 @@ const { QueryTypes } = require('sequelize');
 const storage = require('../config/storage');
 const quote = name => '"' + name.replace(/"/g, '""') + '"';
 
-// Staff-only preflight. All references/files are retained; no cleanup is authorized.
+// Shared conservative Teacher preflight. All references/files are retained.
+// Both roles use live dependency checks without a per-account clearance.
 function createStaffTeacherDeletionInspector(m, durableAudit) {
   const select = (sql, replacements, transaction) => m.sequelize.query(sql, { type: QueryTypes.SELECT, replacements, transaction });
-  async function inspect(state, transaction, locked = false) {
+  async function inspect(state, transaction, locked = false, { adminDeletion = false } = {}) {
     const { row, data } = state, id = row.id, blockers = [];
     const block = (kind, message, extra = {}) => {
       const previous = blockers.find(item => item.kind === kind && item.message === message);
@@ -16,7 +17,7 @@ function createStaffTeacherDeletionInspector(m, durableAudit) {
     };
     if (row.status !== 'inactive') block('status', 'ต้องปิดใช้งานบัญชีก่อนพิจารณาลบถาวร');
     if (data.protected) block('protected', 'บัญชีหัวหน้าภาควิชาหรือผู้ดูแลระบบอ่านได้เท่านั้น');
-    if (state.control?.enabled !== true) block('control', data.account_control_condition === 'central_hold'
+    if (!adminDeletion && state.control?.enabled !== true) block('control', data.account_control_condition === 'central_hold'
       ? 'มีการระงับจากส่วนกลาง เจ้าหน้าที่ไม่มีสิทธิ์ลบบัญชีนี้'
       : 'ยังยืนยันข้อมูลควบคุมบัญชีไม่ได้ ต้องให้ผู้ดูแลตรวจสอบก่อนลบ');
     const refs = await select(`SELECT con.oid::text AS id, con.convalidated, ns.nspname AS schema_name, c.relname AS table_name,
@@ -37,22 +38,20 @@ function createStaffTeacherDeletionInspector(m, durableAudit) {
     if (locked) {
       const tables = new Set(refs.map(r => `${quote(r.schema_name)}.${quote(r.table_name)}`));
       for (const c of appColumns) tables.add(`public.${quote(c.table_name)}`);
-      // The clearance revision covers even name-only/encrypted rows. Stabilize
-      // every covered application table until revision check + deletion commit.
+      // Stabilize application data and retained evidence until the final
+      // dependency recheck and deletion commit.
       const publicTables = await select(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='public' AND c.relkind IN ('r','p')`, {}, transaction);
       for (const table of publicTables) tables.add(`public.${quote(table.relname)}`);
       for (const table of retainedTables) if (columns.some(c => c.table_name === table)) tables.add(`public.${quote(table)}`);
       for (const table of [...tables].sort()) await m.sequelize.query(`LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE`, { transaction });
     }
-    const readiness = await durableAudit.ready(transaction);
-    if (!readiness.audit) block('audit', 'Staff Durable Audit ยังไม่พร้อม ต้องอนุมัติและติดตั้ง Schema พร้อมข้อกำหนด Append-only');
+    const readiness = adminDeletion ? null : await durableAudit.ready(transaction);
+    if (!adminDeletion && !readiness.audit) block('audit', 'Staff Durable Audit ยังไม่พร้อม ต้องอนุมัติและติดตั้ง Schema พร้อมข้อกำหนด Append-only');
     const [visibility] = await select(`SELECT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE c.relrowsecurity AND (n.nspname='public' OR c.oid IN (SELECT conrelid FROM pg_constraint
         WHERE contype='f' AND confrelid=to_regclass('public.teachers')))) AS restricted`, {}, transaction);
     if (visibility.restricted) block('schema', 'มีข้อจำกัดการมองเห็นข้อมูลที่ยังยืนยันความสัมพันธ์ทั้งหมดไม่ได้');
-    const clearanceId = readiness.retention && !visibility.restricted && state.control?.enabled === true ? await durableAudit.clearance(id, transaction) : null;
-    if (!clearanceId) block('retention', 'ต้องมี Retention Clearance ตรงกับบัญชีและข้อมูลปัจจุบัน หากมีข้อมูลเปลี่ยนหลังตรวจ ต้องให้ผู้ดูแลทบทวนใหม่');
     // Registered Model attributes include associations and schemaIntegrity;
     // absent FKs do not turn an application relationship into an orphan-safe row.
     const expected = [];
@@ -123,14 +122,14 @@ function createStaffTeacherDeletionInspector(m, durableAudit) {
     const checks = [
       ['status','บัญชีปิดใช้งานแล้ว',['status']], ['protected','อยู่ในขอบเขตและไม่ใช่บัญชีที่ได้รับการป้องกัน',['protected']],
       ['control','ข้อมูลควบคุมบัญชีไม่มีการระงับที่เจ้าหน้าที่ปลดไม่ได้',['control']],
-      ['audit','Durable Audit พร้อมใช้งาน',['audit']], ['retention','มี Retention Clearance ตรงกับสถานะปัจจุบัน',['retention']],
+      ['audit','Durable Audit พร้อมใช้งาน',['audit']],
       ['schema','ยืนยัน Schema และข้อกำหนดการลบ',['schema','trigger']],
       ['dependencies','ไม่มีความสัมพันธ์ ประวัติ หรือข้อมูลยืนยันตัวตนที่ต้องเก็บ',['relationship','identity','application','snapshot']],
       ['storage','ไม่มีรูปหรือไฟล์ส่วนตัวที่ต้องเก็บ',['storage']],
-    ].map(([kind, label, kinds]) => ({ kind, label, passed: !blockers.some(item => kinds.includes(item.kind)),
+    ].filter(([kind]) => !adminDeletion || !['control','audit'].includes(kind)).map(([kind, label, kinds]) => ({ kind, label, passed: !blockers.some(item => kinds.includes(item.kind)),
       reasons: blockers.filter(item => kinds.includes(item.kind)).map(item => item.message) }));
-    return { id, department: row.department, status: row.status, allowed: blockers.length === 0, durable_audit_available: readiness.audit,
-      clearance_id: clearanceId, checks, blockers, cleanup: { status: 'not_started', files_deleted: false },
+    return { id, department: row.department, status: row.status, allowed: blockers.length === 0, ...(adminDeletion ? {} : { durable_audit_available: readiness.audit }),
+      checks, blockers, cleanup: { status: 'not_started', files_deleted: false },
       retained_resources: ['revocation_tombstone','admin_audit','staff_audit','retention_clearance','private_bytes_if_staged'], recommendation: blockers.length ? 'deactivate' : null };
   }
   return { inspect };

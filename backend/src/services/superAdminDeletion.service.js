@@ -7,6 +7,7 @@ const TABLES = { student: 'students', teacher: 'teachers', department_staff: 'de
 const quote = value => '"' + value.replace(/"/g, '""') + '"';
 function createSuperAdminDeletion({ models: m, privileged, detail, expected, audit, protectGovernance, notSelf }) {
   const db = m.sequelize;
+  const teacherInspector = require('./staffTeacherDeletion.service').createStaffTeacherDeletionInspector(m);
   const select = (sql, replacements, transaction) => db.query(sql, { type: QueryTypes.SELECT, replacements, transaction });
   function table(type) { if (!Object.hasOwn(TABLES, type)) p.fail('ประเภทบัญชีไม่ถูกต้อง'); return TABLES[type]; }
   async function references(type, transaction) {
@@ -86,7 +87,11 @@ function createSuperAdminDeletion({ models: m, privileged, detail, expected, aud
           blockers.push({ kind: 'schema', message: `ยังยืนยัน Foreign Key ตาม Model ของ ${sourceName}.${field} ไม่ได้ ปฏิเสธการลบโดยไม่เปลี่ยน Schema` });
       }
     }
-    if (type === 'teacher' && current.row.is_department_head) blockers.push({ kind: 'role', message: 'บัญชียังเป็นหัวหน้าภาค ต้องถอดบทบาทผ่าน Workflow ที่รองรับก่อน' });
+    if (type === 'teacher') {
+      const teacherPlan = await teacherInspector.inspect({ row: current.row, control: current.control,
+        data: { protected: !!current.row.is_department_head || !!current.grant } }, transaction, locked, { adminDeletion: true });
+      for (const item of teacherPlan.blockers) if (!blockers.some(existing => existing.message === item.message)) blockers.push(item);
+    }
     if (type === 'student' && (current.row.advisor_teacher_id || current.row.coop_advisor_teacher_id)) blockers.push({ kind: 'relationship', message: 'บัญชีนักศึกษายังมีการมอบหมายอาจารย์ที่ปรึกษา เก็บความสัมพันธ์เดิมไว้และใช้การระงับบัญชีแทนการลบ' });
     for (const ref of refs) {
       const join = ref.columns.map((column, index) => `c.${quote(column)}=p.${quote(ref.targets[index])}`).join(' AND ');
