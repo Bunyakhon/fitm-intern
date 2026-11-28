@@ -79,6 +79,7 @@ app.use("/api/mentors", mentorRoutes);
 app.use("/api/mentor-verification", mentorVerificationRoutes);
 app.use("/api/coop-requests", coopRequestRoutes);
 app.use("/api/job-submissions", jobSubmissionRoutes);
+app.use('/api/company-management', require('./routes/companyManagement.routes').createCompanyManagementRouter());
 app.use("/api/staff/auth", staffAuthRoutes);
 app.use("/api/staff", createRoleWorkflowRouter("department_staff"));
 app.use("/api/teachers", createRoleWorkflowRouter("teacher"));

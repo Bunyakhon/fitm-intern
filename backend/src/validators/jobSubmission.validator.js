@@ -19,14 +19,9 @@ const JOB_POSTING_FIELDS = new Set([
   "workDaysPerWeek",
   "workModes",
 ]);
-const TOP_LEVEL_FIELDS = new Set(["company", "jobPostings", "captchaToken"]);
-const JOB_CATEGORIES = new Set([
-  "information_technology",
-  "business",
-  "design",
-  "engineering",
-  "other",
-]);
+const TOP_LEVEL_FIELDS = new Set(["company", "jobPostings", "captchaToken", "submissionKey"]);
+const { JOB_CATEGORIES: CATEGORY_VALUES } = require('../constants/jobCategories');
+const JOB_CATEGORIES = new Set(CATEGORY_VALUES);
 const WORK_MODES = new Set(["onsite", "work_from_home", "hybrid"]);
 
 class JobSubmissionValidationError extends Error {
@@ -207,7 +202,7 @@ function normalizeCompany(company, collector) {
   };
 }
 
-function normalizeJobPosting(jobPosting, index, collector) {
+function normalizeJobPosting(jobPosting, index, collector, existingCategory) {
   const path = `jobPostings[${index}]`;
   if (!isPlainObject(jobPosting)) {
     collector.add(path, "must be an object");
@@ -229,7 +224,8 @@ function normalizeJobPosting(jobPosting, index, collector) {
     64,
     collector,
   );
-  if (category !== undefined && !JOB_CATEGORIES.has(category)) {
+  const categoryIsAllowed = category !== undefined && (JOB_CATEGORIES.has(category) || category === existingCategory);
+  if (category !== undefined && !categoryIsAllowed) {
     collector.add(`${path}.category`, "is not a supported category");
   }
   const description = requiredText(
@@ -276,7 +272,7 @@ function normalizeJobPosting(jobPosting, index, collector) {
       workDaysPerWeek,
       workModes,
     ].some((value) => value === undefined) ||
-    !JOB_CATEGORIES.has(category)
+    !categoryIsAllowed
   ) {
     return undefined;
   }
@@ -303,6 +299,9 @@ function validateJobSubmissionPayload(body) {
     ]);
   }
   rejectUnknownFields(body, TOP_LEVEL_FIELDS, "", collector);
+  const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.toLowerCase() : '';
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(submissionKey))
+    collector.add('submissionKey', 'must be a random UUID v4 retained for retries');
   const company = normalizeCompany(body.company, collector);
   const captchaToken = requiredText(
     body.captchaToken,
@@ -340,7 +339,37 @@ function validateJobSubmissionPayload(body) {
     },
     jobPostings,
     captchaToken,
+    submissionKey,
   };
+}
+
+// Reuse exactly the recruitment field rules for authenticated company editors.
+function validateCompanyProfilePayload(body, email) {
+  const collector = createCollector();
+  if (!isPlainObject(body)) throw new JobSubmissionValidationError([{ path: "company", message: "must be an object" }]);
+  rejectUnknownFields(body, new Set([...COMPANY_FIELDS].filter(key => key !== "email")), "company", collector);
+  const company = normalizeCompany({ ...body, email }, collector);
+  collector.throwIfAny();
+  return { ...company, normalizedName: normalizeCompanyName(company.name) };
+}
+
+function validateJobPostingsPayload(jobs) {
+  const collector = createCollector();
+  if (!Array.isArray(jobs) || jobs.length < 1 || jobs.length > MAX_JOB_POSTINGS_PER_SUBMISSION) {
+    throw new JobSubmissionValidationError([{ path: "jobPostings", message: "must contain between 1 and 10 items" }]);
+  }
+  const normalized = jobs.map((job, index) => normalizeJobPosting(job, index, collector));
+  collector.throwIfAny();
+  return normalized;
+}
+
+// existingCategory must come from the owned, locked database row, never a client
+// field. Unchanged legacy values survive edits; changed categories use the list.
+function validateJobPostingUpdatePayload(job, existingCategory) {
+  const collector = createCollector();
+  const normalized = normalizeJobPosting(job, 0, collector, existingCategory);
+  collector.throwIfAny();
+  return normalized;
 }
 
 module.exports = {
@@ -349,4 +378,7 @@ module.exports = {
   WORK_MODES,
   JobSubmissionValidationError,
   validateJobSubmissionPayload,
+  validateCompanyProfilePayload,
+  validateJobPostingsPayload,
+  validateJobPostingUpdatePayload,
 };

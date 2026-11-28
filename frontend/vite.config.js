@@ -24,6 +24,7 @@ export default defineConfig({
         studentCoop: fileURLToPath(new URL('./src/student_coop/student_coop.html', import.meta.url)),
         mentorVerifyUser: fileURLToPath(new URL('./src/mentor_coop/mentor_verify_user.html', import.meta.url)),
         recruitStudent: fileURLToPath(new URL('./src/recruit_student/recruit_student.html', import.meta.url)),
+        companyManagement: fileURLToPath(new URL('./src/company_management/company_management.html', import.meta.url)),
         recruitVerifyEmail: fileURLToPath(new URL('./src/recruit_student/recruit_verify_email.html', import.meta.url)),
       },
     },

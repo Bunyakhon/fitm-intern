@@ -1,4 +1,5 @@
 import { revealNavigationItem } from "../ui/navigationScroll.js";
+import { populateJobCategorySelect } from '../data/jobCategories.js';
 import { createMentorStatusSync } from "./studentMentorSync.js";
 import { mountTopicExams } from './coopTopicExams.js';
 import { studentTopicExamView } from './studentCoopProjectView.js';
@@ -2438,6 +2439,8 @@ let jobBrowserSequence = 0;
 let jobBrowserPage = 1;
 let jobBrowserLoading = false;
 const jobBrowserForm = document.getElementById("jobBrowserForm");
+const jobCategoryFilter = jobBrowserForm?.elements.namedItem('category');
+if (jobCategoryFilter) populateJobCategorySelect(jobCategoryFilter, { includeLegacy: true });
 const jobBrowserResults = document.getElementById("jobBrowserResults");
 const jobBrowserMessage = document.getElementById("jobBrowserMessage");
 const jobBrowserPrevious = document.getElementById("jobBrowserPrevious");

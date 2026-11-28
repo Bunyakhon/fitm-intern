@@ -1,4 +1,10 @@
 // Current PostgreSQL-only constraints and history guards. No migration ledger or runner.
+const { READABLE_JOB_CATEGORIES } = require('../constants/jobCategories');
+const jobCategoryCheck =
+  'CHECK ((category)::text = ANY (ARRAY[' +
+  READABLE_JOB_CATEGORIES.map(value => "'" + value.replace(/'/g, "''") + "'::text").join(', ') +
+  ']))';
+
 module.exports = {
   "constraints": [
     { table_name: 'coop_academic_periods', name: 'coop_academic_periods_values', type: 'c', definition: 'CHECK (academic_year BETWEEN 1 AND 9999 AND semester IN (1,2))' },
@@ -140,7 +146,7 @@ module.exports = {
       "table_name": "job_postings",
       "name": "job_postings_category_check",
       "type": "c",
-      "definition": "CHECK (((category)::text = ANY (ARRAY[('information_technology'::character varying)::text, ('business'::character varying)::text, ('design'::character varying)::text, ('engineering'::character varying)::text, ('other'::character varying)::text])))",
+      "definition": jobCategoryCheck,
       "key_count": 1
     },
     {

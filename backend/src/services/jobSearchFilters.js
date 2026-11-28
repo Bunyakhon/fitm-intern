@@ -1,4 +1,5 @@
 const { Op, fn, col, where } = require("sequelize");
+const { READABLE_JOB_CATEGORIES } = require('../constants/jobCategories');
 
 // Search aliases only: never stored categories, required skills or NLP features.
 const SPECIALIZATIONS = {
@@ -19,7 +20,7 @@ const SPECIALIZATIONS = {
   ui_ux: ["ui/ux", "ui", "ux", "digital design", "graphic", "motion", "ออกแบบดิจิทัล"],
   other: [], // This option means the stored broad category, not inferred leftovers.
 };
-const CATEGORIES = ["information_technology", "business", "design", "engineering", "other"];
+const CATEGORIES = READABLE_JOB_CATEGORIES;
 const normalizeProvince = value => {
   const name = String(value ?? "").trim().replace(/^(?:จังหวัด\s*|จ\.\s*)/u, "").trim();
   return ["กรุงเทพ", "กรุงเทพฯ", "กทม", "กทม."].includes(name) ? "กรุงเทพมหานคร" : name === "ทุกจังหวัด" ? "" : name;

@@ -9,7 +9,19 @@ class CaptchaVerificationError extends Error {
     this.name = "CaptchaVerificationError";
     this.status = status;
     this.category = category;
+    this.code = category === 'expired_or_duplicate' ? 'CAPTCHA_EXPIRED_OR_USED'
+      : ['missing_token', 'invalid_token_shape', 'verification_failed', 'claim_mismatch'].includes(category) ? 'CAPTCHA_INVALID'
+        : 'CAPTCHA_UNAVAILABLE';
   }
+}
+
+// Public widget configuration contains only the action, never the secret/key.
+// One source for the widget and Siteverify avoids drift after a backend deploy.
+function getPublicRecruitmentCaptchaConfig() {
+  const action = process.env.TURNSTILE_EXPECTED_ACTION || null;
+  if (action !== null && !/^[a-zA-Z0-9_-]{1,32}$/.test(action))
+    throw new CaptchaVerificationError('CAPTCHA configuration is unavailable', 503, 'invalid_configuration');
+  return { action };
 }
 
 function normalizeCaptchaToken(token) {
@@ -81,15 +93,18 @@ async function verifyTurnstileToken(token, requestContext = {}, options = {}) {
       );
     }
     if (!result || result.success !== true) {
+      const duplicate = Array.isArray(result?.['error-codes']) && result['error-codes'].includes('timeout-or-duplicate');
+      if (Array.isArray(result?.['error-codes']) && result['error-codes'].some(code => ['missing-input-secret', 'invalid-input-secret', 'internal-error'].includes(code)))
+        throw new CaptchaVerificationError('CAPTCHA verification is unavailable', 503, 'provider_configuration_or_error');
       throw new CaptchaVerificationError(
-        "CAPTCHA verification failed",
+        duplicate ? 'การยืนยันหมดอายุหรือถูกใช้แล้ว กรุณายืนยันความปลอดภัยใหม่' : "CAPTCHA verification failed",
         403,
-        "verification_failed",
+        duplicate ? 'expired_or_duplicate' : "verification_failed",
       );
     }
 
     const expectedHostname = process.env.TURNSTILE_EXPECTED_HOSTNAME;
-    const expectedAction = process.env.TURNSTILE_EXPECTED_ACTION;
+    const expectedAction = getPublicRecruitmentCaptchaConfig().action;
     if (
       (expectedHostname && result.hostname !== expectedHostname) ||
       (expectedAction && result.action !== expectedAction)
@@ -121,4 +136,5 @@ async function verifyTurnstileToken(token, requestContext = {}, options = {}) {
 module.exports = {
   CaptchaVerificationError,
   verifyTurnstileToken,
+  getPublicRecruitmentCaptchaConfig,
 };

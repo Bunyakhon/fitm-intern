@@ -42,6 +42,10 @@ function normalizeError(error) {
 
   const normalized = new Error(message);
   normalized.status = status;
+  // Preserve transport classification without retaining Axios config/request
+  // objects, which may contain credentials or the complete form payload.
+  if (["ECONNABORTED", "ETIMEDOUT", "ERR_NETWORK", "ERR_CANCELED", "ERR_BAD_RESPONSE", "ERR_BAD_REQUEST"].includes(error?.code))
+    normalized.code = error.code;
   normalized.data = response?.data ?? null;
   const retryAfter = response?.headers?.["retry-after"];
   if (retryAfter != null) normalized.retryAfter = retryAfter;

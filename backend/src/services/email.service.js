@@ -45,9 +45,9 @@ function getRequiredSmtpConfig() {
   };
 }
 
-function createTransporter() {
+function createTransporter(overrides = {}) {
   const { transporter } = getRequiredSmtpConfig();
-  return nodemailer.createTransport(transporter);
+  return nodemailer.createTransport({ ...transporter, ...overrides });
 }
 
 async function verifyEmailConnection() {
@@ -177,14 +177,34 @@ FITM Internship System`;
     <p>FITM Internship System</p>
   `;
   const { from, fromName } = getRequiredSmtpConfig();
-  const transporter = createTransporter();
-  return transporter.sendMail({
+  const transporter = createTransporter({ connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 10000 });
+  const delivery = await transporter.sendMail({
     from: `"${fromName}" <${from}>`,
     to,
     subject: COMPANY_VERIFICATION_SUBJECT,
     text,
     html,
   });
+  if (!Array.isArray(delivery.accepted) || !delivery.accepted.length)
+    throw Object.assign(new Error('Verification email was not accepted by SMTP'), { code: 'SMTP_RECIPIENT_NOT_ACCEPTED' });
+  return delivery;
+}
+
+async function sendCompanyManagementEmail({ to, links }) {
+  if (!to || !Array.isArray(links) || !links.length) throw new Error('Management email recipient and links required');
+  const base = new URL(process.env.FRONTEND_URL);
+  if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash)
+    throw new Error('Invalid company management frontend URL');
+  const entries = links.map(link => {
+    const url = new URL('/src/company_management/company_management.html', base);
+    url.hash = new URLSearchParams({ management_token: link.raw }).toString();
+    return { name: link.name, url: url.toString() };
+  });
+  const { from, fromName } = getRequiredSmtpConfig();
+  return createTransporter().sendMail({ from: `"${fromName}" <${from}>`, to,
+    subject: 'ลิงก์จัดการสถานประกอบการ | CWIE-IT CoopConnect',
+    text: `เลือกบริษัทที่ต้องการจัดการ แต่ละลิงก์ใช้ได้ครั้งเดียวภายใน 15 นาที โปรดเก็บลิงก์เป็นความลับ หากไม่ได้ขอให้ละเว้นอีเมลนี้\n\n${entries.map(item => `${item.name}\n${item.url}`).join('\n\n')}`,
+    html: `<p>เลือกบริษัทที่ต้องการจัดการ แต่ละลิงก์ใช้ได้ครั้งเดียวภายใน 15 นาที โปรดเก็บลิงก์เป็นความลับ</p><ul>${entries.map(item => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.name)}</a></li>`).join('')}</ul><p>หากไม่ได้ขอให้ละเว้นอีเมลนี้</p>` });
 }
 
 async function sendMentorReviewEmail({ to, token }) {
@@ -206,6 +226,7 @@ async function sendSupervisionEmail({ to, token }) {
 }
 
 module.exports = {
+  sendCompanyManagementEmail,
   sendSupervisionEmail,
   sendMentorReviewEmail,
   buildCompanyVerificationUrl,

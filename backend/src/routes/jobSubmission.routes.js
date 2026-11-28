@@ -16,6 +16,7 @@ const {
 function requireRecruitmentSubmissionEnabled(req, res, next) {
   if (!isRecruitmentSubmissionEnabled()) {
     return res.status(503).json({
+      code: 'RECRUITMENT_DISABLED', stage: 'availability', submissionState: 'not_recorded',
       message: "Recruitment submission is temporarily unavailable",
     });
   }
@@ -24,6 +25,11 @@ function requireRecruitmentSubmissionEnabled(req, res, next) {
 
 function createJobSubmissionRouter(dependencies = {}) {
   const router = express.Router();
+  router.get('/captcha-config', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(require('../services/captcha.service').getPublicRecruitmentCaptchaConfig()); }
+    catch { res.status(503).json({ code: 'CAPTCHA_UNAVAILABLE', message: 'ยังโหลดการตั้งค่าการยืนยันความปลอดภัยไม่ได้' }); }
+  });
   router.post(
     "/",
     requireRecruitmentSubmissionEnabled,
@@ -50,7 +56,7 @@ function createJobSubmissionRouter(dependencies = {}) {
       ) {
         return res
           .status(403)
-          .json({ message: "Resend origin is not allowed" });
+          .json({ code: 'RECRUITMENT_RESEND_ORIGIN', message: "Resend origin is not allowed" });
       }
       next();
     },

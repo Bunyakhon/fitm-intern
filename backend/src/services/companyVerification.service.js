@@ -189,10 +189,11 @@ async function getResendableCompanyVerification(
 
 // The browser holds an HttpOnly capability, never the email verification token.
 // Lock the submission so resends cannot race each other or verification.
-async function recoverCompanyVerification(submissionId, modelRegistry = models) {
+async function recoverCompanyVerification(submissionId, modelRegistry = models, { authorize } = {}) {
   const { sequelize, Company, JobSubmission } = modelRegistry;
   return sequelize.transaction(async (transaction) => {
     const submission = await JobSubmission.findByPk(submissionId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (authorize) await authorize(submission, transaction);
     if (!submission || submission.verification_status !== "pending_email_verification") {
       throw new CompanyVerificationError("Submission is no longer awaiting verification", 410);
     }

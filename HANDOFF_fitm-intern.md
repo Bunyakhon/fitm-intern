@@ -1,4 +1,1084 @@
-## CURRENT HANDOFF — F07 Round 8.1: Direct Teacher Account Deletion — 28 November 2026
+## CURRENT HANDOFF — O02 Server-side Pagination Hotfix — 28 November 2026
+
+**Asia/Bangkok · Source Implementation: IMPLEMENTED · Previous Page Size 5 Blocker: RESOLVED IN SOURCE · Runtime PG01–PG15: NOT TESTED / PENDING USER RESULTS**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Diff/Git Status/เนื้อหา UTF-8 เท่านั้น ไม่รัน Tests/Build/Lint/Typecheck/Syntax Check/Browser Automation/API Tests/Automated Validation/Health Checks. ไม่เชื่อมต่อ Database/API/Provider หรือ Apply SQL/Reset/Restart/Deploy.
+
+### Assigned scope / ROOT CAUSE
+
+ผู้ใช้อนุมัติ Backend/API Contract Changes เฉพาะ Pagination เพื่อให้ Company Job Table แสดง 5/หน้า แทนข้อห้ามแก้ Backend ในงาน CSS รอบก่อน. ก่อนแก้ `backend/src/services/companyManagement.service.js:69,75` รับเพียง `page/q/status` และกำหนด `limit=10`; Frontend ใช้ Numbered Pagination จริงแต่ไม่สามารถร้องขอ 5 ได้. รอบนี้แก้เฉพาะ Service Query Validation/Limit และ List Request กลาง ไม่เปลี่ยน Route/Controller/Session/Ownership หรือ UI. การอนุมัติ Source ไม่ได้อนุญาตให้ทดสอบ/แก้ DB.
+
+### BACKEND PAGINATION CHANGES / API QUERY PARAMETER CONTRACT / BACKWARD COMPATIBILITY
+
+- `GET /api/company-management/jobs`: เพิ่ม Optional Query Key `limit`. ต้องเป็น Decimal String จำนวนเต็ม 1–50; ไม่ส่งใช้ 10 เพื่อคง Consumer เดิม. รองรับ 5/50; ค่านอกช่วงปฏิเสธ ไม่ Clamp. Type/Trim/Regex/Range ตรวจค่าทั้งหมดก่อน `Number()`, ไม่ใช้ `parseInt`. Blank, Whitespace (รวม Trailing Newline), 0/Negative, Fraction, Exponent, Sign, Leading Zero, `5abc`, Array/Object ถูกปฏิเสธ.
+- `page`: Default 1, Guard Decimal String 1–999999 เดิม; เพิ่ม Trim Equality เพื่อไม่ยอมรับ Trailing Newline ผ่าน `$` Regex. `page` ผิดใช้ HTTP 400 `COMPANY_PAGE_INVALID`; `limit` ผิดใช้ HTTP 400 `COMPANY_LIMIT_INVALID` และข้อความไทยผ่าน `fail()`/Controller Error Contract `{code,message}` เดิม. Unknown Query Keys รวม Company ID ยังถูกปฏิเสธ. `q/status` Validation เดิมไม่เปลี่ยน.
+- Count หลัง Search/Status Filtering, `totalPages=Math.ceil(total/limit)`, Clamp Requested Page ตาม Total Pages เดิม, Offset `(page-1)*limit`, Sequelize Limit จริง. Sort เดิมมี Unique Tie-breaker แล้ว (`submitted_at DESC, id ASC`) จึงไม่แก้เพิ่ม. Dataset คงที่ใช้ลำดับเดียวกันทุกหน้า; ไม่มี Client Slice/All-record Fetch/Fake Rows/Counts.
+- Response Shape คง `{items,pagination:{page,pageSize,totalItems,totalPages}}`; `pageSize` คืน Limit ที่ใช้จริง ไม่มี Metadata ใหม่ที่ไม่จำเป็น. Empty ยังคง Returned Page 1/Total Pages 0/Items ว่าง และ UI ช่วง 0–0.
+
+### FRONTEND INTEGRATION / COMPANY OWNERSHIP PRESERVATION
+
+- เพิ่ม `JOBS_PAGE_SIZE=5` และส่ง `limit: JOBS_PAGE_SIZE` ใน URLSearchParams ของ `loadJobs()` จุดเดียว. อ่าน Callers จาก Source: Dashboard Boot, Numbered/Previous/Next, Search/Status Submit, Retry, Refresh หลัง Create/Edit/Withdraw ใช้ฟังก์ชันนี้ทั้งหมด. ไม่ต้องแก้ `companyManagement.api.js` เพราะ Wrapper ส่ง Query URL ต่ออยู่แล้ว.
+- รักษา Returned Metadata/Numbered Active Page/Ellipsis/Disabled Controls/Filter Persistence/Serial & Generation Guards เดิม. Search/Filter กลับหน้า 1; Create Refresh หน้า 1, Edit/Withdraw Refresh หน้าปัจจุบันและใช้ Page ที่ Backend Clamp เมื่อหน้าสุดท้ายหาย. เมื่อมีข้อมูลเพียงพอ ช่วงจะเป็น 1–5/6–10/11–15 ตาม Metadata จริง ไม่ Hardcode จำนวนรวม.
+- Count และ Rows ใช้ WHERE Object เดียวกัน `{company_id: company.id}` จาก `withSession()` ตาม Session จริง ร่วม Filter เดิม; ไม่รับ Company ID จาก Query. Controller Context Guard/HttpOnly Cookie/Authorization/Routes/Rate Limit ไม่เปลี่ยน. ไม่มีการขยายสิทธิ์จาก Pagination.
+
+### UPDATED FILES / baseline / RULES APPLIED / NOT MODIFIED
+
+Baseline **23 Modified + 18 Untracked entries** → หลังงาน **23 Modified + 18 Untracked entries** (Directory นับหนึ่ง Entry). แก้ 4 ไฟล์เดิม ไม่มีเพิ่ม/ลบใน Repository:
+
+- Untracked ที่อยู่ใน Baseline: `backend/src/services/companyManagement.service.js`, `frontend/src/pages/companyManagement.js`.
+- Documentation ที่ Modified อยู่แล้ว: `README.md`, `HANDOFF_fitm-intern.md`. README เปลี่ยนสถานะ Blocker เดิมเป็นแก้แล้วใน Source; เก็บ Handoff รอบก่อนเป็นประวัติ ไม่ทับงานค้างอื่น. อ่าน Diff เทียบ Snapshot ก่อนงานเฉพาะสอง Source Files ไม่ใช่ Automated Validation.
+
+ใช้ `AGENTS.md`/`.agents/skills/fitm-intern-workflow/SKILL.md`: Scoped Backend Pagination ที่ผู้ใช้อนุมัติ/No Questions/User-Owned Testing/Data Preservation/UTF-8. ไม่แก้ API Wrapper/Controller/Routes, Company Ownership/ID/Management Session/Context/Cookie/Rate Limit, SMTP/Magic Link/CAPTCHA/Email Verification/Idempotency/Staff Review, DB Schema/SQL/`.env`/Keys/Configuration/Flags, F07/Project Tracker/Dependencies. ไม่ Commit/Push/Reset/Revert/Restore/Stash/Clean.
+
+คง Notification Banner/Resend/Compact Table/Status Colors/Floating Menu/Sidebar/Email Wrap/Responsive Cards และ Modal Pointer Events/Header/Footer/Scrollable Body/Close/Cancel/Escape/Add-Remove 10/Live Summary/Focus/Cleanup/Critical Busy Guards. ไม่แก้ CSS/HTML รอบนี้.
+
+**Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE.**
+
+### MANUAL ACCEPTANCE CHECKLIST PG01–PG15
+
+ทุกข้อ **NOT TESTED / PENDING USER RESULTS**; ไม่มีผล Runtime ใหม่จากผู้ใช้ใน Task นี้. ผลสร้าง 2 ตำแหน่ง/เห็น 4 รายการใน Handoff ก่อนหน้าไม่ใช้แทนการทดสอบ Pagination หลายหน้า.
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| PG01 | Dashboard ไม่เกิน 5 รายการ/หน้า และทุก List Request ส่ง limit=5 | NOT TESTED |
+| PG02 | หน้าแรกแสดง 1–5 เมื่อมีอย่างน้อย 5 | NOT TESTED |
+| PG03 | หน้าสองแสดง 6–10 เมื่อมีข้อมูลเพียงพอ | NOT TESTED |
+| PG04 | หน้าสุดท้าย/Empty แสดงช่วงและจำนวนจริง | NOT TESTED |
+| PG05 | Numbered/Active Page/Ellipsis ทำงาน | NOT TESTED |
+| PG06 | Previous/Next/Loading Disabled States ถูกต้อง | NOT TESTED |
+| PG07 | Search/Status ครอบคลุมทุกหน้าและ Filtered Total ตรง | NOT TESTED |
+| PG08 | Submit Search/Filter กลับหน้า 1 และคง Filter เมื่อเปลี่ยนหน้า | NOT TESTED |
+| PG09 | Dataset คงที่/Submitted Time เท่ากัน ไม่มีรายการซ้ำหรือหายข้ามหน้า | NOT TESTED |
+| PG10 | Total Count และรายการ Scope บริษัทเดียวกันตาม Session | NOT TESTED |
+| PG11 | ไม่ส่ง limit ใช้ 10; ส่ง limit=1/5/50 คืน Metadata ตามจริง | NOT TESTED |
+| PG12 | Invalid page/limit/เกิน 50/Blank/5abc/Fraction/Array/Whitespace คืน 400 ตาม Contract | NOT TESTED |
+| PG13 | Create/Edit/Withdraw Refresh และ Clamp หน้าที่ไม่มีข้อมูลถูกต้อง | NOT TESTED |
+| PG14 | Company ID Query ถูกปฏิเสธ ไม่มีข้อมูลบริษัทอื่น | NOT TESTED |
+| PG15 | Banner/Resend/Table/Responsive/Menu/Modal/CAPTCHA/Idempotency เดิมไม่เสียหาย | NOT TESTED |
+
+### PENDING DECISIONS / BLOCKERS / LIMITATIONS / NEXT TASK
+
+Blocker 5/หน้าจากงานก่อน **แก้แล้วใน Source**; ไม่อ้างว่าทดสอบสำเร็จ. ไม่มี Policy Decision ใหม่หรือ Source Blocker. Runtime/Invalid Query/หลายหน้า/Ownership Isolation/Backward Compatibility/Regression ยังรอผู้ใช้ตรวจ. ต้องใช้ Frontend และ Backend Source รอบนี้ร่วมกัน เพราะ Backend รุ่นเดิมปฏิเสธ `limit` ด้วย 400; Codex ไม่ Restart/Deploy ให้.
+
+**NEXT TASK:** ผู้ใช้ตรวจ PG01–PG15 และส่งผลจริงเพื่อแก้เฉพาะข้อบกพร่องที่ยืนยันแล้ว. ไม่เริ่ม Audit/โมดูลใหม่หรือรันทดสอบเอง.
+
+## PREVIOUS HANDOFF — O02 Company Dashboard CSS & Pagination Refinement — 28 November 2026
+
+**Asia/Bangkok · Frontend Refinement: IMPLEMENTED · 5 Records/Page: NOT IMPLEMENTED — EXISTING API LIMITATION · Runtime DT01–DT16: NOT TESTED / PENDING USER RESULTS**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Diff/Git Status/UTF-8 เท่านั้น ไม่รัน Test/Build/Lint/Typecheck/Syntax Check/Browser Automation/API Test/Automated Validation/Health Check. ไม่เชื่อมต่อ Backend/DB/SMTP/Provider หรือ Apply SQL/Reset/Restart/Deploy.
+
+### Assigned scope / USER-REPORTED RUNTIME EVIDENCE
+
+งาน Frontend Company Dashboard Refinement เฉพาะ Submission Banner/Table/Status Styling/Sidebar และ Existing Server Pagination; ไม่ Redesign Dashboard ใหม่หรือ Audit ทั้งระบบ.
+
+**ผลผู้ใช้วันที่ 28 พฤศจิกายน 2026 ก่อน Refinement:** เพิ่ม Database Administrator Intern และ Mobile Application Developer Intern ผ่าน Modal สำเร็จ 2 ตำแหน่ง. Dashboard แสดงทั้งหมด 4 รายการ: pending_email_verification 2 และ pending_review 2. บันทึกเป็นผลเฉพาะ Workflow ที่รายงาน ไม่ถือว่า MD01–MD16 ทุกข้อผ่าน และไม่รับรอง UI/Pagination หลังงานนี้. ไม่ถือว่าฐานข้อมูลทั้งระบบมีเพียง 4 รายการ.
+
+### NOTIFICATION CSS CHANGES / DATA TABLE CSS CHANGES
+
+- Banner อยู่ระหว่าง Session กับ Summary, Radius 12px/Padding 18px (Mobile 16px), Light Blue ตาม Primary Tokens, Mail Check Icon และ Outline Resend/Refresh Icon. Title/Description ตาม Requirement แสดงหลัง Create จริง; SMTP Failure ใช้ Warning/ข้อความบันทึกแล้วแต่ส่งไม่ได้; Replay แยกคำขอเดิม/ผล Email ที่ไม่ทราบ/Verified ตาม Backend และปรับ Toast ให้สอดคล้อง ไม่อ้าง Replay ว่าส่ง Email ล้มเหลว.
+- Banner ต้องมี `lastSubmission` จาก API ใน Workspace ปัจจุบัน; ไม่แสดง Success ตั้งแต่โหลดหน้า ไม่เดา Submission จาก Summary/Job Count และไม่เพิ่ม Persistent State. หลัง Reload ยังไม่มี Banner ของชุดก่อนตาม State Contract เดิม. Resend ใช้ ID/POST/Rate Limit เดิม, Busy/Label/aria-busy และ Generation/Submission Guards; Error แสดง Warning ตาม Response จริง, Auth/Context Error ใช้ Guard เดิม, ไม่อ้าง Inbox Delivery.
+- Table Padding 14→12px/Vertical Top→Middle, Header สีอ่อนเดิม, Primary Title Weight 500, ชื่อกับวันที่ห่าง 3px, Category Wrap, Quota Center/Tabular Numbers, Row Hover/Border Tokens. Ellipsis Button 44px มี `aria-label` ระบุตำแหน่งจริง; Shared Floating Menu ยังคง Body Portal/Viewport Bounds และ Permissions เดิม ไม่แก้ F07.
+- pending_email_verification เป็น Blue, pending_review Amber, published Green, rejected Red, withdrawn/expired Gray ทั้ง Summary/Badge; มีข้อความไทยเสมอ. Mobile Cards ยังใช้รายการ DOM เดียวกัน.
+- Sidebar Icon/Heading อยู่บรรทัดเดียว, แสดง Name/Phone/Address/Verified Email; รวมบ้านเลขที่/หมู่/ตำบล/อำเภอ/จังหวัดครบใน Address Section เดียวโดยไม่เปลี่ยนข้อมูล/ฟอร์มแก้ไข. ลด Spacing; Email ใช้ `overflow-wrap:anywhere; word-break:normal; user-select:text` และยัง Read-only.
+
+### PAGINATION IMPLEMENTATION / API CONTRACT REUSED / SEARCH & FILTER
+
+**Source-confirmed Blocker:** `backend/src/services/companyManagement.service.js:69` จำกัด Query Keys เป็น `page/q/status`; บรรทัด 75 กำหนด Page Size คงที่ 10, บรรทัด 79 คำนวณ Filtered Total Pages และ Clamp Requested Page, บรรทัด 80 ใช้ `submitted_at DESC, id ASC` เป็น Unique Tie-breaker และบรรทัด 83 คืน `pagination: {page,pageSize,totalItems,totalPages}`. `companyManagement.api.js` เป็น Wrapper เดิม ไม่แปลง Page Size.
+
+จึง **ยังไม่ได้เปลี่ยนเป็น 5 รายการ/หน้า** ตามเงื่อนไขผู้ใช้ให้รายงานเมื่อ API ไม่รองรับ. ไม่แก้ Backend/API Contract, ไม่ส่ง `limit/pageSize` ที่ถูกปฏิเสธ, ไม่ Slice/ซ่อนครึ่งหนึ่งของ Server Page, ไม่โหลดทุกหน้าเพื่อแบ่งใหม่ และไม่ Fake Totals. Numbered Pagination รอบนี้ใช้งานตาม 10 รายการ/หน้าของ API ปัจจุบัน.
+
+- เพิ่ม Previous/Next/Numbered Buttons/`aria-current=page`/Ellipsis โดยอ่าน Total Pages จริง. แสดงช่วงจาก Returned Page/Page Size/จำนวน Items/Filtered Total; Empty เป็น `แสดง 0–0 จาก 0 รายการ`. ไม่มีเลข 5/12/4 จากตัวอย่างหรือผลผู้ใช้ถูก Hardcode เป็นข้อมูล Runtime.
+- ทุก Page Request ยังเป็น Server `/jobs?page=…&q=…&status=…`; Search/Status อยู่ใน WHERE ก่อน Count/Limit ตาม Source. Submit Filter เดิมกลับหน้า 1; Pagination รักษา Filter, ไม่กรองเฉพาะหน้าที่โหลด. ใช้ Serial/Generation Guards เดิม และ Disable Page Controls ระหว่าง Request/Mutation/เมื่อไม่มี Metadata ที่ใช้ได้. Numbered Button Listeners อยู่กับ DOM Instance ที่ถูกแทน ไม่เพิ่ม Global Listeners.
+- หลัง Create/Edit/Withdraw คง Load Summary/Jobs จาก API จริง; Create กลับหน้า 1, Edit/Withdraw ใช้หน้าปัจจุบันและยอมรับ Page ที่ Backend Clamp เมื่อตัวกรองทำให้หน้าสุดท้ายหาย. ไม่แก้ Stable Sort/Offset/Ownership Guards ฝั่ง Server. ข้อมูลหลายหน้า/ผล Runtime ยังไม่ทดสอบ.
+
+### UPDATED FILES / RULES APPLIED / PRESERVED WORKFLOW / NOT MODIFIED
+
+Baseline **23 Modified + 18 Untracked entries** → หลังงาน **23 Modified + 18 Untracked entries** (Directory นับหนึ่ง Entry). แก้ 5 ไฟล์เดิม ไม่มีเพิ่ม/ลบใน Repository:
+
+- Untracked ใน Baseline: `frontend/src/company_management/company_management.html`, `frontend/src/styles/company_management.css`, `frontend/src/pages/companyManagement.js`.
+- Documentation ที่ Modified อยู่แล้ว: `README.md`, `HANDOFF_fitm-intern.md`. เก็บประวัติและงานค้างทั้งหมด; Source Delta เทียบกับ Snapshot ก่อนงานเฉพาะสามไฟล์เพื่ออ่าน Diff ไม่ใช่ Automated Validation.
+
+ใช้ `AGENTS.md`/`.agents/skills/fitm-intern-workflow/SKILL.md`: Scoped Frontend/No Questions/User-Owned Testing/Data Preservation/UTF-8. รักษา Modal Hotfix: Overlay Pointer Auto, Fixed Header/Footer/Scrollable Body, Close/Cancel/Escape/Unsaved Confirmation, Add/Remove สูงสุด 10/Live Summary, Focus/Cleanup/Critical Busy, CAPTCHA/Idempotency. ไม่แก้ Modal Markup/Layout/Guard เพิ่มรอบนี้.
+
+ไม่แก้ Backend/API Wrapper/Contract, DB/SQL/Constraints, SMTP/Magic Link/CAPTCHA Loader/Siteverify/Retry Guards/Ownership/Session/Cookie/Email Verification, 12 Categories/Permissions/Staff Review, Organization Icon Helper/Shared F07/Workspaces, `.env`/Keys/Configuration/Feature Flags/Project Tracker/Dependencies. ไม่มี Commit/Push/Reset/Revert/Restore/Stash/Clean.
+
+**Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE.**
+
+### MANUAL ACCEPTANCE CHECKLIST DT01–DT16
+
+ทุกข้อ **NOT TESTED / PENDING USER RESULTS**. DT03–DT05 ส่วน 5 รายการ/หน้า **ยังไม่มี Implementation เพราะ API Blocker** ไม่สร้างผลทดสอบ PASS/FAIL/BLOCKED แทนผู้ใช้.
+
+| ID | ผู้ใช้ตรวจภายหลัง / ข้อจำกัด Source | Status |
+| --- | --- | --- |
+| DT01 | Banner แยก Create Success/SMTP Failure/Replay จริงและ Responsive | NOT TESTED |
+| DT02 | Resend ใช้ชุดเดิม/Busy/Rate Limit/Error Feedback ตาม Workflow | NOT TESTED |
+| DT03 | ไม่เกิน 5/หน้า — ยังรองรับไม่ได้; API ปัจจุบัน 10 | NOT TESTED |
+| DT04 | หน้า 1 ช่วง 1–5 — ยังรองรับไม่ได้; ปัจจุบัน 1–10 ตามข้อมูลจริง | NOT TESTED |
+| DT05 | หน้า 2 ช่วง 6–10 — ยังรองรับไม่ได้; ปัจจุบัน 11–20 ตามข้อมูลจริง | NOT TESTED |
+| DT06 | หน้าสุดท้ายแสดงช่วง/จำนวนตรง API และ Empty 0–0 | NOT TESTED |
+| DT07 | Numbered/Current Page/Ellipsis/Keyboard ทำงาน | NOT TESTED |
+| DT08 | Previous/Next/Loading Disabled States ถูกต้อง | NOT TESTED |
+| DT09 | Search/Status/Pagination ครอบคลุมทุกหน้าจาก Server | NOT TESTED |
+| DT10 | Submit Filter กลับหน้า 1 และรักษา Filter เมื่อเปลี่ยนหน้า | NOT TESTED |
+| DT11 | ข้อมูลหลายหน้าไม่ซ้ำ/หาย ภายใต้ Sort และข้อมูลจริง | NOT TESTED |
+| DT12 | Badge/Summary Pending Email Blue แยก Review Amber พร้อมข้อความไทย | NOT TESTED |
+| DT13 | Ellipsis Menu ไม่ถูกตัดและสิทธิ์เดิม | NOT TESTED |
+| DT14 | Sidebar กระชับ/Address ครบ/Email Wrap และ Copy ได้ | NOT TESTED |
+| DT15 | Modal Hotfix เดิมยังทำงาน รวม CAPTCHA/Idempotency/Recoverable Errors | NOT TESTED |
+| DT16 | Mobile 320px/390px ไม่มี Horizontal Overflow | NOT TESTED |
+
+### PENDING DECISIONS / BLOCKERS / LIMITATIONS / NEXT TASK
+
+เหลือ Requirement 5 Records/Page ที่ API ปัจจุบันไม่รองรับตามหลักฐานข้างต้น; ต้องเป็นงาน Backend ที่ได้รับมอบหมายแยกก่อนเปลี่ยน Contract. งานนี้ไม่ขออนุญาตซ้ำหรือแก้ Backend ฝ่าข้อห้าม. Runtime/Layout/Pagination หลายหน้า/Resend/Modal Regression ยังไม่ได้ทดสอบ. ไม่มี Policy Decision ใหม่.
+
+**NEXT TASK:** ผู้ใช้ตรวจ DT01–DT16 ตามส่วนที่รองรับจริงและส่งผล; การทำ Page Size 5 รอขอบเขตงาน Backend แยก. ไม่เริ่มงานนั้นหรือ Audit โมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — O02 Company Management Modal Interaction Hotfix — 28 November 2026
+
+**Asia/Bangkok · Source: IMPLEMENTED · Runtime Acceptance MD01–MD16: NOT TESTED / PENDING USER RESULTS**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Diff/Git Status/เนื้อหา UTF-8 เท่านั้น ไม่รัน Test/Build/Lint/Typecheck/Syntax Check/Browser Automation/API/Automated Validation/Health Check. ไม่มีการเชื่อมต่อ Database/Provider หรือ Apply SQL/Reset/Restart/Deploy.
+
+### Assigned scope / user-reported runtime evidence
+
+ผู้ใช้รายงานวันที่ 28 พฤศจิกายน 2026 หลัง Company Management Redesign: Edit Job/Create Submission Modal เปิดได้ แต่กดปิดไม่ได้, Create เพิ่มตำแหน่งไม่ได้, Overlay ค้างบัง Dashboard และ Modal สูงจนต้อง Scroll หาปุ่ม. นี่คือผลผู้ใช้ก่อน Hotfix ไม่ใช่ผลทดสอบของ Codex. งานนี้แก้เฉพาะ Frontend Company Modal Interaction และ Header/Scrollable Body/Footer รวม Dialog ที่ใช้โครงสร้างเดียวกัน ไม่ Redesign Dashboard หรือ Audit ระบบใหม่.
+
+### CONFIRMED ROOT CAUSE — source evidence before editing
+
+1. `frontend/src/ui/feedback.js:21` ย้าย Company Overlay เข้า `#appFeedback`; `frontend/src/styles/main.css:119` กำหนด `.app-feedback { pointer-events:none; }`. ก่อนแก้ `frontend/src/styles/company_management.css:118` ไม่กำหนด `pointer-events:auto` ให้ Company Overlay จึงรับค่า None จาก Parent ต่างจาก Shared Toast/Confirm ที่มี Auto ของตัวเอง. เป็นสาเหตุที่ยืนยันจาก Source ของการไม่รับ Mouse/Touch ทั้ง X/Add/Fields; **ไม่ได้เปิด Browser เพื่อ Reproduce/ยืนยันผลหลังแก้**. ตำแหน่งแก้ปัจจุบัน CSS บรรทัด 119.
+2. ก่อนแก้ CSS บรรทัด 119 ใช้ `overflow:auto` ที่ Panel ทั้งใบ และ Actions อยู่ท้าย Form ใน Body (`companyManagement.js` ก่อนแก้บรรทัด 222–226) จึงทำให้ Header/ปุ่มเลื่อนออกไปพร้อมเนื้อหา. ไม่ใช่ปัญหา API/Job Permission/Category/CAPTCHA Siteverify.
+3. ก่อนแก้ `companyManagement.js:37,68` ยังล็อก Close ระหว่าง Detail GET ด้วย `dialogBusy`; ปรับให้งานอ่านยกเลิกได้ด้วย Close และ Serial Guard เดิม. CAPTCHA Ready ยังคุมเฉพาะ Submit; ไม่พบหลักฐานให้แก้ Provider Lifecycle หรือ Event Binding ของ Shared Job Fields.
+
+### MODAL INTERACTION FIX / EVENT LISTENER / LIFECYCLE FIX
+
+- เพิ่ม `pointer-events:auto` เฉพาะ Company Overlay และคง `is-confirming` ที่ซ่อน/ปิด Pointer ระหว่าง Nested Confirmation. Global Feedback/Shared Modal/F07 ไม่เปลี่ยน.
+- X/Cancel/Escape ผ่าน Modal `canClose` เดิม: ปิดได้เมื่อไม่มี Critical Mutation/Confirmation; มี Unsaved Changes ใช้ Shared Discard Confirmation. เพิ่ม Card ที่สองนับเป็น Dirty ด้วย. Header Close ไม่ขึ้นกับ Detail/CAPTCHA Loading.
+- On Close ล้าง Body/Footer/ข้อความ/Read Busy/CAPTCHA Ready, Dispose CAPTCHA และ Address Controls, เพิ่ม Dialog Serial เพื่อข้าม GET ที่กลับช้า. Shared Component เดิมจัดการ Overlay Hidden, Inert Restoration, Body Scroll Lock และ Return Focus. ไม่เพิ่ม Document-level/Event Delegation Listeners; Page Listeners ผูกครั้งเดียวและ Form/Card Listeners ผูกกับ DOM Instance ใหม่เท่านั้น.
+- `editorActions` ผูก Primary Button ที่ Footer ด้วย `form="companyModalForm"`; Cancel/Add/Remove ยังคง `type=button`, Save/Create `type=submit`, ใช้ Form Submit/Native Validation เดิม ไม่เรียก Submit โดยข้าม Validation. ปุ่ม Footer ยังอยู่ใน Panel เดิมจึงอยู่ใน Focus Trap.
+- Controls อ้าง Submit ที่ Footer แทน Body, ล็อก Add/Remove ระหว่าง Mutation/Confirmation และยังจำกัดสูงสุด 10/ไม่ให้ลบ Card สุดท้ายผ่าน UI. Footer Summary อ่านจำนวน Cards ปัจจุบันจริง. CAPTCHA Mount หลัง Form/Footer ติด DOM แล้ว; Ready/Loading ไม่ปิด Close/Cancel หรือ Bypass Token.
+- Mutation Guard/Finally คงอยู่; Finally ของ Confirmation ตรวจ Generation ก่อนคืน State เพื่อไม่เขียนทับ Workspace ใหม่. Request Error ที่กู้คืนได้คง Form Values/Submission Key เดิม และใช้ CAPTCHA Retry เดิม.
+
+### MODAL CSS BEFORE / AFTER
+
+ก่อน: Panel กว้าง 900px/Outer Panel Scroll/Actions ท้าย Form. หลัง: Panel Flex Column กว้างสูงสุด 960px/90dvh/Overflow Hidden, Header และ Footer `flex:0 0 auto`; เฉพาะ `.company-modal-scroll` ใช้ `min-height:0; overflow-y:auto; overscroll-behavior:contain`. Footer อยู่ใน Flow ของ Panel ไม่ Overlay ทับ CAPTCHA/Fields. Mobile ปรับ Padding และ Footer Actions ตาม Rules เดิม; ยังไม่ตรวจ Layout 320/390px จริง.
+
+ใช้โครงสร้างเดียวกันกับ Edit Company, Job Detail, Edit Job และ Create Submission; Withdraw/Resend/Discard Confirmation ใช้ Shared Confirmation เดิม. ไม่เปลี่ยน Modal Components ที่ Workspace อื่นใช้.
+
+### UPDATED FILES / baseline / RULES APPLIED / NOT MODIFIED
+
+Baseline **23 Modified + 18 Untracked entries** → หลังงาน **23 Modified + 18 Untracked entries** (Directory นับหนึ่ง Entry). แก้ 5 ไฟล์เดิม ไม่มีเพิ่ม/ลบไฟล์ใน Repository:
+
+- Untracked ที่อยู่ใน Baseline: `frontend/src/pages/companyManagement.js`, `frontend/src/company_management/company_management.html`, `frontend/src/styles/company_management.css` (Path จริง ไม่ใช่ CSS ในโฟลเดอร์ HTML).
+- Documentation ที่ Modified อยู่แล้ว: `README.md`, `HANDOFF_fitm-intern.md`. เก็บประวัติ Redesign/งานก่อนหน้า; ไม่อ้างงานค้างเดิมเป็นงาน Hotfix ใหม่.
+
+ใช้ `AGENTS.md` และ `.agents/skills/fitm-intern-workflow/SKILL.md`: Scoped Frontend Hotfix/No Questions/User-Owned Testing/Data Preservation/UTF-8. ไม่แก้ `ui/feedback.js`, `main.css`, `organizationUi.js`, `recruitJobFields.js`, Address/CAPTCHA Helpers, Backend/API/12 Categories/Status Rules/Edit Permission/Company ID/Ownership/Magic Link/Session/Cookie/Email Verification/Idempotency/Staff Review, DB/SQL, `.env`/Keys/Configuration, F07/Workspaces/Project Tracker. ไม่มี Dependencies ใหม่ หรือ Commit/Push/Reset/Revert/Restore/Stash/Clean.
+
+**Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE.**
+
+### MANUAL ACCEPTANCE CHECKLIST MD01–MD16
+
+ทุกข้อ **NOT TESTED / PENDING USER RESULTS**; ไม่ใช้รายงาน Bug ก่อนแก้หรือผล Workflow ก่อน Redesign แทนผลตรวจ Hotfix.
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| MD01 | เปิด Edit Job Modal ได้ | NOT TESTED |
+| MD02 | X ปิด Edit Job Modal ได้ รวม Discard Confirmation เมื่อแก้ข้อมูล | NOT TESTED |
+| MD03 | เปิด Create Submission Modal ได้ | NOT TESTED |
+| MD04 | X ปิด Create ได้ แม้ CAPTCHA กำลังโหลด/ไม่พร้อม | NOT TESTED |
+| MD05 | เพิ่มตำแหน่งจาก 1 เป็น 2 ได้และ Summary ตรง | NOT TESTED |
+| MD06 | เพิ่มสูงสุด 10 ตำแหน่งตาม Contract เดิม | NOT TESTED |
+| MD07 | ลบตำแหน่งได้ เหลืออย่างน้อยหนึ่ง และ Add/Remove ไม่ Submit | NOT TESTED |
+| MD08 | Input/Select/Textarea/Checkbox แก้ไขและ Validate ได้ | NOT TESTED |
+| MD09 | Cancel/Escape/Unsaved Confirmation/Critical Busy ถูกต้อง | NOT TESTED |
+| MD10 | เปิดปิดซ้ำ/ปิดระหว่าง Detail Loading แล้วเปิดใหม่ ไม่เกิด Stale Update/Listener ซ้ำ | NOT TESTED |
+| MD11 | Overlay/Body Scroll Lock/Inert Cleanup และคืน Focus ให้ Opener | NOT TESTED |
+| MD12 | Header/Footer ไม่เลื่อนตาม Body และไม่บัง Fields/CAPTCHA | NOT TESTED |
+| MD13 | CAPTCHA โหลด/ยืนยัน/หมดอายุ/Manual Retry/Cleanup ตามเดิม | NOT TESTED |
+| MD14 | Save/Create/Recoverable Error/Double-submit Guards และรักษาค่าที่กรอก | NOT TESTED |
+| MD15 | Edit Company/Detail/Withdraw/Resend/Discard และ Shared Dialog อื่นยังทำงาน | NOT TESTED |
+| MD16 | Mobile 320px/390px ไม่มี Horizontal Overflow และเข้าถึง Close/Footer ได้ | NOT TESTED |
+
+### PENDING DECISIONS / BLOCKERS / LIMITATIONS / NEXT TASK
+
+ไม่มี Policy Decision ใหม่หรือ Blocker ด้าน Source. ยังไม่ทดสอบ Runtime/Save/Create/CAPTCHA/Focus/Scroll/Mobile; Source Evidence ไม่ใช่ผลตรวจรับ. UX01–UX20 จากงาน Redesign ยังรอผลที่ผู้ใช้ยืนยันแยกตามกรณี; ไม่เปลี่ยนเป็นผ่านจาก Hotfix นี้.
+
+**NEXT TASK:** ผู้ใช้ตรวจ MD01–MD16 และส่งผลจริงเพื่อแก้เฉพาะอาการที่ยืนยันแล้ว. ไม่เริ่ม Audit หรือโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — O02/O03 Company Management UX/UI Redesign — 28 November 2026
+
+**Asia/Bangkok · Frontend Source: IMPLEMENTED · UX01–UX20: NOT TESTED / PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Relevant Diff/Git Status/เอกสารเพื่อทบทวนขอบเขตเท่านั้น; ไม่รัน Test/Build/Lint/Typecheck/Syntax Check/Browser Automation/API Test/Automated Validation/Health Check. ไม่เชื่อมต่อ Database/SMTP/Provider, ไม่ Apply SQL/db:init/Force Sync/Reset/Restart/Deploy.
+
+### Assigned scope / user evidence
+
+Frontend UX/UI ทั้งสี่ State: A Email Verification, B Request Management Link, C Explicit Magic Link Confirmation และ D Company Dashboard รวม Dialogs/Shared CAPTCHA Feedback/Responsive. ไม่รื้อ Backend ที่ผู้ใช้ยืนยันว่าใช้งานได้ และไม่เริ่มโมดูลอื่น.
+
+**USER-REPORTED RUNTIME EVIDENCE — 28 พฤศจิกายน 2026, ก่อน Redesign รอบนี้:** ผู้ใช้รายงาน Database Category Migration สำเร็จ, ส่งประกาศและได้รับ Email, ยืนยัน Email สำเร็จ, ขอ/ได้รับ Magic Link และกดยืนยันเข้า Dashboard ได้. Dashboard แสดงทั้งหมด 2 ประกาศ/รอเจ้าหน้าที่พิจารณา 2 ประกาศ. ยังไม่ได้ตรวจรับ Company Management ครบทุกกรณี. หลักฐานนี้แทนสถานะ Migration Pending ของ Handoff รอบก่อนด้านล่างเฉพาะสถานะที่ผู้ใช้ยืนยัน; ไม่ถือว่าข้อมูลทั้งหมดใน DB เหลือสองรายการ ไม่สร้างผลทดสอบ PASS และไม่รับรอง UI หลัง Redesign.
+
+**Database Migration: COMPLETED (USER-REPORTED).** SQL ทั้งสามไฟล์คงเดิมเป็น Delivery จากงานก่อน ไม่รันซ้ำ/ไม่แก้ Guard หรือ Baseline ของ SQL. Full Runtime Acceptance ยัง PENDING USER RESULTS.
+
+### SCREEN A / B / C / D CHANGES
+
+- **A:** Verification Card กลางหน้าสูงสุด 560px พร้อม Outline Status Icons. ย้าย Management Primary CTA/คำอธิบายเข้า Card ก่อน Footer; Secondary กลับหน้าแรก. Progress ส่งข้อมูล → ยืนยัน Email → รอพิจารณา → เผยแพร่ แสดงเฉพาะ HTTP 200 พร้อม `submission.status=verified` จริง; ไม่ระบุว่า Published แล้ว. Loading/Invalid/Expired/Unavailable/Retry ใช้ Card เดียวกัน. Token Capture/ลบจาก URL/Verify Endpoint เดิม, ไม่สร้าง Management Session.
+- **B:** Access Card สูงสุด 540px, Email/Submit เต็มกว้าง, Real CAPTCHA, Information Card และ Manual Retry Refresh Icon ใช้ Warning Presentation ร่วม Public Recruitment. ไม่ล้าง Email เมื่อ Retry/Request Error. Initial 401 ไม่มีข้อความ Session Expired; ใช้ข้อความหมดอายุเมื่อรู้ Expiry จริงของ Session ปัจจุบัน. Request Submitted หลัง API Response จริงใช้ Mail Check Icon/ข้อความ Generic/ตรวจ Inbox และ Spam; ไม่เปิดเผยบริษัทหรืออ้างว่ามี Email ส่งถึงแล้ว. ขอใหม่ยังผ่าน CAPTCHA/Rate Limit Backend เดิม; Callback ที่กลับมาหลังเปลี่ยน Generation ไม่เขียนทับหน้าใหม่.
+- **C:** Security Confirmation Card ระบุ Link Single-use 15 นาที/Session 8 ชั่วโมงตาม Backend; ต้องกดยืนยันก่อน Exchange. ไม่แสดงข้อมูลบริษัท/Raw Token ก่อนได้รับสิทธิ์. ป้องกัน Double Click, มี Error Card และขอลิงก์ใหม่. Backend คืน 401 รวม Invalid/Expired/Used จึงใช้ข้อความรวม ไม่เดาสาเหตุย่อย. 409 Active Company ยังใช้ Logout เดิมก่อน Exchange.
+- **D:** Container สูงสุด 1440px, Blue Hero/SVG Building-Briefcase, ชื่อบริษัท/Verified Email/Session Expiry จริง, Header Logout Icon และ Primary Add. Summary เจ็ด Cards ใช้ API Counts จริง แสดงขีดขณะ Loading ไม่สร้างเลขศูนย์แทนข้อมูลที่ยังไม่ได้โหลด. Sidebar บริษัท 320px; ตาราง Desktop ตำแหน่ง/Category/Quota/Status/เมนูลอย เปลี่ยนเป็น Mobile Cards จากรายการ DOM เดียว. รักษา Server Title Search/Status Filter/Pagination; Search ใช้ Backend ก่อนแบ่งหน้า จึงข้ามหน้าข้อมูลได้ตามเดิม ไม่เพิ่ม Category Search. Resend เฉพาะ pending_email_verification; Edit/Withdraw ใช้ Detail Permissions จาก Backend และตรวจซ้ำผ่าน Endpoint เดิม.
+
+### SHARED COMPONENTS / RESPONSIVE DESIGN / PRESERVED FUNCTIONAL WORKFLOW
+
+- Reuse Application Tokens/Font/Branding/Staff Outline Icon Renderer, Shared Toast/Content Modal/Confirmation และ Floating Action Menu เดิม; เพิ่ม Icon Extension เฉพาะ Organization ไม่แก้ F07/Head Icon Sources. ไม่มี npm Dependencies.
+- Dialogs ใช้ Header/Icon/Close, Cancel/Primary, Native Validation พร้อม Inline Feedback, Busy Guards และ Shared Focus/Inert/Body Lock/Nested Confirmation. Cancel/Close ของฟอร์มที่แก้แล้วใช้ Discard Confirmation เดิม; บันทึกสำเร็จจึงปิด/ปรับข้อมูลจาก API จริง.
+- Job Forms ใช้ `recruitJobFields.js`/12 Categories เดิม รวมหลายตำแหน่ง, Legacy Edit Exception, Submission Key และ CAPTCHA ก่อนส่ง. Email Company อ่านอย่างเดียว; Edit Company Payload/Version เดิม. Address Cascade ใช้ Helper/Dataset เดิมผ่าน Optional Field Mapping/Modal Popup Root; เปิดใช้เมื่อ Legacy Address ตรงครบ Province→District→Subdistrict เท่านั้น. ที่อยู่ไม่ตรงเก็บ Free-text เดิมแทนการล้าง/เลือกพื้นที่ใหม่แทนผู้ใช้. Public Caller ใช้ Defaults เดิม.
+- CAPTCHA เปลี่ยนเฉพาะ Presentation/Warning/Outline Refresh Icon ของ Company และขยาย CSS Feedback ให้ใช้ร่วม Public. คง Named Onload/Shared Script Promise/Watchdog/Manual Retry/Stale Callback/Retry Loop Guards/Token Consumption/Siteverify เดิม; ไม่เพิ่ม Auto Retry/Auto Submit.
+- CSS: Summary 7→4→2 Columns, Workspace Stack ≤1024px, Table→Cards ≤767px, One-column Forms/Full-width Actions บน Mobile, Popup/Menu มี Viewport Bounds, Sticky Footer อยู่ใน Page Flow. กำหนดขนาด SVG ของปุ่มเดิมด้วย; Modal Address Popup รับ Escape ก่อน Shared Dialog เพื่อปิดรายการก่อนปิดฟอร์ม และ Add Dialog คืน Focus ให้ปุ่มที่เปิดจริง. Focus-visible/Labels/Live Feedback มีใน Source; Desktop 1440/1920, Tablet 768, Mobile 320/390 และ Keyboard ยังไม่ได้ทดสอบจริง.
+- คง Email Verification/SMTP/Magic Link TTL/Explicit Exchange/HttpOnly Cookie/8-hour Fixed Session/Logout Revocation/Company Context/Cross-tab/Backend Ownership/Idempotency/Rate Limit/Staff Review. ไม่เปลี่ยน API/Backend/Schema/SQL/Identity Policy.
+
+### UPDATED FILES / Git baseline / RULES APPLIED / NOT MODIFIED
+
+Baseline **22 Modified + 17 Untracked entries** → หลังงาน **23 Modified + 18 Untracked entries** (Directory นับหนึ่ง Entry). งานรอบนี้แก้ 10 ไฟล์เดิม เพิ่ม 1 ไฟล์ ไม่มีลบ; ไม่อ้างไฟล์ Untracked เดิมเป็นไฟล์สร้างใหม่:
+
+- Tracked Modified ใน Baseline: `README.md`, `HANDOFF_fitm-intern.md`, `frontend/src/recruit_student/recruit_verify_email.html`, `frontend/src/styles/recruit.css`.
+- Tracked เดิม Clean ที่แก้รอบนี้: `frontend/src/pages/recruitVerifyEmail.js`.
+- Untracked ที่มีอยู่ใน Baseline และแก้รอบนี้: `frontend/src/company_management/company_management.html`, `frontend/src/pages/companyManagement.js`, `frontend/src/pages/recruitProvince.js`, `frontend/src/pages/recruitmentCaptcha.js`, `frontend/src/styles/company_management.css`.
+- เพิ่มใหม่: `frontend/src/pages/organizationUi.js` — Local Outline Icon Extension.
+
+ใช้ `AGENTS.md` และ `.agents/skills/fitm-intern-workflow/SKILL.md`: Scoped Implementation/No Questions/User-Owned Testing/Data Preservation/UTF-8 Documentation. รักษา Uncommitted Changes ทั้งหมด. ไม่แก้ Backend, API Modules, DB Category Constraint/SQL Files, `.env`/Keys/Configuration/Flags, CAPTCHA Loader/Siteverify, F07/Student/Teacher/Staff Workspaces, Resume Matching, Project Tracker หรือ Project Skill. ไม่ Commit/Push/Reset/Revert/Restore/Stash/Clean.
+
+### MANUAL ACCEPTANCE — task-specific UX01–UX20
+
+ทุกข้อ **NOT TESTED / PENDING USER RESULTS**; รายงาน Runtime ข้างต้นเป็นผลก่อน Redesign ไม่ใช้แทน Checklist นี้.
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| UX01 | Verification Success Card และ Progress จากผลสำเร็จจริง | NOT TESTED |
+| UX02 | Management Link อยู่ใน Card ไม่มีเนื้อหาหลุดใต้ Footer | NOT TESTED |
+| UX03 | Management CTA เปิด Request Magic Link ตาม Workflow เดิม | NOT TESTED |
+| UX04 | Request Magic Link Card จัดวางเหมาะสม | NOT TESTED |
+| UX05 | Email/Submit เต็มกว้างและใช้งานได้ | NOT TESTED |
+| UX06 | CAPTCHA Warning/Manual Retry เหมือน Public และไม่ล้าง Email | NOT TESTED |
+| UX07 | Initial Visitor ไม่ขึ้น Expired; Session หมดอายุจริงมีข้อความ | NOT TESTED |
+| UX08 | Generic Submitted State ไม่เปิดเผยข้อมูลบริษัท | NOT TESTED |
+| UX09 | Magic Link ต้องกดยืนยันและ Error/ขอใหม่ทำงาน | NOT TESTED |
+| UX10 | Dashboard แสดงบริษัท/Verified Email/Session จริง | NOT TESTED |
+| UX11 | Summary เจ็ดสถานะ/จำนวนตรง API และ Loading/Error ไม่สร้างข้อมูล | NOT TESTED |
+| UX12 | Table/Cards/Menu/Search ข้ามหน้า/Filter/Pagination และสิทธิ์เดิม | NOT TESTED |
+| UX13 | Edit Company/Cascade/Legacy Free-text/Read-only Email ถูกต้อง | NOT TESTED |
+| UX14 | Edit/Create/Detail/Withdraw Dialogs สอดคล้องและรักษา Validation | NOT TESTED |
+| UX15 | Logout/Revocation/Cross-tab ตาม Workflow เดิม | NOT TESTED |
+| UX16 | Desktop 1440px/1920px | NOT TESTED |
+| UX17 | Tablet 768px | NOT TESTED |
+| UX18 | Mobile 320px/390px ไม่มี Horizontal Overflow | NOT TESTED |
+| UX19 | Keyboard/Menu/Address Popup/Focus/Cancel/Busy States | NOT TESTED |
+| UX20 | CAPTCHA/Email Verification/Magic Link/Idempotency เดิม | NOT TESTED |
+
+### PENDING DECISIONS / BLOCKERS / REMAINING ISSUES / NEXT TASK
+
+ไม่มี Pending Policy Decision ใหม่หรือ Blocker ที่ต้องเปลี่ยน Backend. ยังไม่ตรวจ Layout/Keyboard/CAPTCHA/Network/Session/Mutation จริงหลัง Redesign; Legacy Address ที่ไม่ตรง Dataset ใช้ Free-text ตามข้อจำกัดที่ระบุ. ไม่รับรอง Accessibility/Responsive หรือผล Runtime จาก Source Review อย่างเดียว.
+
+**NEXT TASK:** ผู้ใช้ตรวจ UX01–UX20 และส่งผล/อาการที่ยืนยันแล้ว; แก้เฉพาะข้อบกพร่องที่รายงานในงานถัดไป ไม่เริ่ม Audit หรือโมดูลใหม่เอง.
+
+## PREVIOUS HANDOFF — Job Category Migration Source Implementation — 28 November 2026
+
+**Asia/Bangkok · Source Implementation: IMPLEMENTED · Database Migration: PENDING USER EXECUTION · Runtime Acceptance: NOT TESTED**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Relevant Diff/Git Status/เอกสาร/เนื้อหา UTF-8 เท่านั้น. ไม่รัน Tests/Build/Lint/Typecheck/Syntax/Browser/API/Automated Validation/Health Checks, ไม่เชื่อมต่อ Database, ไม่ Apply SQL/db:init/Force Sync/Reset. SQL Deliverables ยังไม่ได้ Execute/Validate ใน PostgreSQL โดย Codex.
+
+### Assigned scope / user evidence / CATEGORY CONSTRAINT IMPLEMENTATION
+
+ผู้ใช้อนุมัติ Source Implementation และ SQL Delivery ต่อจาก Proposal: CHECK ต้องรับ 12 หมวดใหม่ + 5 Legacy และรักษาข้อมูลเดิม. **แทนข้อห้ามแก้ Source Definitions ของรอบ Proposal เฉพาะ Scope นี้; ไม่ได้อนุญาตให้ Codex Apply SQL/แก้ Database/รันทดสอบ.**
+
+**USER DATABASE EVIDENCE — 28 พฤศจิกายน 2026:** ผู้ใช้ตรวจ pgAdmin ยืนยัน PostgreSQL 16 / `intern_system` / `public.job_postings.category` VARCHAR(64), Category CHECK ยังรับ `information_technology/business/design/engineering/other`. มี `information_technology` 4 Rows และ `design` 1 Row รวม 5 Rows. มี CHECK quota/work_days/category/status ตามชื่อที่ส่งมา. เป็นผลผู้ใช้ ไม่ใช่ผล Database Query ของ Codex; ไม่ยืนยัน Migration หรือ Runtime สำเร็จจากหลักฐานนี้.
+
+- `backend/src/db/postgresIntegrity.js` Import `READABLE_JOB_CATEGORIES` และสร้าง `jobCategoryCheck` ด้วย SQL Quote Escaping/Explicit `::text`. เปลี่ยนเฉพาะ `definition` ของ `job_postings_category_check`, คง `key_count=1`, ชื่อ/Table/Type และ CHECK อื่นทั้งหมด. ไม่มีนิยามห้าค่าเก่าใน Active Integrity Entry นี้แล้ว; Old Definition ใน SQL ใช้เฉพาะ Guard/Rollback.
+- อ่าน Model/Backend Validator/Frontend Catalog/Payload/Company Management Callers: ค่าใหม่คือชื่ออังกฤษทั้ง 12 ตาม Catalog จริง ไม่มี Snake-case Mapping. Model ใช้ 17 ค่าจาก Constant เดียวกัน; Public/Management Create Validators ยังรับเฉพาะ 12 ใหม่; Existing Category Exception มีเฉพาะ Edit ที่อ่าน Owned/Locked Row ตาม Guard เดิม. ไม่แก้ Model/Validator/Frontend/Management เพิ่มรอบนี้.
+- Legacy Detail/Search/Edit เดิมคงอยู่; ไม่ UPDATE/DELETE/TRUNCATE หรือ Auto-map Category ของข้อมูลเก่า. Database VARCHAR(64)/NOT NULL/Constraints อื่นไม่ถูกแก้โดย Codex.
+
+### Constraint comparison / schema initialization / exact-string issue
+
+`initialize.js:11` ตรวจ Exact Trimmed Match ก่อน แล้วสำหรับ CHECK ที่ต่างจะ Parse Actual/Expected บน Empty Temp Relation ที่ LIKE ตารางจริง จากนั้นเทียบ `pg_get_expr()`. คง Guards ของ CHECK/NOT VALID และไม่ลบ Cast/Grouping/Whitespace ภายใน SQL Literals. วิธีนี้มีอยู่แล้วจึง **ไม่แก้ initialize.js**. ไม่ใช่ตัวพิสูจน์ Semantic Equivalence ทุก Expression; Cast/Order/Expression ที่ PostgreSQL ยัง Canonicalize ต่างกันจะหยุดให้ทบทวน ไม่ปล่อยผ่านด้วย Regex.
+
+Final SQL ใช้เทคนิคเดียวกันแทน Exact Serialized Definition Guard ใน Proposal เดิม: ตรวจ Name/Type/Validated/Local/Inheritance/Category-only ก่อน Parse เทียบกับ Expected Definition เดิม; Definition ต่างหลัง Parse จะหยุดทั้ง Transaction. Temp Probe ใช้ชื่อที่ตรวจว่าไม่ชน ไม่มีการคัดลอก Rows/Indexes/Defaults/Checks และ ON COMMIT DROP; ต้องมี TEMP Privilege. ไม่แก้ Persistent Schema อื่น. Source กับ Final New CHECK ใช้ Text Cast/ลำดับ Literal เดียวกันเพื่อหลีกเลี่ยง Formatting/Cast Representation Drift ที่ควบคุมได้; Equivalence จริงยัง NOT TESTED.
+
+Startup ใน `app.js` ใช้ `authenticate()` ไม่เรียก `sync/initialize`. Manual Initialization อ่าน Integrity ใหม่; หาก Live DB ยังห้าค่าจะเป็น Drift ไม่ใช่ Auto Migration. ไม่รัน db:init และไม่เพิ่ม Migration Runner/Ledger. อัปเดต Source นี้ไม่เปลี่ยน CHECK ในฐานข้อมูลจริงเอง; Restart ไม่ใช่การ Apply Migration.
+
+### FINAL MIGRATION SQL / VERIFICATION SQL / ROLLBACK SQL
+
+เพิ่มไฟล์ UTF-8 สำหรับผู้ใช้เปิด/คัดลอกทั้งหมดไปรันผ่าน pgAdmin แยกทีละไฟล์:
+
+1. `docs/database/JOB_CATEGORY_CHECK_MIGRATION_2026-11-28.sql` — PostgreSQL 16/intern_system/public/VARCHAR(64), Transaction/Lock Timeout 5s/Statement Timeout 60s, ACCESS EXCLUSIVE Lock, Guard CHECK เดิมแบบ PostgreSQL Parsing, คงสาม CHECK ที่ผู้ใช้ระบุ. ตรวจ Expected Data Baseline 5 Rows (4+1) และเก็บ Full-row JSONB Snapshot ภายใน Block เพื่อเทียบก่อน/หลังโดยไม่แสดง PII; เปรียบเทียบ OIDs/Definitions/Validation States ของทุก Constraint อื่นบนตาราง. เปลี่ยนเฉพาะ Category CHECK เป็น 17 ค่าและ Validate Rows ตาม ADD CHECK ปกติ ไม่ใช้ NOT VALID. หากต่าง/Lock Timeout/Parser Error ให้หยุดและ ROLLBACK.
+2. `docs/database/JOB_CATEGORY_CHECK_VERIFICATION_2026-11-28.sql` — Read-only Repeatable Read Transaction ใช้ก่อน/หลังได้; ดู Target/Column/นิยามทุก CHECK/Validated/Category Counts/Total เท่านั้น. หลัง Migration ก่อน App Writes ควรยังมี 4+1 รวม 5 และ CHECK Category 17 ค่า/Validated=true; ไม่อ้างเป็น Runtime Acceptance.
+3. `docs/database/JOB_CATEGORY_CHECK_ROLLBACK_2026-11-28.sql` — Optional Manual Rollback หลัง Commit เท่านั้น, Target/Type/Lock/Current 17-value CHECK Parsing/Other Constraints/Row Preservation Guards. ปฏิเสธหากมี NULL หรือ Category นอก Legacy ห้าค่า; ไม่ลบ/Map ข้อมูลเพื่อบังคับ Rollback. ก่อน Migration Commit ใช้ `ROLLBACK;` แทนไฟล์นี้. หลัง Downgrade ฐานข้อมูลจะปฏิเสธหมวดใหม่อีกและ Source Definition ต้องถูกคืนให้ตรงตามขอบเขตที่ได้รับอนุมัติ โดยไม่ทับงานค้าง.
+
+SQL เหล่านี้เป็น One-off Manual Delivery ไม่ใช่ Migration Workflow/Runner ใหม่. หาก Expected 5 Rows เปลี่ยน/Constraint ต่างจากที่อนุมัติ/ไม่มี TEMP Privilege ให้เก็บอาการที่ไม่มีข้อมูลส่วนตัวและทบทวน ไม่ถอด Guard หรือเปลี่ยนข้อมูลเอง. Parser comparison ไม่ถูกนำไปรันเป็น Verification Tool ของ Codex.
+
+### UPDATED FILES / Git baseline / RULES APPLIED / NOT MODIFIED
+
+Baseline **21 Modified + 14 Untracked entries** → หลังงาน **22 Modified + 17 Untracked entries** (Directory นับหนึ่ง Entry). รอบนี้แก้ 3 ไฟล์และเพิ่ม SQL 3 ไฟล์ ไม่มีไฟล์ลบ:
+
+- แก้ Tracked ที่เดิม Clean: `backend/src/db/postgresIntegrity.js` (Source Definition ของ Category เท่านั้น).
+- แก้ Documentation ที่ Modified อยู่ใน Baseline: `README.md`, `HANDOFF_fitm-intern.md`.
+- เพิ่ม SQL ทั้งสามไฟล์ตามรายการด้านบน. รักษา Modified/Untracked งานก่อนหน้าทั้งหมด รวม Model/Validator/Catalog/Submission Hotfix ที่มีอยู่แล้ว ไม่อ้างเป็นงานเพิ่มรอบนี้.
+
+ใช้ Project Skill/Authorized Scoped Source Change/No Questions/User-Owned Testing/Data Preservation. ไม่แก้ initialize.js/Models/Validator/Frontend/Authentication/RBAC/CAPTCHA/SMTP/Email Verification/Magic Link/Ownership/Configuration/.env/Keys/Flags/Project Tracker. คง CHECK quota/work_days_per_week/status, Schema Source อื่น และข้อมูลเดิม. ไม่ Commit/Push/Reset/Revert/Restore/Stash/Clean/Restart/Deploy. README อัปเดตวิธีใช้ SQL/สถานะ Source ใหม่แทนข้อความ Active Integrity ยังห้าค่าของ Week 2; ประวัติ Handoff เดิมคงอยู่ด้านล่าง.
+
+**Database Changes by Codex: NONE · Database Migration: PENDING USER EXECUTION · Configuration Changes: NONE · Git Commit/Push: NONE · Runtime Acceptance: NOT TESTED.** อ่าน Git Diff/เนื้อหา UTF-8 หลังแก้โดยไม่รัน Automated Validation.
+
+### PENDING DECISIONS / Remaining Issues / NEXT TASK
+
+**Pending Decisions:** ไม่มี Approval ใหม่สำหรับ Source Scope นี้; ผู้ใช้อนุมัติแล้วและเป็นผู้รัน SQL เอง. **Remaining Issues / Blockers:** Live Database ยังไม่ยืนยันว่าเปลี่ยน CHECK แล้ว; Guard จะหยุดหาก Data Baseline/Constraint แตกต่าง, TEMP Privilege ไม่พอ หรือ Lock ไม่ได้. SQL Syntax/Parser Result/Preservation/Runtime Submit/Legacy Edit/Email Flow ยัง NOT TESTED; ไม่ถือว่าการแก้ Source ทำให้ข้อจำกัด Database หายไปแล้ว. **NEXT TASK:** ผู้ใช้รัน Read-only Preflight → Final Migration → Read-only Verification บน pgAdmin แล้วส่งผลที่ไม่มี Secrets/PII; ทดสอบ New Category Submission/Reject Legacy Create/Legacy Detail+Edit และ EM/JC เดิมเอง. แก้เฉพาะผลที่ส่งมาครั้งถัดไป ไม่เริ่มโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — O01/O03 Submission & Email Verification Hotfix — 28 November 2026
+
+**Asia/Bangkok · APPLICATION SOURCE IMPLEMENTED · RUNTIME ROOT CAUSE UNCONFIRMED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Callers/Configuration Contracts/Relevant Diff/Git Status/เนื้อหา UTF-8 เท่านั้น. ไม่รัน Tests/Build/Lint/Typecheck/Syntax Checks/Browser Automation/API/Database Tests/Automated Validation/Health Checks; ไม่เรียก SMTP/Siteverify/Database จริง, ไม่ Restart/Deploy. EM01–EM13 ทั้งหมด NOT TESTED / PENDING USER RESULTS.
+
+### Assigned scope / user evidence / CONFIRMED SOURCE FINDINGS
+
+ผู้ใช้รายงานก่อน Hotfix วันที่ 28 พฤศจิกายน 2026: Public Recruitment กรอกครบ, 2 Jobs/รับรวม 6 คน/Progress 100%, ส่งแล้วแจ้ง `ไม่สามารถเชื่อมต่อกับระบบได้ กรุณาลองใหม่อีกครั้ง`, Email Verification ต่อไม่ได้ และ CAPTCHA เข้า Retry State ที่ Layout ไม่เรียบร้อย. ไม่มี HTTP Status/Response Code/Server Stage/SMTP Result จาก Runtime จึง **ยังระบุ Root Cause ของเหตุการณ์จริงไม่ได้** และไม่อ้างว่าระบบส่งสำเร็จหลังแก้.
+
+ยืนยันข้อบกพร่องจาก Source ก่อนแก้และตำแหน่งปัจจุบันสำหรับทบทวน:
+
+1. `frontend/src/pages/recruitStudent.js` เดิมเหมารวม HTTP ≥500 และ No Response เป็นข้อความเดียวกัน; ตอนนี้ `displaySubmissionError` บรรทัด 310 เป็นต้นไปแยกสถานะ โดยสาขา ≥500 อยู่บรรทัด 367. `frontend/src/api/client.js` บรรทัด 45 เป็นต้นไปแก้ Normalization ที่เดิมทิ้ง Axios Transport Code จึงแยก Timeout ไม่ได้.
+2. `backend/src/services/jobSubmission.service.js` เดิมสร้าง Company ใหม่ทุก Public POST ไม่มี Public Submission Key; ปัจจุบัน `publicSubmissionId` บรรทัด 18, `replay` บรรทัด 41 และ Concurrent Unique-Conflict Recovery บรรทัด 80 เป็นต้นไปเพิ่ม Idempotency เฉพาะ Form เดิม. Management SubmissionKey เดิมไม่ถูกเปลี่ยน.
+3. `backend/src/db/postgresIntegrity.js:141–143` ยังมี `job_postings_category_check` ที่รับเฉพาะห้าหมวดเดิม. Category/Address Diff ล่าสุดยังส่งชื่อ Category ภาษาอังกฤษ/ที่อยู่ไทยเป็น String ตาม Contract; Backend Catalog/Validator/Model JS รองรับ 12 หมวดแล้ว แต่ **Database CHECK นี้อาจปฏิเสธตอน Write หาก Live Database ตรง Source**. นี่เป็น Blocker จาก Source ไม่ใช่หลักฐานว่ามันเป็น Runtime Root Cause ของผู้ใช้. ไม่แก้ Schema/Apply SQL/Map Category กลับเพื่อเลี่ยง Constraint.
+4. `backend/src/services/email.service.js` เดิมไม่กำหนด SMTP Timeout เฉพาะ Verification ขณะที่ Axios Default 30 วินาที; เป็นช่องทางให้ Client หมดเวลารอแม้ Server อาจ Commit/ส่ง Email ภายหลัง ไม่ใช่หลักฐานว่าเกิด SMTP Timeout จริง. ปัจจุบันบรรทัด 180 กำหนด 8/8/10 วินาทีและบรรทัด 188 ตรวจ SMTP Acceptance. API Submit/Resend ใช้ 60 วินาทีเฉพาะ Recruitment; Defaults ของ API/Email อื่นไม่เปลี่ยน.
+
+### SUBMISSION FLOW BEFORE / AFTER / idempotency contract
+
+**Before:** Form Validate → Take CAPTCHA → POST ไม่มี Public Key → Backend Validate → Siteverify → Transaction สร้าง Company/Submission/Jobs/Verification Token → Commit → SMTP → 201/202. หาก Response สูญหาย Client ไม่รู้ว่า Commit แล้วหรือไม่; Retry Public POST อาจสร้างใหม่. 500 แสดงเหมือน Network Failure และ Timeout Code หาย.
+
+**After:** Form Validate → Take CAPTCHA ปัจจุบัน → POST พร้อม `submissionKey` UUID v4 สุ่มหนึ่งค่าต่อ Form Instance → Backend Validate (รวม Key/12 Categories/Thai Address Strings เดิม) → Siteverify จริง → Derive Submission UUID จาก SHA-256 ของ Namespaced Key → Transaction Lookup/Compare หรือ Create → Commit → SMTP เฉพาะรายการสร้างใหม่ → Typed Response/Feedback.
+
+- Public Payload เพิ่ม Required `submissionKey`; Fields อื่น/Route เดิม. Client เก่าไม่มี Key ถูกปฏิเสธก่อน Provider/DB; ต้องนำ Frontend/Backend รุ่นนี้ไปใช้พร้อมกัน. Key ไม่อยู่ใน Response/Logs/Storage/Email; รู้ Submission ID อย่างเดียวไม่สามารถใช้เป็น Recovery Credential ได้.
+- Retry ใช้ Key เดิมและ CAPTCHA ใหม่เสมอ. รายการเดิมต้องเทียบ Company Fields/Submitted Email/Jobs/Work Modes ตรงกันก่อนคืนข้อมูล พร้อม HttpOnly Recovery Cookie เดิม; เปรียบเทียบ Jobs เป็น Multiset และ Work Modes แบบเรียงเพื่อไม่สร้างซ้ำเพราะลำดับเปลี่ยน. Key เดิมกับข้อมูลต่าง → 409 `SUBMISSION_KEY_CONFLICT`, ไม่มี Create/Update/Overwrite.
+- Concurrent Attempts อาจ Lookup ไม่พบทั้งคู่ แต่ใช้ Submission Primary Key เดิมทำให้ Commit ได้ชุดเดียว. Transaction ที่แพ้ Unique Conflict Rollback Company/Jobs แล้วอ่านรายการที่ Commit ด้วย Key เดิมใน Transaction ใหม่. ไม่มี Schema Change/SQL Apply/Unique Column/Idempotency Ledger หรือ Identity Auto-Link.
+- 201 + `emailSent:true` = บันทึกแล้วและ SMTP รับ Email; 202 + `emailSent:false` = บันทึกแล้วแต่ SMTP Failure ใช้ Resend; 200 + `alreadyRecorded:true/emailDeliveryUnknown:true` = พบคำขอเดิม ไม่ส่ง Email/หมุน Verification Token อัตโนมัติและไม่อ้างผลส่งครั้งก่อน. Frontend ตรวจ Status/Response Shape/Submission State/Email Flag ก่อนถือว่าบันทึกแล้ว.
+- Key อยู่ใน Memory ของ Form Instance รวม BFCache ที่ยังอยู่; ไม่เพิ่ม Persistent Draft. Retry/Request Failure ไม่ล้าง Company/Address/Jobs. Reload/ฟอร์มใหม่มี Key ใหม่ จึง **ยังไม่ใช่ Global Duplicate Prevention** และไม่ควร Reload/เปิดฟอร์มใหม่หลังผลส่งไม่แน่ชัด. ไม่มีการอ้างว่า Existing Legacy Records ที่สร้างก่อน Hotfix ถูก Deduplicate.
+
+### EMAIL VERIFICATION CHANGES / ERROR HANDLING
+
+- คง SMTP Config Contract, FRONTEND_URL Link Builder, Verification Token Hash/TTL/Single-use, Recovery Cookie Path/SameSite/HttpOnly, Resend Origin Guard, Token Rotation และ `verifyCompanyEmail` Lifecycle เดิม. ไม่แก้ `companyVerification.service.js`/`recruitmentRecovery.service.js` เพิ่มรอบนี้.
+- เปลี่ยนเฉพาะ Company Verification Email Transport ให้มี Connection/Greeting/Socket Timeout 8/8/10 วินาทีและตรวจ `delivery.accepted` ก่อนคืนสำเร็จ. Other Email Calls ใช้ Defaults เดิม. SMTP Acceptance **ไม่ใช่ Gmail Inbox Delivery**; Gmail Receipt/Verification Link/Staff Review ยังต้องผู้ใช้ตรวจจริง.
+- Commit แล้ว SMTP ล้มเหลวคืน 202 `VERIFICATION_EMAIL_UNAVAILABLE`, คงข้อมูลและ Recovery Cookie; ปิด Form Submit/เปิด Resend ตาม `verificationRequired`. Resend สำเร็จต้องมี `emailSent:true`; ล้มเหลวไม่แจ้งว่าส่งสำเร็จ. หาก Timeout/Network ทำให้ไม่ทราบผลให้ Retry คำขอเดิมด้วย CAPTCHA ใหม่ เพื่อคืนรายการเดิม/Recovery Cookie ก่อนใช้ Resend.
+- `jobSubmission.controller.js:30` แยก Validation/CAPTCHA/Idempotency Conflict/Database Connection/Category CHECK/Other Server Errors พร้อม `code/stage/submissionState`. SQLSTATE 23514 ต้องมี Constraint Name ตรง `job_postings_category_check` จึงแจ้ง `RECRUITMENT_CATEGORY_SCHEMA_MISMATCH`; ไม่เดา Schema Error จากข้อความ 500. Unknown Commit/Network outcomes ไม่ถูกระบุว่า `not_recorded` โดยเดา.
+- Frontend แยก Timeout (Transport Code), No HTTP Response (Network/Browser Policy ยังแยกกันไม่ได้), 400 Validation/Request Shape, CAPTCHA Invalid/Expired/Unavailable, 403 Origin/Denied, 413 Payload Size, 404 API Missing, 429 Rate Limit, Disabled 503, Database/Server และ Schema Blocker. มี Persistent Submission Status พร้อม Shared Toast; ไม่เปลี่ยน Error ทั้งหมดเป็น CAPTCHA Failure.
+- Development Diagnostics มีเฉพาะ Fixed Endpoint/Status/Allowlisted Code/Stage/Submission State. Frontend เฉพาะ `import.meta.env.DEV`, Backend เฉพาะ `NODE_ENV=development`; ไม่มี Payload/PII/Submission Key/SMTP Password/Provider Keys/CAPTCHA/Verification/Magic-Link Token/Raw Error Objects/Secret URLs ใน Logs หรือเอกสาร.
+
+### CAPTCHA RETRY UX/UI CHANGES / preserved Cloudflare hotfix
+
+แก้ `recruitmentCaptcha.js` เฉพาะ Feedback Markup/Presentation State ที่จำเป็น. Public Sidebar มี State `verification_required` แยกจาก Awaiting ปกติ; Expired แสดง Card เดียวกัน ส่วน Provider/Configuration Error ยังแสดง Error เดิม. Card หัวข้อ **กรุณายืนยันความปลอดภัยอีกครั้ง** และคำอธิบาย **ข้อมูลที่กรอกไว้ยังคงอยู่ กรุณายืนยันใหม่ก่อนส่งข้อมูลอีกครั้ง**, Warning Icon, Scoped Warning Tokens (fallback ค่าสี Warning เดิม), Border/Radius 10px/Padding 14px, ปุ่มเต็มกว้างพร้อม Refresh Icon. Normal Awaiting/Loading/Verified ไม่มี Warning. CSS Scope เฉพาะ Public CAPTCHA Feedback/Retry; Empty Widget Slot Collapse ใช้ `:empty` เพื่อไม่บีบ Widget ที่ Render อยู่.
+
+`recruitStudent.js` หลัง Commit/Replay ใช้ State `submitted` พร้อมข้อความบันทึกคำขอ แทน Verified เมื่อ Token ถูกใช้/Dispose แล้ว. Verified จาก Helper ยังต้องมี Token ที่ยังไม่หมดอายุตาม Guard เดิม. Submit Disabled ระหว่าง Request/หลังบันทึก/เมื่อ Token ไม่พร้อม; Retry ไม่ Auto-submit.
+
+คง Named Onload/Shared Script Promise, Manual Retry, Retry Loop Protection, Widget Cleanup, Watchdog, Serial/Stale Callback Guards, Light Theme, Normal/Compact, Hostname/Action Verification และ Siteverify จริง. ไม่เพิ่ม Auto Retry/Render/Reset จาก Error หรือ Layout. Company Management Caller ยังใช้ State/Feedback เดิมเพราะ Presentation เพิ่มเฉพาะ `.recruit-public-page`.
+
+### UPDATED FILES / Git baseline / RULES APPLIED / NOT MODIFIED
+
+ก่อนงาน **20 Modified + 14 Untracked entries**; หลังงาน **21 Modified + 14 Untracked entries** (Directory นับหนึ่ง Entry). Delta รอบนี้แก้ 12 ไฟล์ ไม่มีเพิ่ม/ลบ:
+
+- Backend Tracked ที่ Modified อยู่แล้ว 5 ไฟล์: `backend/src/controllers/jobSubmission.controller.js`, `backend/src/routes/jobSubmission.routes.js`, `backend/src/services/jobSubmission.service.js`, `backend/src/services/email.service.js`, `backend/src/validators/jobSubmission.validator.js`.
+- Frontend Tracked ที่ Modified อยู่แล้ว 3 ไฟล์: `frontend/src/api/recruitStudent.api.js`, `frontend/src/pages/recruitStudent.js`, `frontend/src/styles/recruit.css`.
+- Frontend Tracked ที่เดิม Clean 1 ไฟล์: `frontend/src/api/client.js` (เพิ่มเฉพาะ Safe Transport Code ไม่เปลี่ยน Auth/Session Behavior).
+- Untracked ที่มีอยู่ก่อนรอบนี้ 1 ไฟล์: `frontend/src/pages/recruitmentCaptcha.js`; ไม่ใช่ไฟล์สร้างใหม่รอบนี้.
+- Documentation ที่ Modified อยู่แล้ว 2 ไฟล์: `README.md`, `HANDOFF_fitm-intern.md`.
+
+ใช้ Project Skill/Scoped Bug Fix/No Questions/User-Owned Testing/Data Preservation; รักษางานค้างทั้งหมด รวม Category/Address/O01/O02/Cloudflare Hotfix. คง Blue Hero/Existing Company Card/Two-Column/Sticky/Summary/Progress/Cascading Address/12 Job Categories/Multiple Jobs/Draft. ไม่แก้ Models/PostgreSQL Integrity/Database Data, `.env`/Keys/Credentials/Feature Flags, CORS/Hostname/Action Policy, Management Session/Magic Link/Ownership, Authentication/RBAC, F07, Resume Matching หรือ Project Tracker. ไม่มี Commit/Push/Reset/Revert/Restore/Stash/Clean/Restart/Deploy.
+
+**Database Schema Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE · Project Tracker Changes: NONE.** Transport Timeouts เปลี่ยนเป็น Source Behavior เฉพาะ Recruitment ไม่ได้แก้ Environment Configuration. อ่าน Diff/Status/UTF-8 เพื่อทบทวนขอบเขตเท่านั้น ไม่รัน Automated Validation.
+
+### RUNTIME CONFIGURATION BLOCKERS / user inspection guide
+
+1. **Category CHECK:** Source ยังรับเฉพาะห้าค่าเดิม; ถ้า Live DB ตรง Source จะหยุดก่อน SMTP. Hotfix แสดง Specific Code แต่ **ยังไม่แก้การบันทึกหมวดใหม่ในฐานข้อมูลนั้น** เพราะงานนี้ห้าม Schema/SQL. ข้อเสนอขยาย CHECK ให้คง 5 เก่าร่วม 12 ใหม่อยู่ใน Previous Week 2 Handoff ด้านล่าง; ต้องได้รับงาน Schema แยกก่อนทำ.
+2. **API/Network/CORS:** ผู้ใช้ดู Network ของหน้า `localhost` ว่า POST ไป `/api/job-submissions` ที่ Browser เข้าถึงได้ตาม `VITE_API_URL` (fallback `http://localhost:5000`), ตรวจ Status/Code/Stage เท่านั้น ไม่ส่ง Request Payload/Headers/Cookies/Tokens. `getAllowedOrigins` อิง FRONTEND_URL และเพิ่ม Local Aliases เฉพาะ NODE_ENV=development; ไม่เปลี่ยน Allowlist เอง. ไม่มี HTTP Response ยังแยก Backend Down/CORS/Proxy/Network ไม่ได้จาก Axios อย่างเดียว.
+3. **Recovery:** ใช้ Hostname มาตรฐาน `localhost` ให้สอดคล้องทั้งหน้า/API/FRONTEND_URL; Cookie SameSite=Lax/HttpOnly และ Resend Origin ต้องตรง FRONTEND_URL โดยเฉพาะ แม้ CORS จะยอม Local Alias. ไม่แก้ SameSite/เปิด Origin กว้างเพื่อข้ามปัญหา.
+4. **CAPTCHA/Flags:** ตรวจว่าระบบใช้ Recruitment flag ตามค่าที่อนุมัติไว้ ไม่เปิดเอง; ผู้ดูแลตรวจ Allowed Hostnames/Expected Hostname/Expected Action/Site-Key กับ Secret-Key ของ Widget เดียวกันโดยไม่เผยแพร่ค่า. คง localhost มาตรฐานเดิม ไม่ใช้ 127.0.0.1 แทนโดยเดา.
+5. **SMTP/Gmail:** ตรวจชื่อ Config SMTP_HOST/PORT/SECURE/USER/PASS/FROM และ FRONTEND_URL กับผู้ให้บริการโดยไม่เผยแพร่ค่า. หาก Gmail ต้องใช้ App Password/นโยบาย SMTP authentication ให้ผู้ใช้ตรวจตามบัญชีเอง; ตรวจ Receipt/Spam/Link จริง. ไม่มี SMTP Error Evidence ยืนยันว่ารหัสผ่าน/Port/Host ผิด และไม่รัน Verify Connection.
+
+### MANUAL ACCEPTANCE CHECKLIST — all NOT TESTED / PENDING USER RESULTS
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| EM01 | ส่งข้อมูลบริษัทพร้อมหลายตำแหน่ง โดยคงข้อมูลและจำนวนรับครบ | NOT TESTED |
+| EM02 | Backend รับ 12 Categories; Persistence จริงขึ้นกับ Category CHECK ที่ยังรอขอบเขต Schema | NOT TESTED |
+| EM03 | CAPTCHA ผ่าน Backend Siteverify จริง พร้อม Hostname/Action เดิม | NOT TESTED |
+| EM04 | SMTP รับ Email และผู้ใช้ได้รับ Email จริงในกล่องจดหมาย | NOT TESTED |
+| EM05 | เปิด Verification Link จาก Email ฉบับล่าสุดได้ | NOT TESTED |
+| EM06 | Verify แล้ว Jobs เปลี่ยนเป็น pending_review และไม่ข้าม Staff Review | NOT TESTED |
+| EM07 | ข้อความแยก Network/Timeout/Validation/CAPTCHA/Rate Limit/Database/Schema/SMTP และไม่แสดงส่ง Email สำเร็จเมื่อส่งไม่ได้ | NOT TESTED |
+| EM08 | Request/CAPTCHA Retry ไม่ล้าง Company/Address/Job Fields หรือเลือก Category แทนผู้ใช้ | NOT TESTED |
+| EM09 | Response สูญหายหลัง Commit/Concurrent Retry ใช้ Key เดิมไม่สร้าง Company/Submission/Jobs ซ้ำ; Payload ต่างคืน 409; Replay/Resend ไม่สร้าง Job ใหม่ | NOT TESTED |
+| EM10 | Warning Card มีหัวข้อ/คำอธิบาย/Icon/ปุ่มเต็มกว้างเฉพาะ Required Again; Awaiting/Loading/Verified/Error แยกชัดเจน | NOT TESTED |
+| EM11 | Manual Retry ทำงาน ไม่มี Automatic POST/Render Loop; Loader/Watchdog/Cleanup/Serial Guards เดิมคงอยู่ | NOT TESTED |
+| EM12 | Submit Disabled จน Token ปัจจุบันพร้อม; Token หมดอายุ/ถูกใช้/Submitted ไม่แสดง Verified ลวง | NOT TESTED |
+| EM13 | Desktop/Tablet/Mobile 390/320px ไม่มี Feedback/Retry Overflow หรือ Widget Slot ว่าง; Hero/Sidebar/Summary/Cascade เดิมคงอยู่ | NOT TESTED |
+
+### PENDING DECISIONS / Remaining Issues / NEXT TASK
+
+**Pending Decisions:** ไม่มีนโยบายมหาวิทยาลัยใหม่; O01/O02 เดิมคงไว้. Database CHECK ต้องมีคำสั่ง Schema ต่างหาก ไม่ขออนุมัติซ้ำหรือข้ามข้อห้ามงานนี้. **Remaining Issues:** Runtime Root Cause ของรายงานผู้ใช้ยังไม่ยืนยัน, Database CHECK เดิมยังอาจบล็อกหมวดใหม่, SMTP/Gmail/CORS/Recovery Cookie/Browser/Responsive/Concurrency/Network-loss Recovery ยังไม่ทดสอบ; ไม่มี Persistent Idempotency Key ข้าม Reload/Global Company Deduplication. **NEXT TASK:** ผู้ใช้ตรวจ EM01–EM13 บน localhost และส่งเฉพาะ Status/Code/Stage/State/อาการที่ไม่มี Secrets; แก้เฉพาะปัญหาที่ได้รับถัดไป ไม่เริ่ม Schema/โมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Week 2: IT Job Category Standardization — 28 November 2026
+
+**Asia/Bangkok · APPLICATION SOURCE IMPLEMENTED · DATABASE CONSTRAINT LIMITATION · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ตามคำสั่งไม่รัน Tests/Build/Lint/Typecheck/Syntax/Browser Automation/API/Database Tests/Automated Validation/Health Checks. อ่านเฉพาะ Source/Documentation/Callers/Git Diff/Status และเนื้อหา UTF-8; ไม่เชื่อมต่อ Database หรือ Provider. JC01–JC11 ทั้งหมด NOT TESTED / PENDING USER RESULTS. ข้อจำกัด Schema ด้านล่างมาจาก Source ไม่ใช่ผลทดสอบหรือผลตรวจ Database จริง.
+
+### Assigned scope / catalog / implemented behavior
+
+เปลี่ยนหมวดงานสร้างใหม่เป็น 12 รายการ IT ตามคำสั่งผู้ใช้ รักษาการสะกด ตัวพิมพ์ เครื่องหมาย และลำดับ. ไม่มี Other/หมวดเดิมสำหรับ New Postings. Value ของหมวดใหม่คือชื่อภาษาอังกฤษตามรายการ โดย `category` ยังเป็น String, Names/IDs/Payload Fields/Routes เดิมคงไว้. **แทนเฉพาะชุดหมวดงานเดิมสำหรับการสร้าง/เปลี่ยนหมวดงาน ไม่แทน Security/Testing/Address/Ownership/Lifecycle contracts.**
+
+- Frontend Catalog `frontend/src/data/jobCategories.js`: `JOB_CATEGORIES` 12 ชื่อ, `LEGACY_JOB_CATEGORIES` สำหรับแสดง/ค้นหาข้อมูลเก่า, `populateJobCategorySelect`, `isJobCategory`, `jobCategoryLabel`. Public Recruitment/Company Management ใช้ Shared `recruitJobFields.js`; Student Browser ใช้ Catalog เดียวกัน. ไม่กระจาย New Category Options ซ้ำตามหน้า.
+- Backend Catalog `backend/src/constants/jobCategories.js`: `JOB_CATEGORIES`, `LEGACY_JOB_CATEGORIES`, `READABLE_JOB_CATEGORIES` ใช้ร่วม Validator/Model JavaScript validation/Category Filter. Frontend และ Backend มี Docker build contexts และ Mount `/app` แยกกัน จึงเก็บรายการคู่ที่ตรงกันหนึ่งชุดต่อ Service แทน Import ข้าม Container/เปลี่ยน Build Config หรือเพิ่ม API โหลด Catalog; ไม่เพิ่ม npm Dependency.
+- Shared Job Fields แสดง Placeholder `เลือกหมวดหมู่งาน` โดยไม่เลือกค่าแรกอัตโนมัติ; แต่ละ Card แยก Selection. Required/Custom Validity ตรวจ Membership, Recruitment Progress/ก่อน Submit/Pageshow ตรวจค่าอีกครั้ง. ชื่อเต็มที่เลือกแสดงใต้ช่องและตัดบรรทัดได้, จำกัด Select Width ตาม Field, คง Native Keyboard/Focus/Error/ARIA และ Design เดิม. ไม่ดึง Address Combobox มาใช้ เพราะมี Cascade/Path Coordination เฉพาะที่อยู่.
+- Company Management เพิ่มหนึ่ง/หลายตำแหน่งและแก้ตามสิทธิ์เดิมใช้ Shared Fields. เปิด Edit ของ Legacy Job แสดงค่าจริงเดิมเป็น Disabled Selected Option พร้อมคำอธิบาย: เก็บค่าเดิมได้เมื่อแก้ฟิลด์อื่น; เมื่อเลือกหมวดใหม่จะเอา Legacy Option ออก ไม่เลือกแทน/ไม่ Map ข้อมูล. Backend ยอม Category เดิมเฉพาะ Owned/Locked Row หลัง Session/Owner/Version/Editable guards, ไม่รับ Original Category จาก Client; Changed Category รับเฉพาะ 12 หมวดใหม่.
+- Public/Company New Submission Validator รับเฉพาะ 12 หมวดใหม่และปฏิเสธค่าเดิม/ค่าที่ไม่อยู่ในรายการ. Model ปรับเฉพาะ `validate.isIn` เป็น 12 ใหม่ + 5 เดิมเพื่อให้ Application validation สอดคล้องกับการรักษาข้อมูลเดิม; `STRING(64)`, Nullability และ Schema เดิมคงไว้. **Database CHECK ยังเป็นข้อจำกัดแยกตามด้านล่าง.**
+- Student Job Browser เปลี่ยนเฉพาะ Category Integration: 12 รายการตามลำดับ ตามด้วย Optgroup หมวดเดิมสำหรับค้นหาประกาศเก่า; Backend Search Allowlist รับทั้งสองชุด. Search Specializations/Matching Algorithm ไม่เปลี่ยน. Staff Job Review ที่อ่าน Source กรอง Status ไม่มี Category Dropdown; Detail มี Legacy Labels/Raw Category fallback รองรับชื่ออังกฤษอยู่แล้ว จึงไม่แก้ F07.
+- ไม่ลบ/เปลี่ยน Category ของข้อมูลเก่าหรือ Map โดยคาดเดา. Detail/Review History/CoopRequest snapshots คงเดิม. คงข้อมูลใน Input เดิมและไม่ล้างฟอร์มเมื่อ CAPTCHA Retry/Request Failure; Source Recruitment ไม่มี Persistent Draft Storage จึงไม่เพิ่ม Storage Feature. Browser Restore/Keyboard/Responsive จริงยังต้องให้ผู้ใช้ตรวจ.
+
+### UPDATED FILES / Git baseline
+
+Baseline ก่อนงาน **16 Modified + 12 Untracked entries**; หลังงาน **20 Modified + 14 Untracked entries** (Directory นับหนึ่ง Entry). รักษางานค้างเดิมทั้งหมด. Delta รอบนี้เพิ่ม 2 ไฟล์, แก้ 12 ไฟล์, ไม่มีไฟล์ลบ:
+
+- **เพิ่ม:** `frontend/src/data/jobCategories.js`, `backend/src/constants/jobCategories.js`.
+- **แก้ Tracked ที่อยู่ใน Baseline แล้ว:** `backend/src/validators/jobSubmission.validator.js`, `frontend/src/pages/recruitStudent.js`, `frontend/src/styles/recruit.css`, `README.md`, `HANDOFF_fitm-intern.md`.
+- **แก้ Untracked ที่มีอยู่ก่อนรอบนี้:** `frontend/src/pages/recruitJobFields.js`, `frontend/src/pages/companyManagement.js`, `backend/src/services/companyManagement.service.js`; ไม่ใช่ไฟล์สร้างใหม่รอบนี้.
+- **แก้ Tracked ที่เดิม Clean:** `backend/src/models/jobPosting.model.js` (JavaScript validation เท่านั้น), `backend/src/services/jobSearchFilters.js`, `frontend/src/pages/student_coop.js`, `frontend/src/student_coop/student_coop.html` (เฉพาะ Browse Category Options).
+
+`frontend/src/recruit_student/recruit_student.html` ไม่มี Category Options ฝังอยู่และโหลด Shared Fields ผ่าน Page Module อยู่แล้ว จึงไม่แก้เพิ่มรอบนี้. อ่าน Git Diff/เนื้อหา UTF-8 เพื่อทบทวนขอบเขตโดยไม่ใช้ Automated Validation. Git มีคำเตือน LF→CRLF ตาม Working Copy Policy เดิม; ไม่รัน Formatter หรือเปลี่ยน Encoding ทั้ง Repository.
+
+### RULES APPLIED / NOT MODIFIED
+
+ใช้ Project Skill/Scoped Implementation/No Questions/User-Owned Testing/Data Preservation. รักษา Blue Hero Banner, Two-Column Layout, Sticky Sidebar, Live Summary/Progress, Existing Company Card, 1–10 Jobs, Required/Focus/Invalid feedback. คง CAPTCHA Loader/Verification/Token guards, Cascading Address, Email Verification/Magic Link, Company Ownership, Management Session, Version/Expiry/Job Lifecycle และประวัติคำร้อง. ไม่แก้ `.env`/Keys/Flags, PostgreSQL Integrity Definitions, Authentication/RBAC, Student Profile, Resume Matching Algorithm, F07 หรือ Project Tracker. ไม่ Commit/Push/Reset/Revert/Restore/Stash/Clean/Restart/Deploy.
+
+**Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE · Project Tracker Changes: NONE.** Model Application Validation Changes มีตามรายการข้างต้น; ไม่เรียก Database/SQL/Initialization/Sync/Reset/Alter.
+
+### Database constraint limitation / proposed schema approach — NOT APPLIED
+
+Source `backend/src/models/jobPosting.model.js` ใช้ Category `STRING(64)` ไม่ใช่ Enum. แต่ `backend/src/db/postgresIntegrity.js` ระบุ PostgreSQL CHECK `job_postings_category_check` ที่รับเฉพาะ `information_technology/business/design/engineering/other`. หาก Database ตรง Source นี้ การ Create/เปลี่ยน Category เป็นรายการใหม่จะถูก CHECK ปฏิเสธ แม้ผ่าน Validator/Model แล้ว. ไม่ยืนยันว่า Live Database ตรงหรือไม่ เพราะไม่ได้ Query/Test และงานนี้ห้ามเปลี่ยน Schema.
+
+**ข้อเสนอสำหรับงาน Schema ที่ได้รับอนุญาตแยกต่างหากเท่านั้น:** ตรวจ Target/Constraint/Data เดิมและแผนรักษาข้อมูลก่อน แล้วขยาย CHECK ให้รับ 12 หมวดใหม่ร่วมกับห้าค่าเดิม (ต้องคงเดิมเพื่อไม่ทำให้ Existing Rows ผิด Constraint), คง VARCHAR(64), ไม่เปลี่ยนค่า Rows/ไม่ Map/ไม่ลบข้อมูล. ตัวอย่าง SQL ด้านล่างเป็นข้อเสนอที่ยังไม่ได้ใช้; ต้องปรับ `postgresIntegrity.js` ให้ตรงกับนิยามที่อนุมัติในงานนั้นด้วย โดยไม่เพิ่ม Migration Ledger หรือ Force Sync:
+
+```sql
+BEGIN;
+ALTER TABLE job_postings DROP CONSTRAINT job_postings_category_check;
+ALTER TABLE job_postings ADD CONSTRAINT job_postings_category_check
+CHECK (category IN (
+  'Software Development', 'Web Development',
+  'Mobile Application Development', 'Network & Infrastructure',
+  'Cybersecurity', 'Cloud Computing & DevOps', 'Data Science & Analytics',
+  'Artificial Intelligence & Machine Learning', 'Database Administration',
+  'IT Support', 'Software Testing / QA', 'IoT & Embedded Systems',
+  'information_technology', 'business', 'design', 'engineering', 'other'
+));
+COMMIT;
+```
+
+ไม่ Apply SQL/ไม่แก้ Schema Source ในงานนี้ และไม่ปิด/Bypass Constraint เพื่อส่งข้อมูล. ข้อเสนอไม่ได้รับรองผล Runtime; ตรวจ Lock/Deployment/Data Preservation ในขอบเขต Schema ต่างหากก่อนดำเนินการ.
+
+### Manual Acceptance Checklist — all NOT TESTED / PENDING USER RESULTS
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| JC01 | Dropdown สร้างใหม่มีครบ 12 หมวดตามลำดับ/การสะกดที่อนุมัติ, Placeholder ว่างและไม่เลือกแทนผู้ใช้ | NOT TESTED |
+| JC02 | สร้างใหม่ไม่มีห้าหมวดเดิม/Other/ค่าพิเศษนอกเหนือรายการ | NOT TESTED |
+| JC03 | เพิ่มหลายตำแหน่งเลือกหมวดต่างกันได้; Draft/Retry/Request Failure ไม่ล้าง Company/Jobs | NOT TESTED |
+| JC04 | Required/Progress/Submit ตรวจ Membership จริง รวม Browser Restore/หมวดว่างหรือไม่อยู่ในรายการ | NOT TESTED |
+| JC05 | Backend Validator/Model รองรับทั้ง 12 รายการ; การบันทึกจริงขึ้นกับ Database CHECK ที่ยังรอขอบเขต Schema | NOT TESTED |
+| JC06 | Direct New Submission ปฏิเสธหมวดเดิม/หมวดปลอม/ผิดตัวพิมพ์; Client ไม่อ้าง Original Category เองได้ | NOT TESTED |
+| JC07 | Company เพิ่มหนึ่ง/หลาย Jobs/Edit ใช้ชุดเดียวกัน; Legacy Edit คงค่าเดิมได้หรือเลือกหมวดใหม่ตามสิทธิ์, Version/Ownership guards คงเดิม | NOT TESTED |
+| JC08 | ประกาศเดิมยังเปิดรายละเอียดและประวัติ/คำร้องได้ โดย Category ไม่เปลี่ยนอัตโนมัติ | NOT TESTED |
+| JC09 | Student Browse กรองหมวดใหม่และ Legacy Optgroup ได้; ทุกหมวด/Staff Status Review เดิมยังใช้ได้ | NOT TESTED |
+| JC10 | ชื่อยาวอ่านครบ/ตัดบรรทัด; Desktop/Tablet/Mobile 390/320px ไม่ล้น, Native Keyboard/Focus/Required/Invalid ใช้ได้ | NOT TESTED |
+| JC11 | CAPTCHA/Email Verification/Magic Link/Management Session/Company Card/Hero/Sidebar/Summary/Cascade เดิมคงพฤติกรรม | NOT TESTED |
+
+### PENDING DECISIONS / Remaining Issues / NEXT TASK
+
+- **Pending Decisions:** ไม่เพิ่มนโยบายมหาวิทยาลัย; Pending Decisions O01/O02 เดิมยังคง. การขยาย Database CHECK ต้องมีคำสั่ง Schema ต่างหากตามข้อจำกัดงานนี้ ไม่ขออนุมัติซ้ำ/ไม่ข้ามสิทธิ์.
+- **Remaining Issues / Blocker:** Constraint เดิมจาก Source ยังไม่รองรับ 12 หมวดใหม่ ทำให้ยังรับรอง Full Submission/Edit-to-new-category ไม่ได้; Runtime/Browser/Responsive/Keyboard/Screen Reader/Restore/Provider/Backend persistence ทั้งหมดยังไม่ทดสอบ. Catalog สอง Services ต้องรักษารายการให้ตรงกันเมื่อมีคำสั่งเปลี่ยนในอนาคต. ข้อจำกัด Cascade/Runtime เก่าคงตามประวัติด้านล่าง.
+- **NEXT TASK:** ผู้ใช้ตรวจ JC01–JC11 และส่งผล; งานแก้ Database CHECK ทำได้เมื่อได้รับมอบหมายแยกต่างหากโดยรักษาข้อมูลเดิม. แก้เฉพาะผล/งานที่ผู้ใช้ส่งถัดไป ไม่เริ่ม Schema/Week 3/โมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Recruitment Cascading Searchable Address — 28 November 2026
+
+**Asia/Bangkok · FRONTEND SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source, Documentation, Git Diff/Status และเนื้อหา UTF-8 เท่านั้น; ไม่รัน Tests/Build/Lint/Syntax Checks/Browser Automation/API Tests/Automated Validation. AD01–AD14 ทั้งหมด NOT TESTED / PENDING USER RESULTS.
+
+### Assigned scope / dataset source / superseded behavior
+
+ขยาย Province Combobox เป็น Cascading จังหวัด → อำเภอ/เขต → ตำบล/แขวง เฉพาะ Public Recruitment. **แทน Province-only และข้อห้ามเปลี่ยนอำเภอ/ตำบลของงานก่อนด้วยขอบเขตใหม่ที่ผู้ใช้สั่งรอบนี้**; ไม่เปลี่ยน Security/Testing/Backend หรือ Workflow อื่น.
+
+Reuse Local `frontend/src/data/thai-addresses/areas.json`, Snapshot **fitm-th-address-2026-11-06.1**. Metadata/README เดิมระบุ 77 จังหวัด, 930 District Rows, 7,436 ตำบล รวมกรุงเทพมหานคร; เป็นข้อมูลจากเอกสารเดิม ไม่ใช่ผลตรวจใหม่. Administrative names: **kongvut/thai-province-data**, revision `07319ed40eb3440c9a1b17cc48fa223340ddce55` (2026-10-28; entity timestamps 2025-09-20), **MIT © 2025 Kongvut Sangkla**. Postal data ร่วมใน Snapshot: **earthchie/jquery.Thailand.js**, revision `2f2737e560acc88e6bf1144e8fad3355a72d977d` (2024-08-31), **WTFPL v2**. แหล่งข้อมูล/License/Metadata เดิมอยู่ใน `frontend/src/data/thai-addresses/README.md` และไฟล์ License ข้างกัน; ไม่แก้ Dataset/ไม่ Download/ไม่เรียก API ขณะกรอก/ไม่เพิ่ม npm Dependency.
+
+Snapshot ปัจจุบันเก็บ Nested Name Paths ไม่มี Geographic IDs จึงใช้ Parent Row จาก Dataset ตรวจอำเภอภายในจังหวัด และตำบลภายในอำเภอนั้น; ปฏิเสธชื่อที่กำกวมภายใน Parent เดียว ไม่จับชื่อจาก Flat List ข้ามพื้นที่.
+
+### Implemented behavior / integration
+
+- `recruitProvince.js` ขยาย Component Pattern เดิมเป็น Factory ร่วมสามช่อง พร้อม Coordinator เลือกเฉพาะชื่อจริงใน Parent Path. Input/Change ตรวจทันที: จังหวัดเปลี่ยนหรือกลายเป็น Query ที่ไม่ตรง → ล้างอำเภอ/ตำบล; อำเภอเปลี่ยนหรือไม่ตรง → ล้างตำบล. ช่องลูก/ปุ่ม Disabled เมื่อ Parent ไม่ถูกต้อง พร้อม Placeholder แนะนำตามคำสั่ง. ไม่เปลี่ยนข้อมูลบริษัท/ตำแหน่งงานอื่น.
+- Partial Match/Whitespace/NFC/Thai Sort, Chevron, Hover/Focus/Selected/Invalid, Empty Results, Scroll, Pointer/Keyboard/ARIA ใช้ Pattern เดิมร่วมกัน. Popup มี Unique Listbox IDs, เปิดเพียงชุดเดียวในขณะหนึ่ง, แนบ Body เพื่อไม่ถูกตัดด้วย Cards/Grid/Sticky; จำกัด 264px/ปรับตำแหน่งตาม Viewport. Cascade แจ้ง Change หลัง Path สอดคล้องแล้ว พร้อม Guard กัน Synthetic Change เรียกวนซ้ำ; ถอด Listener/Popup เมื่อออกจากหน้าจริง.
+- Required/IDs/Names/Error Containers เดิมคงไว้. Custom Validity ตรวจทั้งสามช่องภายใน Parent Path; Disabled ไม่ถือว่า Complete และยังอยู่ในจำนวน Required Fields จนกรอกที่อยู่ครบ. `validateControl` ปฏิเสธ Required ที่ Disabled ด้วย แทนการปล่อยผ่านตาม Native Disabled Validation. ตรวจ/Canonicalize ก่อน Submit โดยยังส่ง `company.province/district/subdistrict` เป็นชื่อไทย String ตาม Contract เดิม ก่อนใช้ CAPTCHA Token/เรียก API.
+- Initial Mount/Pageshow ตรวจค่าที่ Browser/Draft คืนมาแบบทั้ง Path: เก็บ/Canonicalize เฉพาะชื่อจริงที่สัมพันธ์กัน, ล้างลูกที่ไม่สัมพันธ์; จังหวัดผิดยังคงข้อความไว้ให้แก้ แต่ไม่มี Selected Row. ไม่เพิ่ม Persistent Draft Storage ซึ่ง Source Recruitment เดิมไม่มี; ไม่ล้าง Company/Jobs หรือค่าที่อยู่ที่ถูกต้องเมื่อ CAPTCHA Retry/Request Failure.
+- Address Layout เป็นบ้านเลขที่/หมู่แถวแรก แล้วจังหวัด/อำเภอ/ตำบลแถวสองบน Desktop โดยใช้ Grid เดิม; Mobile ≤767px หนึ่งคอลัมน์. คง Hero/Card/Two-Column Layout อื่นทั้งหมด.
+
+### Updated files / Git / preserved scope
+
+รอบนี้แก้เฉพาะหกไฟล์เดิม: `frontend/src/recruit_student/recruit_student.html`, `frontend/src/pages/recruitStudent.js`, `frontend/src/pages/recruitProvince.js`, `frontend/src/styles/recruit.css`, `README.md`, `HANDOFF_fitm-intern.md`. ไม่มีไฟล์เพิ่ม/ลบ; Province Module ยังเป็น Untracked จาก Baseline เดิม. Git ก่อน/หลัง **16 Modified + 12 Untracked entries** (Directory นับหนึ่ง Entry), รักษางานค้างทั้งหมด. ไม่ Commit/Push/Reset/Revert และไม่แก้ Project Tracker.
+
+รักษา Blue Hero Banner, Existing Company Card/URL, Two-Column/Sticky Sidebar, Summary/Progress, Multiple Jobs, CAPTCHA/Submit Guards และ Email Verification. **Backend Changes: NONE · Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE.** ไม่แก้ CAPTCHA Logic/Shared Loader/Provider/Siteverify, Magic Link/Company Management Page, API Contract, Schema, `.env`/Keys/Flags, Shared Navigation/Footer, Student Profile หรือโมดูลอื่น. Dataset/Shared Profile Address Helpers เดิมไม่ถูกแก้.
+
+### Manual acceptance — NOT TESTED / PENDING USER RESULTS
+
+- AD01: จังหวัดแสดงครบ 77 จังหวัด.
+- AD02: เลือกชลบุรีแล้วแสดงเฉพาะอำเภอในชลบุรี.
+- AD03: เลือกศรีราชาแล้วแสดงเฉพาะตำบลในศรีราชา.
+- AD04: เลือกสุรศักดิ์ได้.
+- AD05: เปลี่ยนจังหวัดแล้วล้างอำเภอและตำบล รวมแก้ข้อความจังหวัดจนไม่ตรงรายการ.
+- AD06: เปลี่ยนอำเภอแล้วล้างตำบล รวมแก้ข้อความอำเภอจนไม่ตรงรายการ.
+- AD07: ค้นหาทั้งสามช่องด้วย Partial Match/Whitespace ได้; ตรวจ Empty/Selected/Disabled/Invalid, Click Outside, Up/Down/Enter/Escape/Tab และ Screen Reader.
+- AD08: กรุงเทพมหานครรองรับเขตและแขวงจริง.
+- AD09: ข้อมูลไม่สัมพันธ์กัน/ชื่อผิด/Query ไม่ครบ/ว่าง ไม่ผ่าน Frontend Validation; Required ที่ Disabled ไม่ทำให้ Forced Submit ผ่าน.
+- AD10: Progress อัปเดตทันที; Disabled ไม่ถูกนับว่าครบ และ Submit ต้องรอข้อมูลครบ/CAPTCHA เดิม.
+- AD11: Draft/Browser Restore รักษาเฉพาะ Path ที่ถูกต้อง, ล้างลูกที่ไม่ตรง และคง Company/Jobs อื่น; ตรวจ Back/Forward ด้วย.
+- AD12: Desktop/Tablet/Mobile 390/320px ไม่มี Overflow; Row Order/สามคอลัมน์ Desktop/หนึ่งคอลัมน์ Mobile และ Popup ไม่ถูกตัด รวมเปิด Keyboard/Scroll.
+- AD13: Payload `province/district/subdistrict` เป็นชื่อไทย String เดิม ไม่มี IDs หรือ Query ที่ไม่ถูกต้อง.
+- AD14: CAPTCHA/Submission/Email Verification Workflow, Retry/Request Failure, Hero/Card/Sticky/Summary/Multiple Jobs เดิมไม่เสียหาย.
+
+**Pending Decisions:** ไม่มีนโยบายใหม่. **Remaining Issues / blockers / limitations:** ต้องให้ผู้ใช้ตรวจ Browser/Touch/Keyboard/Screen Reader/Restore/Submission จริง. Snapshot เดิมมีสอง Local-municipality District Rows ที่ไม่มีตำบลตามเอกสาร Dataset; Path เหล่านั้นไม่ผ่าน Required Subdistrict ภายใต้ Strict Validation และไม่มี Manual Fallback/ข้อมูลแต่งขึ้น. Membership Validation เพิ่มเฉพาะ Frontend ตาม Scope ไม่ครอบคลุม Direct API Client; Runtime Blockers เดิมไม่ถือว่าถูกทดสอบใหม่. **NEXT TASK:** ผู้ใช้ตรวจ AD01–AD14 และส่งผล; แก้เฉพาะปัญหาที่ได้รับถัดไป ไม่เริ่มโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Recruitment Searchable Province — 28 November 2026
+
+**Asia/Bangkok · FRONTEND SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Documentation/Git Diff/Status เท่านั้น ไม่รัน Tests, Build, Lint, Syntax Checks, Browser Automation, API หรือ Automated Validation.
+
+### Assigned scope / source reuse / implementation
+
+ปรับเฉพาะจังหวัด Public Recruitment จาก Free Text เป็น Searchable Combobox. ใช้ `addressOptions` จาก `studentProfileAddress.js` และ Local Snapshot `data/thai-addresses/areas.json` เดิม (เอกสาร Snapshot ระบุ 77 จังหวัดรวมกรุงเทพมหานคร; ไม่ใช่ผลตรวจใหม่). ไม่สร้าง Dataset ซ้ำ/ไม่เรียก API ภายนอก/ไม่เพิ่ม npm Dependency. ไม่ Mount Combobox ของ Profile โดยตรง เพราะตัวเดิมยอมรับชื่อที่อยู่นอกรายการและเปลี่ยน Dependent Fields; รอบนี้ต้อง Strict จังหวัดจริงและห้ามเปลี่ยนอำเภอ/ตำบล. ไม่แก้ Student Profile Module หรือ Dataset เดิม.
+
+- ค้นหา Partial Match ภาษาไทย โดยตัด Whitespace และ Normalize NFC; รายการเรียงภาษาไทยตาม Helper เดิม. เลือก/พิมพ์ชื่อจริงได้ เปลี่ยนจังหวัดได้ แสดงข้อความ `ไม่พบจังหวัดที่ค้นหา` เมื่อไม่มีผลลัพธ์.
+- คง Input `id/name=companyProvince`, `required`, `data-company-field`, Error Container และ Payload `company.province` เป็น Thai String เดิม. `setCustomValidity` ปฏิเสธชื่อผิด/ไม่พบ/Whitespace-only; ค่าว่างใช้ Required เดิม. Summary ตรวจ Validity ก่อนนับ Completion และ Validation ตรวจอีกครั้งก่อนใช้ Token/เรียก Submission API. ชื่อที่ Match หลังตัดช่องว่างถูก Canonicalize เมื่อเลือก/Blur/Tab/ตรวจ Submit เท่านั้น ไม่แก้ข้อความกลางการพิมพ์.
+- ใช้ Combobox/Listbox/Option, `aria-controls`, `aria-expanded`, `aria-autocomplete`, `aria-activedescendant`, Selected/Active State และ Field Error เดิม. ลูกศร Up/Down เปลี่ยน Active, Enter เลือก, Escape/Tab/คลิกภายนอกปิดโดยไม่บังคับเลือกผลลัพธ์แรก; รองรับ Composition Input. Scroll เฉพาะรายการเมื่อนำทางด้วย Keyboard.
+- Popup แนบกับ Body ของ Recruitment และ Position Fixed เพื่อไม่ถูกตัดโดย Form/Grid Container; จำกัดความสูง 264px, Scroll ภายใน, เปิดเหนือช่องเมื่อพื้นที่ด้านล่างไม่พอ และปรับตาม Resize/Scroll/Visual Viewport. ใช้ Design Tokens/Input Height/Radius เดิม พร้อม Chevron/Hover/Focus/Selected/Invalid Feedback.
+- เก็บค่าใน Input เดิมและไม่สร้าง Hidden Field/State อีกชุด; ไม่ล้าง Draft หรือ Form Fields เมื่อปิด/เลือก/Request ล้มเหลว. Source ปัจจุบันไม่มี Persistent Recruitment Draft Storage; ไม่เพิ่ม Storage Feature ในรอบนี้. Pageshow ตรวจ Validity ของค่าที่ Browser คืนมาโดยไม่ลบทิ้ง; Pagehide ที่ไม่เข้า BFCache ถอด Listener/Popup.
+
+### Updated files / baseline / preserved workflow
+
+แก้ `frontend/src/recruit_student/recruit_student.html`, `frontend/src/pages/recruitStudent.js`, `frontend/src/styles/recruit.css`, `README.md`, `HANDOFF_fitm-intern.md`; เพิ่ม `frontend/src/pages/recruitProvince.js` ไฟล์เดียว. ไม่มีไฟล์ลบ. README บันทึกวิธีใช้/Validation ที่เปลี่ยนจริง.
+
+Git ก่อนงาน **16 Modified + 11 Untracked entries**; หลังงาน **16 Modified + 12 Untracked entries** (Directory นับหนึ่ง Entry). Delta รอบนี้แก้ห้าไฟล์ที่ Modified อยู่แล้วและเพิ่ม Module หนึ่งไฟล์; งานค้างเดิมทั้งหมดคงอยู่. ไม่ Commit/Push/Reset/Revert.
+
+รักษา Blue Hero, Existing Company Card/URL, Two-Column Form, Sticky Sidebar, Live Summary, Form Progress, Required/Error Feedback, Submit/Email Verification เดิม. ไม่แก้ CAPTCHA Logic/Shared Loader/Provider/Siteverify, Magic Link, Backend/API Contract, Database/Schema, `.env`/Keys/Flags, อำเภอ/ตำบล, Navigation/Footer หรือโมดูลอื่น.
+
+### Manual acceptance — NOT TESTED / PENDING USER RESULTS
+
+- PR01: คลิก Input/Chevron เปิดรายชื่อครบ 77 จังหวัดรวมกรุงเทพมหานคร เรียงภาษาไทย; เลือกแล้วปิดและแสดงชื่อจังหวัด เปลี่ยนจังหวัดได้.
+- PR02: ค้นหา `ชล`, `  ชล  ` และคำค้นมีช่องว่างส่วนเกิน พบชลบุรี; คำที่ไม่มีผลแสดง `ไม่พบจังหวัดที่ค้นหา`.
+- PR03: ลูกศร Up/Down, Enter, Escape, Tab/Shift+Tab และคลิกภายนอกทำงาน; ไม่มี Focus Trap/เลื่อนทั้งหน้าแทนรายการ; ตรวจ Screen Reader Expanded/Active/Selected/Error.
+- PR04: ว่าง, Whitespace-only, ชื่อผิด/ไม่มีจริง/ชื่อไม่ครบ ไม่ผ่าน Validation และไม่นับ Completion; พิมพ์ชื่อจริงครบโดยไม่คลิกเลือกผ่านได้ และชื่อมาตรฐานไม่มีช่องว่างส่วนเกินใน Payload.
+- PR05: ข้อมูลอื่นครบและ CAPTCHA สำเร็จ — จังหวัดไม่ถูกต้องยังปิด Submit; เลือกถูกต้อง Progress/Submit เปลี่ยนตามเดิม; Forced Submit ผ่าน Form Event ต้องหยุดก่อน Submission API เมื่อจังหวัดผิด.
+- PR06: Desktop/Tablet/Mobile 390/320px รวมเปิด Keyboard และ Scroll — Popup ไม่ถูกตัด/ไม่ล้นแนวนอน, มี Scroll ภายในและทุกจังหวัดเข้าถึงได้; Hover/Focus/Selected/Invalid ใช้รูปแบบเดิม.
+- PR07: Draft/Input ที่ Browser คืนมา, เปลี่ยนจังหวัด, Escape/Tab, CAPTCHA Retry และ Request Failure ไม่ล้างฟอร์ม; ค่าจังหวัดเก่าที่ไม่ถูกต้องยังแสดงให้แก้และไม่ถูกนับ Completion. อำเภอ/ตำบลไม่ถูกเปลี่ยนตามจังหวัด.
+- PR08: Payload ส่ง Thai String เดิม, Backend Error ชี้ช่องเดิม; ตรวจ Hero/Card, Two-Column/Sticky, Summary/Progress, CAPTCHA และ Email Verification Workflow เดิม.
+
+**Pending Decisions:** ไม่มี. **Remaining Issues / limitations:** Browser/Keyboard/Touch/Screen Reader/Responsive และ Submission จริงยังรอผู้ใช้; การบังคับรายชื่อจังหวัดรอบนี้อยู่ใน Frontend ตาม Scope ห้ามแก้ Backend จึงไม่เพิ่มการตรวจ Membership ให้ Direct API Client. ข้อจำกัด Runtime เดิมคงตามประวัติ ไม่ใช่ผลตรวจใหม่. **NEXT TASK:** ผู้ใช้ตรวจ PR01–PR08 และส่งผล/ปัญหาที่พบ; ไม่เริ่มงานอื่นเอง.
+
+## PREVIOUS HANDOFF — Recruitment Blue Hero Banner — 28 November 2026
+
+**Asia/Bangkok · FRONTEND SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Documentation/Git Diff/Status เท่านั้น ไม่รัน Tests, Build, Lint, Syntax Checks, Browser Automation หรือ Automated Validation.
+
+### Assigned scope / implementation / files
+
+ปรับ Hero ของ Public Recruitment เป็น Modern Academic Portal — Blue Hero Banner ตามคำสั่งล่าสุด. **แทนที่เฉพาะ Hero โปร่งใสและข้อความ Hero จาก Header Hotfix รอบก่อน**; การ์ดบริษัทเดิมและกติกา Security/Testing คงเดิม.
+
+- `frontend/src/recruit_student/recruit_student.html` — Hero มีข้อความ `CWIE-IT CoopConnect | FOR ORGANIZATIONS`, หัวข้อเดิม, คำอธิบายใหม่ตามคำสั่ง, Feature Indicators สามรายการพร้อม Icons จากระบบเดิม และข้อความแนะนำการกรอกข้อมูลด้านล่าง. เพิ่ม Inline SVG Building/Briefcase แบบตกแต่ง (`aria-hidden`, ไม่รับ Focus), ไม่เพิ่มรูปภาพหรือ Library ภายนอก.
+- `frontend/src/styles/recruit.css` — แก้กฎ Hero เดิมใน Scope `.recruit-public-page` โดยใช้ `--primary`, `--white`, `--primary-soft` และ Typography Tokens เดิม. Desktop ข้อความซ้าย/SVG ขวา, Padding 36px, Radius 14px; Mobile ไม่เกิน 767px ใช้หนึ่ง Column, Padding 24px/20px และซ่อนเฉพาะ SVG. Indicators Wrap และเนื้อหาตัดบรรทัดได้. เอา Responsive Hero Padding 0 เดิมออกเพื่อไม่ทับ Banner; ไม่เพิ่มกฎซ้ำเพื่อ Override.
+- `HANDOFF_fitm-intern.md` — บันทึกสถานะรอบนี้และเก็บประวัติ. README ไม่เปลี่ยน เพราะไม่มีการเปลี่ยนการใช้งาน/สถาปัตยกรรม.
+
+ลำดับหน้า: Navigation เดิม → Blue Hero → Existing Company Card → Two-Column Form → Footer เดิม. ทั้งหมดอยู่ใน Main Container เดิม; เว้นระยะ Hero → Card → Form ตามเดิม 24px. Card/ปุ่มขอลิงก์/URL `/src/company_management/company_management.html` ไม่เปลี่ยน.
+
+### Preserved scope / Git baseline
+
+ไม่แก้ JavaScript, Turnstile/Shared Loader/Siteverify, Backend, Database/Schema, `.env`/Keys/Flags, Magic Link, Company Management Workflow, Two-Column Form, Sticky Sidebar, Live Summary, Form Progress, Navigation/Footer ส่วนกลาง หรือโมดูลอื่น. ไม่ Commit/Push/Reset/Revert.
+
+Git ก่อน/หลัง: **16 Modified + 11 Untracked entries** (Directory นับหนึ่ง Entry). Delta รอบนี้แก้เฉพาะสามไฟล์ข้างต้นที่ Modified อยู่แล้ว ไม่มีไฟล์เพิ่ม/ลบ และรักษา Uncommitted Changes เดิมทั้งหมด.
+
+### Manual acceptance — NOT TESTED / PENDING USER RESULTS
+
+- HB01: Desktop 1280px ขึ้นไป — Blue Hero กว้างและจัดแนวตรงกับ Card/Form; ข้อความครบ สีอ่านได้ ภาพอยู่ขวา ไม่มีพื้นที่ว่างเกินจำเป็น.
+- HB02: Tablet 768–1279px — ข้อความ/SVG ไม่ซ้อนหรือล้น; Existing Company Card และฟอร์มคง Responsive เดิม.
+- HB03: Mobile 390/320px — หนึ่ง Column, SVG ซ่อน, หัวข้อ/Indicators ตัดบรรทัดและไม่มี Horizontal Overflow; Card/ปุ่มยังใช้งานได้.
+- HB04: ตรวจลิงก์บริษัทเดิม, Two-Column/Sticky, Live Summary, Form Progress, CAPTCHA/Submit และ Navigation/Footer ว่ายังคงพฤติกรรมเดิม.
+
+**Pending Decisions:** ไม่มี. **Remaining Issues / limitations:** ยังไม่ได้ตรวจการแสดงผล/Contrast/Responsive ใน Browser จริง; Runtime/Backend Submission ที่ยังรอผู้ใช้จากรอบก่อนคงเดิม ไม่สร้างผลตรวจใหม่. **NEXT TASK:** ผู้ใช้ตรวจรับ HB01–HB04 และรายงานปัญหาที่พบ; ไม่เริ่มงานอื่นเอง.
+
+## PREVIOUS HANDOFF — Recruitment Header UX/UI Hotfix — 28 November 2026
+
+**Asia/Bangkok · FRONTEND SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source, Git History, Diff และเนื้อหาเท่านั้น ไม่รัน Tests/Build/Lint/Syntax Checks/Browser Automation/API/Automated Validation.
+
+### Assigned scope / confirmed source issue
+
+แก้เฉพาะ Header และ Existing Company Management Card ของ Public Recruitment หลัง Two-Column Redesign. ก่อนแก้ ลิงก์บริษัทเดิมอยู่ใน `<p>`/`<a>` ธรรมดา ไม่มี Class สำหรับ Card/Action; CSS `.recruit-page .recruit-hero a` กำหนดเพียงสีและระยะเส้นใต้ ขณะที่ Public Hero ใช้พื้นหลังโปร่งใสและไม่มีกรอบ จึงแสดงเป็นข้อความกับลิงก์ขีดเส้นใต้. Git History ที่อ่านไม่มีส่วนลิงก์บริษัทเดิมซึ่งเพิ่มในงานค้าง จึงไม่มีหลักฐานว่า Class ของการ์ดเคยมีแล้วถูกลบ.
+
+### Implemented / updated files / preserved workflow
+
+- `frontend/src/recruit_student/recruit_student.html` — คงข้อความ Header ทั้งสามรายการ; เพิ่ม Card พร้อม Building Icon, หัวข้อ/คำอธิบายตามคำสั่ง และลิงก์ Outline พร้อม Mail/Arrow Right. คง URL `/src/company_management/company_management.html` และ Navigation เดิม.
+- `frontend/src/styles/recruit.css` — เพิ่ม Typography/Spacing ของ Header และ Card เฉพาะ `.recruit-public-page` ใช้ Design Tokens เดิม พื้นขาว/ขอบฟ้าอ่อน; Desktop ข้อมูลซ้าย/ปุ่มขวา, Mobile ไม่เกิน 767px จัดแนวตั้ง/ปุ่มเต็มความกว้าง พร้อมข้อความตัดบรรทัดและ Keyboard Focus.
+- `HANDOFF_fitm-intern.md` — บันทึกงานรอบนี้และเก็บประวัติเดิม. README ไม่เปลี่ยน เพราะไม่ได้เปลี่ยนการใช้งานหรือสถาปัตยกรรม.
+
+รักษา Two-Column Layout, Sticky Sidebar, Live Summary, Form Progress, Form State, Branding และ Company Management Workflow เดิม. ไม่แก้ JavaScript, CAPTCHA/Shared Loader/Retry/Siteverify, Backend, Database/Schema, `.env`, Keys, Feature Flags, F07 หรือโมดูลอื่น; ไม่ Commit/Push/Reset/Revert.
+
+Git baseline ก่อนงาน: **16 Modified + 11 Untracked entries** (Directory นับหนึ่ง Entry), ทั้งหมดเป็นงานค้างเดิม. Delta รอบนี้แก้เฉพาะสามไฟล์ข้างต้นที่ Modified อยู่แล้ว ไม่มีไฟล์เพิ่มหรือลบ; สถานะหลังงานยัง **16 Modified + 11 Untracked entries** และรักษางานเดิมทั้งหมด.
+
+### Manual acceptance — NOT TESTED / PENDING USER RESULTS
+
+- RH01: Desktop — ข้อความ Header ตรงตามคำสั่ง; Card กว้างตาม Main Container, Building Icon/ข้อความซ้าย และ Outline Action ขวา.
+- RH02: Mobile 390/320px — Card แนวตั้ง ปุ่มเต็มความกว้าง ข้อความอ่านได้และไม่มี Horizontal Overflow.
+- RH03: Icons/สี/เส้นขอบ/ระยะห่าง/Focus แสดงถูกต้อง; Tab และ Enter ที่ลิงก์เปิด Company Management URL เดิม.
+- RH04: ตรวจ Two-Column/Sticky Sidebar, Live Summary, Form Progress และ CAPTCHA/Submit เดิม พร้อม Checklist UX01–UX24 ในประวัติด้านล่าง.
+
+**Pending Decisions:** ไม่มีนโยบายใหม่ที่ต้องตัดสินใจ. **Remaining Issues / limitations:** ยังไม่ได้ตรวจการแสดงผลจริงหรือ Navigation ใน Browser; ข้อจำกัด CAPTCHA/Backend Submission จากผลผู้ใช้ก่อนหน้าคงเดิม ไม่ใช่ผลตรวจใหม่ของงานนี้. **NEXT TASK:** ผู้ใช้ตรวจรับ Header/Card และ Regression ข้างต้น; ไม่เริ่มโมดูลถัดไปเอง.
+
+## PREVIOUS HANDOFF — Week 2 Recruitment Two-Column UX/UI — 28 November 2026
+
+**Asia/Bangkok · FRONTEND SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/GitDiff/เนื้อหาUTF-8เท่านั้น ไม่รันTests/Build/Lint/Typecheck/Syntax/BrowserAutomation/API/Database/HealthChecks/AutomatedValidation. ผู้ใช้ตรวจรับเอง; UX01–UX24ด้านล่างทั้งหมดNOT TESTED. ไม่Commit/Push/Reset/Revert/Restore/Stash/Clean ไม่แก้Tracker/Dependencies.
+
+### Assigned scope / current user evidence / baseline / files
+
+พัฒนาTwoColumnเฉพาะPublicRecruitment พร้อมStickySubmissionSidebar/LiveSummary/FormCompletion/Responsive/Accessibility โดยรักษาO01/O02และCloudflareHotfixเดิม. **รอบนี้แทนLayoutPublicRecruitmentเดิมเท่านั้น ไม่แทนหรือแก้CAPTCHALoader/Verification/RetryLoop/Security/WorkingAgreement.**
+
+**USER EVIDENCE — 28 พฤศจิกายน 2026, ก่อนUXรอบนี้:** ผู้ใช้รายงานผ่านคำสั่งงานว่าที่`http://localhost:5173/src/recruit_student/recruit_student.html`Widgetแสดง/ยืนยันสำเร็จ/SubmitเปิดหลังToken, ไม่พบAPI_NOT_READYและไม่พบPOST400Loopในผลล่าสุดที่สำเร็จ. ข้อจำกัด:`127.0.0.1`ยังได้110200/ใช้localhostเป็นLocalDevelopmentมาตรฐาน; BackendSiteverifyและFullSubmissionยังรอตรวจรับ. เป็นผลจากผู้ใช้ก่อนเปลี่ยนUX ไม่ใช่ผลCodexหรือผลหลังUXรอบนี้. รายงานError/Blockersก่อนหน้าด้านล่างเก็บเป็นประวัติ; ไม่ขยายผลยืนยันWidgetนี้เป็นFullAcceptanceหรือแก้Hostname/Keysเอง.
+
+GitBaselineก่อนงาน: **16Modified + 11Untracked entries** (`git status --short`; Directoryนับหนึ่งEntry) จากงานเดิมทั้งหมด. หลังงานยัง**16Modified + 11Untracked entries / ไม่มีรายการเพิ่มหรือลบ**. Deltaรอบนี้แก้5TrackedFilesที่Modifiedอยู่แล้ว:
+
+- `frontend/src/recruit_student/recruit_student.html` — Layout/AddressGroup/Sidebar/Summary/Completion/ขั้นตอน/ปุ่มเพิ่มหลังรายการ โดยคงFieldIDs/Names/RequiredและFormเดิม.
+- `frontend/src/styles/recruit.css` — เพิ่มStylesเฉพาะ`.recruit-public-page`ท้ายไฟล์; TwoColumn/Sidebar/Fields/CheckboxCards/Progress/Responsive ใช้DesignTokensเดิม ไม่เปลี่ยนSharedRulesของCompany/Verify.
+- `frontend/src/pages/recruitStudent.js` — LiveSummary/Completion/SubmitReadinessUI/Stickyเมื่อพื้นที่พอ/FieldFeedbackเมื่อBlur/รวมLiveAnnouncement/คืนSendIconหลังLoadingล้มเหลว. API/Payload/TokenGuardsเดิมคงไว้.
+- `README.md`, `HANDOFF_fitm-intern.md` — CurrentUX/Breakpoints/Calculations/หลักฐานผู้ใช้/Checklist/ข้อจำกัด.
+- ไม่แก้`recruitJobFields.js`, `recruitmentCaptcha.js`, APIหรือCompanyModules; ใช้JobCardFactory/Callbacksเดิม. Untrackedเดิมทุกไฟล์คงไว้.
+
+### IMPLEMENTATION SUMMARY / RESPONSIVE LAYOUT
+
+- Mainสูงสุด1400px/พื้นเรียบ/WhiteCards/BlueActions/Fonts/Radii/Shadowsเดิม; ลดHeroให้เป็นหัวข้อกระชับ ไม่มีGradient/Animation/DecorativeElementเพิ่ม. Header/Logo/Navigation/Branding/Footerไม่แก้.
+- Desktop≥1280pxใช้Grid`minmax(0,1fr) 360px`, Gap24px/AlignStart. ฝั่งซ้ายCompanyCard+JobsCard; ฝั่งขวาSummary→Completion→Security→Submit→Instructions. ปุ่มเพิ่มอยู่หลังJobCardสุดท้ายและยังจำกัด1–10ตำแหน่ง. แต่ละJob/ปุ่มลบ/ลำดับ/FocusReturnและDraftของการ์ดอื่นคงเดิม.
+- CompanyFieldsคงทุกช่อง: Nameเต็มแถว/Email+Phoneสองคอลัมน์/AddressFieldsetรวมเลขที่+หมู่และตำบล+อำเภอ+จังหวัดเป็นGridเมื่อพื้นที่พอ. JobFieldsคงTitle/Categoryสองคอลัมน์/Descriptionเต็มแถว/Quota+Compensation/WorkDays/WorkModesหลายค่า. ไม่มีFieldหรือValidationConstraintใหม่.
+- SidebarStickyเฉพาะเมื่อความสูงทั้งชุด+Headerจริง+ระยะบน20px+ล่าง20pxพอดีViewport. LayoutResizeObserverวัดเฉพาะHeader/SidebarและปรับPosition/Offset; ไม่มีCAPTCHAReset/RenderจากObserverนี้. จอสั้น/Feedbackสูง/Zoomจนพื้นที่ไม่พอใช้Static ไม่มีNestedScrollbarและไม่ทับFooter. ถ้าBrowserไม่มีResizeObserverยังปรับเมื่อWindowResize; BrowserAcceptanceยังไม่รัน.
+- 768–1279pxใช้SingleColumn/Staticเพื่อให้ฟอร์มและCAPTCHAมีพื้นที่; 320–767pxSingleColumn/FieldGridหนึ่งคอลัมน์/Submitเต็มความกว้าง. ใช้DOMเดียวตามลำดับCompany→Jobs→Add→Summary→Completion→CAPTCHA→Submit→Instructions ไม่Clone/ReparentFormหรือWidgetระหว่างBreakpoint. ไม่มีScale/Clip/Stretchiframe.
+
+### LIVE SUMMARY / FORM COMPLETION / ACCESSIBILITY
+
+- จำนวนตำแหน่งนับJobCardsปัจจุบัน. Quotaรวมเฉพาะค่าที่ผ่านNativeValidity/ไม่มีFieldError/เป็นSafePositiveInteger; ค่าว่าง/ติดลบ/ทศนิยม/ไม่ใช่ตัวเลข/เกินSafeIntegerไม่นับ. ใช้BigIntรวมยอดเพื่อเลี่ยงผลรวมเสียความแม่นยำ แล้วFormatภาษาไทย; ไม่มีNaN/ค่าติดลบ/MockCount/BackendSummaryAPI/DBwrite.
+- CompletionนับCompanyRequiredControlsและJobRequiredControlsที่มีค่าTrimแล้วไม่ว่าง/NativeValidityถูกต้อง/ไม่มีaria-invalid=true เพิ่ม1หน่วยต่อJobที่เลือกWorkModesอย่างน้อย1ค่าและไม่มีGroupError. หารด้วยRequiredControlsทั้งหมด+1WorkModesGroupต่อJobแล้วปัด×100. Optionalหมู่และCAPTCHAไม่อยู่ในProgress; เพิ่มJobใหม่ทำให้Denominatorปรับตามข้อมูลจริง.
+- UIอัปเดตทันทีจากInput/Change/Add/Remove/FieldFeedback/StateCallbackเดิม; อ่าน`validity`ไม่ยิงInvalidEventหรือสร้างErrorระหว่างพิมพ์. Blurใช้ValidatorเดิมแสดงInlineError/Focusเดิม; SubmitยังValidateซ้ำก่อนconsumeToken/Request. ปุ่มDisabledเมื่อข้อมูลไม่ครบหรือTokenไม่พร้อม/Busy/บันทึกแล้ว; ข้อความพร้อมส่งมีเฉพาะเมื่อทั้งฟอร์มและCAPTCHAพร้อม. Summaryไม่รับรองBackendValidationหรือPublication.
+- NativeProgressมีLabel/ValueText/Description. ใช้LiveRegionเดียวสำหรับยอดรวม/เปอร์เซ็นต์แบบDebounce700msและอัปเดตเฉพาะข้อความเปลี่ยน ไม่ประกาศFormทั้งชุดเมื่อเพิ่มCard; CAPTCHA/SubmissionFeedbackใช้LiveRegionเดิมตามหน้าที่. Labels/FieldErrorDescriptions/Keyboard/VisibleFocus/WorkModeCheckboxCardsเดิมคงไว้. เมื่อRequestล้มเหลวหลังLoadingคืนSendIconเดิมโดยไม่ล้างDraft.
+- Sticky/SummaryObservers/AnnouncementTimerถูกCleanupเมื่อออกหน้า; BFCacheกลับมาอ่านข้อมูลฟอร์ม/TokenเดิมและปรับUIใหม่ โดยไม่เพิ่มProviderRender/Resetcall.
+
+### CAPTCHA PRESERVATION / NOT MODIFIED
+
+ใช้`turnstileContainer`, `turnstileStatus`, SubmitIDและFormเดิมเพียงชุดเดียวอยู่ในSidebarและยังอยู่ในHTMLForm. `recruitmentCaptcha.js`ไม่แก้: NamedOnload/SharedPromise/Light/NormalCompact/TokenDeadline/ExpiredTimeout/ErrorCode/ManualRetry/BoundedWatchdog/SingleWidget/RetryLoopguardsเดิมคงไว้. Sidebar360pxมีเนื้อที่318pxสำหรับNormal; จอแคบให้HelperเดิมเลือกCompactตามขนาดจริง. Layoutไม่เรียกProviderเอง. ยังตรวจTokenอีกครั้งก่อนAPI/BackendSiteverifyเป็นผู้ตัดสิน.
+
+ไม่แก้Backend/Database/Schema/.env/SiteKey/SecretKey/FeatureFlags/HostnamePolicy/RateLimit/Config/APIEndpoints/Payload/Idempotency/Ownership/MagicLink/EmailVerification/StaffReview/F07/CompanyManagement/RoleAuth/SharedFeedback/SharedIcons/ProjectTracker. ไม่มีDependencies/Commit/Push. ไม่บันทึกSecretsหรือข้อมูลส่วนตัวในเอกสาร.
+
+### MANUAL ACCEPTANCE — Two-Column UX01–UX24 — ALL NOT TESTED
+
+Checklistนี้เป็นชุดTwoColumnงานปัจจุบัน แยกจากUX01–UX06/CF/AR/CRของงานก่อน. ทุกกรณีรอผู้ใช้ ไม่ใช่ผลStatic/BrowserของCodex.
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| UX01 | Desktop≥1280pxแสดงTwoColumn/LeftForm+Sidebar360px/Gap24px | NOT TESTED |
+| UX02 | SidebarStickyเลื่อนตามเมื่อความสูงพอ; จอสั้นกลับStaticและเข้าถึงSubmitได้ | NOT TESTED |
+| UX03 | StickyOffsetไม่ทับHeader/Navigation/Footer ไม่มีNestedScrollbar | NOT TESTED |
+| UX04 | Tablet/SmallDesktop768–1279pxSingleColumn/Fieldsเหมาะสม | NOT TESTED |
+| UX05 | Mobile390pxลำดับถูกต้องและไม่มีOverflow | NOT TESTED |
+| UX06 | Mobile320pxFields/Checkbox/CAPTCHAไม่ล้นและไม่Scale/Clip | NOT TESTED |
+| UX07 | กรอกCompanyFieldsเดิมทุกช่อง/Names/IDs/Required/Payloadเดิม | NOT TESTED |
+| UX08 | เพิ่ม/ลบ1–10Jobs/ลำดับจริง/ปุ่มเพิ่มหลังการ์ดสุดท้าย | NOT TESTED |
+| UX09 | Summaryจำนวนตำแหน่งอัปเดตทันทีเมื่อเพิ่ม/ลบ | NOT TESTED |
+| UX10 | SummaryQuotaรวมถูกต้อง/ค่าว่างติดลบทศนิยมผิดรูปแบบไม่รวม/ไม่มีNaN | NOT TESTED |
+| UX11 | Completionสะท้อนRequiredFields/WorkModes/เพิ่มลบJobจริงและแยกCAPTCHA | NOT TESTED |
+| UX12 | เพิ่ม/ลบการ์ดไม่ทำข้อมูลบริษัทหรือJobอื่นหาย | NOT TESTED |
+| UX13 | Widgetจริงแสดงบนlocalhostด้วยLight/NormalหรือCompactเดิม | NOT TESTED |
+| UX14 | หนึ่งForm/Submit/Container/Widget ไม่มีCloneระหว่างDesktopMobile | NOT TESTED |
+| UX15 | Resize/Breakpoint/Stickyไม่สร้างRetryLoopหรือResetซ้ำไม่จำเป็น | NOT TESTED |
+| UX16 | CAPTCHAยังยืนยันสำเร็จหลังจัดSidebar | NOT TESTED |
+| UX17 | SubmitDisabledก่อนToken/ข้อมูลยังไม่ครบ/หมดอายุ/กำลังSubmit | NOT TESTED |
+| UX18 | ข้อมูลครบ+Tokenพร้อมจึงส่งได้/Loading/DoubleSubmit/Validation/Tokencheckเดิม | NOT TESTED |
+| UX19 | CAPTCHAError/ManualRetry/RequestErrorไม่ล้างDraftทุกตำแหน่ง | NOT TESTED |
+| UX20 | FullSubmission→EmailVerification/Resend→StaffReviewเดิม; CompanyLinkเดิม | NOT TESTED |
+| UX21 | Keyboard/Tab/FocusOrderตามDOMและเข้าถึงSubmitทุกขนาด/จอสั้น | NOT TESTED |
+| UX22 | FocusVisible/InlineValidation/ProgressLabel/LiveAnnouncementไม่ซ้ำรบกวน | NOT TESTED |
+| UX23 | WorkModeCheckboxCardsเลือกหลายค่า/Validation/Payloadเดิม | NOT TESTED |
+| UX24 | Summary/Progress/Buttonsเชื่อมข้อมูลจริง ไม่มีHardcodedMockหรือPlaceholderAction | NOT TESTED |
+
+### RULES APPLIED / Pending Decisions / Remaining Issues / NEXT TASK
+
+- ProjectSkill/ScopedFrontendUX/NoQuestions/UserOwnedTesting/DataPreservation; รักษางานUncommittedทั้งหมด. ไม่มีนโยบายใหม่/ไม่เดานโยบายมหาวิทยาลัย; PendingDecisionsO01/O02เดิมคงไว้.
+- **Remaining Issues / Known Limitations:** Responsive/Sticky/Zoom/ShortViewport/ScreenReader/Providerหลังเปลี่ยนContainerLayout/BackendSiteverify/FullSubmissionยังNOT TESTED. ผลWidgetบนlocalhostที่ผู้ใช้ยืนยันก่อนUXไม่ใช่ผลหลังงานนี้. 127.0.0.1Error110200เป็นข้อจำกัดเดิม ไม่แก้ในงานUI. Summaryเป็นความครบถ้วนตามFrontendRulesเดิม ไม่แทนBackendAcceptance; QuotaเกินSafeIntegerไม่นับในSummaryโดยไม่เปลี่ยนInput/BackendConstraints. Stickyตั้งใจใช้Staticเมื่อSidebarสูงกว่าพื้นที่จอ.
+- **NEXT TASK:** ผู้ใช้ตรวจรับUX01–UX24และFullRecruitment/EmailFlowบนlocalhostเอง ส่งผลยืนยันเพื่อแก้เฉพาะIssueที่พบ; ไม่เริ่มโมดูลอื่นหรือแก้CAPTCHALogic/Configurationเอง.
+
+## PREVIOUS HANDOFF — Cloudflare Turnstile Challenge 400 Retry Loop Hotfix — 28 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/GitDiff/เนื้อหาUTF-8และOfficialCloudflareDocsเท่านั้น. ไม่รันTests/Build/Lint/Typecheck/Syntax/BrowserAutomation/API/Database/AutomatedValidation/HealthChecks. ไม่อ่าน/แก้.env/Keys/Flags ไม่Commit/Push/Reset/Revert/Restart/Deploy.
+
+### Assigned scope / user evidence / baseline / changed files
+
+หยุดApplicationChallengeRetryที่ไม่จำเป็น/ทำFailureเป็นManualRetry เพิ่มBoundedChallengeTimeoutและDevelopmentDiagnosticsเฉพาะCAPTCHAทั้ง3Workflow. **แทนเฉพาะReset/Resize/Failure lifecycleจากรอบก่อน; NamedOnloadSharedLoaderและUX/Securityเดิมคงไว้.**
+
+**USER EVIDENCE — 28 พฤศจิกายน 2026, หลังAPIReadinessHotfix/ก่อนChallengeHotfix:** Chromeบน`127.0.0.1:5173`เริ่มCloudflareChallengeแต่Widgetไม่ปกติ/POST400ต่อเนื่องจาก`challenges.cloudflare.com/cdn-cgi/challenge-platform/`, CAPTCHAไม่สำเร็จ/SubmitยังDisabled. ไม่ใช่RecruitmentBackend400. ผู้ใช้ยังไม่ได้ส่งProviderErrorCode/RenderCount/Stack. เป็นหลักฐานก่อนแก้ที่ผู้ใช้รายงาน ไม่ใช่ผลทดสอบCodexหรือผลหลังHotfix.
+
+GitBaselineก่อนงาน: **16Modified + 11Untracked entries** (`git status --short`; Directoryนับเป็นหนึ่งEntry). หลังงานยัง**16Modified + 11Untracked entries / ไม่มีรายการเพิ่มหรือลบ** รักษางานO01/O02/Hotfixก่อนหน้าทั้งหมด. รอบนี้แก้5ไฟล์ที่อยู่ในBaselineแล้ว:
+
+- Tracked3ไฟล์: `frontend/src/pages/recruitStudent.js`, `README.md`, `HANDOFF_fitm-intern.md`.
+- Untrackedเดิม2ไฟล์: `frontend/src/pages/recruitmentCaptcha.js`, `frontend/src/pages/companyManagement.js`; ไม่ใช่ไฟล์เพิ่มใหม่รอบนี้.
+- CSS/HTML/re-export/Backendและไฟล์อื่นในBaselineไม่แก้เพิ่ม. ใช้`is-unavailable`/MinHeight0จากCSSเดิมสำหรับช่องWidgetที่นำออก.
+
+### Confirmed source issues — pre-hotfix line numbers
+
+เลขบรรทัดนี้อ้างอิงSourceที่อ่านต้นงาน28พฤศจิกายน2026ก่อนแก้ ไม่ใช่เลขบรรทัดปัจจุบันหรือHEAD:
+
+- `recruitmentCaptcha.js`เดิมบรรทัด198–202: ResizeObserverเรียก`reset()`เมื่อความกว้างข้าม300pxทั้งสองทิศทางโดยไม่กรองFailureState; เดิม177–183ResetนำWidgetออกแล้ว`show()`ทันที. เป็นช่องทางApplicationRe-renderแม้อยู่ในError/เมื่อCompactยังใช้ได้บนพื้นที่กว้าง และอาจถูกกระตุ้นซ้ำจากLayoutchanges. **ยืนยันช่องทางจากSource ไม่ยืนยันว่ามันเป็นต้นเหตุของPOST400ทุกคำขอในRuntimeผู้ใช้.**
+- เดิม140–146ErrorcallbackมีเพียงClearToken/Status ไม่RemoveWidgetหรือInvalidateAttempt; 148Timeout/139Expiredไม่Removeเช่นกัน. Challengeiframeจึงยังอยู่หลังFailure. ScriptTimeout15วินาทีอยู่เดิม43 และTokenExpiry290วินาทีอยู่136หลังได้รับToken แต่ไม่มีWatchdogสำหรับChallengeที่ไม่ส่งSuccess/Errorcallback.
+- เดิม49–67ยังไม่แยก`400020/400070`และไม่มีDevelopmentRender/Retry/WidgetDiagnostics จึงไม่แยกประเภทConfigหรือชี้ว่าApplicationRenderซ้ำหรือProviderทำงานในAttemptเดิมได้.
+- `companyManagement.js`เดิม76/303MountHelperโดยไม่มีStateCallback; ไม่พบการผูกปุ่มส่งMagicLink/CompanySubmissionกับTokenStateแบบPublicRecruitmentเดิม18–19 แม้HandlerตรวจTokenก่อนส่งอยู่แล้ว.
+- **สิ่งที่ไม่พบเป็นRootCause:** เดิม128–129กำหนดLight/`retry:never`/manualRefreshอยู่แล้ว; เดิมErrorcallbackไม่มีReset/Renderโดยตรง. CallersมีShowเริ่มหน้า/เปิดDialogและResetหลังRequestOutcome ไม่มีตัวตั้งเวลาที่สั่งRetryChallengeต่อเนื่อง. Company30-secondSessionpollตรวจSession ไม่ใช่CAPTCHARetry. HTTP400ไม่ใช่ProviderErrorCodeและยังไม่ชี้ว่ามีKey/Hostnameผิด.
+
+### Application retry versus provider retry / lifecycle after fix
+
+- ProviderConfigคง`retry:'never'`, `refresh-expired:'manual'`, `refresh-timeout:'manual'`, `theme:'light'`และNormal/Compactตามความกว้างเมื่อเริ่มAttempt. NamedOnload/Promise/LoadedAPIreuse/ScriptTimeoutจากรอบก่อนคงไว้ ไม่มี`turnstile.ready()`และไม่โหลดScriptใหม่เมื่อAPIพร้อม.
+- Applicationเริ่มChallengeตอนShowครั้งแรกหรือผู้ใช้กดRetryเท่านั้น. Error/Expired/Timeout/Unsupported/InvalidTokenเข้าสู่TerminalState:InvalidateSerial/ClearToken+Timers/RemoveWidget/DisableSubmit/คงThaiFeedbackและรอผู้ใช้. Errorcallbackไม่เรียกReset/Render. RequestOutcomeResetล้างCredentialและรอManualRetry ไม่เริ่มChallengeใหม่อัตโนมัติ. ProviderErrorCodeที่เฉพาะเจาะจงไม่ถูกResetOutcomeทับ.
+- Watchdog`CHALLENGE_TIMEOUT_MS=120000`เริ่มเมื่อRenderสำเร็จและยังรอToken; Success/Failure/Reset/DisposeยกเลิกTimer. ถ้าค้างจะRemoveWidgetและแสดงLocal`CHALLENGE_TIMEOUT` ไม่สร้างAttemptใหม่. LocalCodeนี้ไม่ใช่รหัสจากProvider. APIloadยังมีTimeout15วินาทีเดิม/Tokendeadline290วินาทีเดิม.
+- ResizeObserverไม่RenderWidgetที่มีอยู่ใหม่: Compactคงเดิมเมื่อพื้นที่กว้างขึ้น; Normalที่แคบกว่า300pxถูกInvalidate/RemoveและขอManualRetryเพื่อเลือกCompact. หลังFailureปิดRequested/Manual latch จึงไม่กลับเข้าShowจากResize. เฉพาะInitialShowของContainerที่ยังซ่อนรอขนาดจริงได้ตามเดิม.
+- WeakMapรักษาหนึ่งHelperต่อContainer/Disposeชุดเก่าก่อนMountใหม่; หนึ่งWidgetIDต่อHelper. Loading/HiddenRetry/DisabledRetryป้องกันกดซ้ำ; ManualRetryเริ่มAttemptใหม่ครั้งเดียวพร้อมนับRetry. RenderคืนIDหลังSynchronousFailure/DisposeจะถูกRemoveทันที ไม่Assignกลับเป็นWidgetปัจจุบัน. StaleCallbacksไม่คืนToken. DisposeถอดObserver/Event/Timers/Widget.
+- PublicSubmitเดิมคงDisabled/DoubleSubmit/Draftและเพิ่มResetReason. CompanyMagicLink/CompanySubmissionเพิ่มStateCallbackและรวมTokenReadyกับBusy/ConfirmationในการDisabled/aria-disabled; ยังตรวจTokenซ้ำก่อนAPI/หลังConfirmation. เพิ่มเฉพาะเหตุผลResetให้Diagnostics ไม่เปลี่ยนSession/Ownership/Idempotency/EmailVerification/StaffReview.
+
+### Error diagnostics / source references
+
+- แสดงรหัส6หลักจริงจากErrorcallbackและข้อความไทยเฉพาะ`110100`InvalidSiteKey/`110110`NotFound/`110200`UnauthorizedDomain/`110600`Timeout/`200500`Iframe/`300xxx,600xxx`ChallengeFailure/`400020`InvalidSiteKey/`400070`Disabled รวม`400021`RegionMismatch. ไม่มีErrorcodeจริงให้แสดงUNKNOWN ไม่แปลงHTTP400เป็น400020หรือรหัสอื่น.
+- Developmentเท่านั้น: `console.debug('[Recruitment CAPTCHA]', ...)` เปิดConsoleระดับVerboseเพื่อดู`event/instanceId/widgetId/renderCount/retryCount/hostname/providerErrorCode/errorCode/state/resetReason`. บันทึกPrimitiveที่อนุญาตเท่านั้น ไม่มีToken/Key/Session/Formvalues/RawAPI/Errorobjects. RenderCountเพิ่มเฉพาะRendercall; RetryCountเพิ่มเฉพาะRetrybutton, ทั้งคู่เป็นรายHelper/Instance. คำขอProvider400ที่ต่อเนื่องโดยRenderCountไม่เพิ่มยังไม่ใช่หลักฐานApplicationRenderซ้ำ; ต้องดูNetworkInitiator/ProviderCodeจริงประกอบ.
+- จุดหลังแก้: `recruitmentCaptcha.js`6Watchdogconstant/53ErrorMapping/83MountRegistry/97Diagnostics/134TerminalFailure/174Render/188ErrorCallback/214Watchdog/232ManualReset/262ManualRetry/269Resize. `companyManagement.js`53–67ปุ่มส่งตามState/86และ317Statecallbacks. `recruitStudent.js`362ResetReason.
+- Officialreferencesที่อ่าน: [Client-side errors](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/), [Error codes](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/), [Widget configurations](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/widget-configurations/). FrontendSiteKeyยังมาจากVITEเดิม/BackendActionเป็นหลัก; BackendยังเปรียบเทียบExpectedHostname/ActionหลังSiteverify. ไม่อ่านหรือแก้ค่าจริง.
+
+### Manual Acceptance Checklist — PENDING USER RESULTS
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| CR01 | ReloadChrome/127.0.0.1:5173:NamedOnloadLoaderเดิมทำงาน, หนึ่งWidgetต่อContainer, RenderCount1/RetryCount0ในInstanceแรก | PENDING USER RESULTS |
+| CR02 | เมื่อพบProviderErrorจริง:Code6หลัก/ข้อความตรงประเภท, Tokenล้าง/SubmitDisabled/WidgetถูกRemove/พื้นที่ว่างลด; ไม่เพิ่มRenderCountหรือPOSTชุดใหม่เองหลังFailure | PENDING USER RESULTS |
+| CR03 | Challengeค้างโดยไม่มีCallback:Watchdog120วินาทีแสดงLocalCHALLENGE_TIMEOUT/RemoveWidget/รอRetry; In-flightrequestsอาจจบภายหลังแต่ไม่เริ่มAttemptใหม่ | PENDING USER RESULTS |
+| CR04 | Retryกดซ้ำเร็ว/Callbackเก่ามาช้า/ปิดเปิดDialogระหว่างLoad:หนึ่งAttemptต่อการกดที่รับได้ ไม่มีConcurrentWidget/Tokenเก่าคืน/Scriptซ้ำ; DraftทุกJobคงเดิม | PENDING USER RESULTS |
+| CR05 | Resizeข้าม300pxไปกลับ/320–1280px:Compactไม่ถูกUpgradeอัตโนมัติ, Normalแคบลงให้ManualRetry, Errorไม่กลับRenderเอง/LightCard/Shield/Thaiเดิม | PENDING USER RESULTS |
+| CR06 | Success/Expired/Timeout/RequestFailure/Confirmationค้าง:ปุ่มทั้ง3WorkflowตามToken/Busyจริง, RequestOutcomeไม่เริ่มChallengeใหม่, Email/Ownership/Idempotency/StaffReviewเดิม | PENDING USER RESULTS |
+| CR07 | DevVerboseDiagnosticsครบและไม่มีSecrets; Render/RetryCountersช่วยแยกApplicationออกจากProviderRequests, ProviderHTTP400ไม่ถูกใช้แทนCallbackcode | PENDING USER RESULTS |
+
+### RULES APPLIED / NOT MODIFIED / Pending Decisions / Remaining Issues / NEXT TASK
+
+- ProjectSkill/ScopedHotfix/NoQuestions/UserOwnedTesting/DataPreservation. ไม่แก้DB/Schema/.env/Keys/Flags/Config/BackendSiteverify/HostnameActionguards/RateLimits/F07/RoleAuth/Ownership/EmailVerification/Branding/โมดูลนอกขอบเขต. ไม่Mock/BypassCAPTCHA ไม่Commit/Push.
+- **Pending Decisions:** ไม่มีนโยบายใหม่; PendingDecisionsO01/O02เดิมคงไว้.
+- **Remaining Runtime/Configuration Blockers:** สาเหตุProviderPOST400จริงและผลหลังแก้ยังรอผู้ใช้/ProviderCode/Diagnostics; ไม่มีหลักฐานพอว่าKey/Hostnameผิดและไม่เปลี่ยนเอง. หากCounterคงที่แต่ProviderยังPOSTก่อนCallback ให้ตรวจProviderRuntime/Network; โค้ดนี้ยุติWidgetเมื่อErrorหรือWatchdog ไม่ได้InterceptHTTPของProvider. In-flightrequestsอาจเสร็จหลังRemoveและTimerขึ้นกับBrowserScheduling จึงไม่รับรองว่าChromeNetworkเงียบทันทีหรือทดสอบผ่านแล้ว.
+- **NEXT TASK:** ผู้ใช้ทดสอบCR01–CR07พร้อมRegressionเดิมและส่งรหัส/Counter/เหตุการณ์ที่ยืนยันโดยไม่ส่งSecrets; แก้เฉพาะIssueที่พบ ไม่เริ่มโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Cloudflare Turnstile API Readiness Hotfix — 28 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/GitDiff/เนื้อหาUTF-8และเอกสารOfficialCloudflareเท่านั้น. ไม่รันTests/Build/Lint/Typecheck/Syntax/BrowserAutomation/API/Database/AutomatedValidation/HealthChecks. ไม่อ่าน/แก้.env/Keys/Flags ไม่Commit/Push/Reset/Revert/Restart/Deploy.
+
+### Assigned scope / user evidence / baseline
+
+แก้SharedTurnstileLoaderReadinessตามหลักฐานRuntimeผู้ใช้ รักษาRecruitmentUXล่าสุดและCAPTCHAทั้งPublicRecruitment/MagicLinkRequest/ExistingCompanySubmission; ลดพื้นที่ว่างเมื่อโหลดล้มเหลวเฉพาะที่จำเป็น. **ข้อนี้แทนเฉพาะImplementationReadinessที่ใช้`turnstile.ready()`ในรอบก่อน ไม่เปลี่ยนSecurity/UX/WorkingAgreement.**
+
+**USER EVIDENCE — 28 พฤศจิกายน 2026, ก่อนHotfix:** เปิด`http://127.0.0.1:5173/src/recruit_student/recruit_student.html`; Network`api.js?render=explicit`302→`api.js`200, `typeof window.turnstile`เป็นobject, Application`API_NOT_READY`, Widgetไม่แสดง, ปุ่มส่งDisabledถูกต้อง และConsoleWarningเกี่ยวกับ`turnstile.ready()`ก่อนScriptพร้อม. ไม่ใช่ผลที่Codexรันและไม่ใช่ผลหลังแก้. `favicon.ico`404ไม่เกี่ยวข้อง/ไม่แก้.
+
+GitBaselineก่อนรอบนี้: **16Modified + 11Untracked entries** (`git status --short`, Directoryนับเป็นหนึ่งEntry) รวมงานเดิมทั้งหมด. หลังงานยัง**16Modified + 11Untracked entries / ไม่มีรายการเพิ่มหรือลบ**. Deltaรอบนี้แก้4ไฟล์เดิม: Tracked`frontend/src/styles/recruit.css`, `README.md`, `HANDOFF_fitm-intern.md`; Untrackedจากรอบก่อน`frontend/src/pages/recruitmentCaptcha.js`. ไม่ใช่ไฟล์เพิ่มใหม่รอบนี้. งานUncommittedอื่นคงเดิม.
+
+### Confirmed source root cause / before → after
+
+เลขบรรทัดก่อนแก้ด้านล่างอ้างอิงSourceที่อ่านต้นงาน28พฤศจิกายน2026; ไฟล์เป็นUntrackedเดิม จึงไม่ใช่เลขบรรทัดจากHEAD:
+
+- `frontend/src/pages/recruitmentCaptcha.js`เดิมบรรทัด26: `if (window.turnstile) { ready(); return; }` ใช้เพียงGlobaltruthiness จึงยอมรับStub/PartialAPIและข้ามการโหลด. เดิมบรรทัด19ปฏิเสธทันทีหากไม่มี`.ready`; บรรทัด21–23เรียก`.ready()`/จับException/สร้าง`API_NOT_READY`. มีAPIobjectจึงยังไม่พอจะผ่านเงื่อนไขนี้ และไม่ใช่หลักฐานว่ามีAPIที่ใช้งานได้.
+- เดิมบรรทัด28URLไม่มีNamedOnloadCallback; บรรทัด31ผูกDOM`script.onload`เข้า`ready`โดยตรง จึงไม่มีProviderCallbackเป็นขอบเขตReadiness. จุดบกพร่องนี้เป็นRegressionในLoaderที่เพิ่มรอบก่อนและสอดคล้องกับWarning/อาการที่ผู้ใช้รายงาน. ยังไม่มีRuntimeStackที่แยกว่ารอบนั้นเข้าMissingMethodหรือCatchbranch และไม่อ้างว่า302/200ผิดหรือยืนยันStubจริงจาก`typeof`เพียงอย่างเดียว.
+- เดิมบรรทัด35–36มีSharedPromiseและCatchล้างRejectedPromiseอยู่แล้ว จึงไม่ระบุว่ามีหลักฐานPromiseค้างถาวร. รอบนี้รักษาการกู้คืนและล้างPromiseทันทีในFailureก่อนReject.
+- **ก่อน:** มีGlobal→เรียกreadyทันที หรือAppendScript→DOMonload→เรียกready→Render. **หลัง:** ReusePendingPromise/ตรวจเมธอดAPIครบสำหรับAPIที่โหลดแล้ว→RegisterGlobalNamedCallback→AppendExplicitScriptพร้อม`onload=<callback>`→ProviderCallbackตรวจเมธอด→ResolvePromise→Renderเมื่อWidgetticket/Containerยังถูกต้อง. ไม่เรียก`turnstile.ready()`.
+- Sourceหลังแก้: `recruitmentCaptcha.js`บรรทัด6ตรวจ`render/remove/reset/getResponse`, บรรทัด10–13ReusePromise/LoadedAPI, บรรทัด20–31Settlement/Attemptguard/No-op/RejectedPromisecleanup, บรรทัด34–44RegisterCallbackก่อนAppend/Timeout/Error. Callbackของแต่ละAttemptใช้ชื่อแยก; Scriptloadใช้บันทึกว่าโหลดเสร็จเพื่อแยกTimeout ไม่ใช่ResolveReadiness.
+
+### Implementation / preserved workflows
+
+- NamedCallback`onRecruitmentTurnstileLoad<attempt>`ถูกสร้างก่อนScriptเข้าหน้า; ScriptURLใช้Cloudflareจริง`api.js?render=explicit&onload=...`. มีPendingPromiseหนึ่งชุดต่อModule/หน้า; Promiseที่พร้อมแล้วใช้ร่วมทุกWidget ไม่ฉีดScriptซ้ำ. APIที่โหลดแล้วต้องมีเมธอดจริงครบก่อนReuse ไม่มีObject-onlyguard/FixedDelay/Polling/InfiniteRetry.
+- ScriptError→`SCRIPT_LOAD_FAILED`; เกิน15วินาทีโดยScriptยังไม่Load→`SCRIPT_TIMEOUT`; ScriptLoadแล้วแต่ไม่มีNamedCallback→`API_READINESS_TIMEOUT`; NamedCallbackมาถึงแต่APIเมธอดไม่ครบ→`API_NOT_READY`. FailureนำScriptที่โหลดรอบนั้นออกและล้างSharedPromiseก่อนReject. Retryผ่านปุ่มเดิมสร้างAttemptใหม่/Callbackชื่อใหม่; Callbackที่หมดอายุกลายเป็นNo-opพร้อมTicketguard ไม่Resolveรอบใหม่.
+- รักษาWidgetSerial/Disposedguards/Removeก่อนRenderใหม่/Tokenconsume/Expireddeadline/SubmitDisabled/ThaiFeedback/LightTheme/NormalCompact/Shield/Card/Retry/Draftเดิม. เพิ่ม`is-unavailable`เฉพาะไม่มีWidgetและLoader/Configerror เพื่อลดMinHeight65/140pxและPublicWidgetTopMargin; ไม่ยุบWidgetที่แสดงErrorของProviderอยู่จริง ไม่เปลี่ยนLayoutส่วนอื่น.
+- อ่านPubliccaller/Companyre-export/CompanyMagicLink/CompanySubmission/HTMLทั้งสองหน้าแล้ว: ใช้SharedHelperเดียวและไม่มีProviderScriptแยกในHTML. `show/reset/dispose/takeToken/setMessage/token`และOptionalStateCallbackเดิมไม่เปลี่ยน; CompanyConfirmationและSession/Ownership/Idempotencyเดิมคงไว้. ไม่แก้callers/HTML/Backendในรอบนี้.
+- Officialreferencesที่อ่าน: [Explicit rendering / Using onload callback](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/) และ[Client-side errors](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/). เป็นเอกสารอ้างอิง ไม่ใช่ProviderRuntimevalidation.
+
+### Manual Acceptance Checklist — PENDING USER RESULTS
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| AR01 | ReloadRecruitmentURLเดิม: ScriptURLมีrender=explicitและonload=ชื่อCallback; ProviderCallbackนำไปแสดงWidgetจริง ไม่มีWarningready/API_NOT_READYแบบเดิม | PENDING USER RESULTS |
+| AR02 | เครือข่ายช้า/Cache/หลายWidget: รอCallbackจริงก่อนRender, ไม่มีProviderScriptหรือWidgetซ้ำ; โหลดAPIแล้วเปิดCompanyDialogใหม่ใช้APIเดิม | PENDING USER RESULTS |
+| AR03 | Scriptblocked/LoadTimeout/ReadinessTimeout: ข้อความ+Retryถูกต้อง/พื้นที่ว่างไม่ผิดปกติ; ปลดBlockแล้วกดRetryสำเร็จ ไม่มีRejectedPromiseค้างหรือAutoLoop | PENDING USER RESULTS |
+| AR04 | Retryซ้ำเร็ว/Callbackเก่ามาช้า/ปิดDialogขณะLoading/เปิดใหม่: Callbackเก่าไม่เปลี่ยนWidgetใหม่หรือคืนTokenเก่า/ไม่เกิดDuplicateWidget | PENDING USER RESULTS |
+| AR05 | PublicSubmitDisabledจนCAPTCHAผ่าน, Expired/Error/Resetปิดปุ่ม, Retryเก็บข้อมูลทุกJob; Light/Shield/Thai/NormalCompact/320–1280pxเดิม | PENDING USER RESULTS |
+| AR06 | MagicLinkRequestและExistingCompanySubmission/Confirmation/ExpiredToken/BackendSiteverify/HostnameActionguards/RateLimits/EmailVerification/Idempotencyเดิม | PENDING USER RESULTS |
+
+### RULES APPLIED / NOT MODIFIED / Pending Decisions / Remaining Issues / NEXT TASK
+
+- ProjectSkill/ScopedHotfix/UserOwnedTesting/NoQuestions/DataPreservation. ไม่แก้Database/Schema/Configuration/.env/SiteKey/SecretKey/Flags/BackendSiteverify/Hostname/ExpectedAction/RateLimiting/F07/RoleAuth/Branding/โมดูลอื่น. ไม่Bypass/MockCaptcha.
+- **Pending Decisions:** ไม่มีนโยบายใหม่; PendingDecisionsO01/O02เดิมคงไว้.
+- **Remaining Runtime Blockers:** ยังรอผู้ใช้ยืนยันผลหลังHotfix/NamedCallback/Providerจริง/ทั้ง3Workflow. หลักฐานก่อนแก้ไม่ได้ยืนยันว่าKeys/Hostname/CSPผิด จึงไม่แก้Config. ถ้าเกิดProvidererrorหลังAPIพร้อมค่อยวิเคราะห์รหัสจริง; ไม่รับรองRuntimeสำเร็จจากSourceเพียงอย่างเดียว.
+- **NEXT TASK:** ผู้ใช้ทำAR01–AR06และRegressionChecklistเดิม ส่งผล/รหัสที่ยืนยันโดยไม่ส่งSecrets; แก้เฉพาะIssueที่พบ ไม่เริ่มโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Week 2 O01/O02: Recruitment CAPTCHA Bug Fix & UX — 28 November 2026
+
+**Asia/Bangkok · SOURCE CHANGES IMPLEMENTED · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/GitDiff/เนื้อหาUTF-8เท่านั้น ไม่รันTests/Build/Lint/Typecheck/Syntax/Browser/API/Database/AutomatedValidation/HealthChecks. ไม่มีผลPASS/FAIL/BLOCKEDจากCodex. รายงานผู้ใช้รอบนี้: Cloudflareเชื่อมต่อเว็บไซต์ไม่ได้/แถบดำเต็มContainer/พื้นที่ว่างมาก/Error+Retryไม่เหมาะสม/ปุ่มส่งดูพร้อมก่อนCAPTCHAผ่าน; ไม่มีรหัสProviderหรือRuntimeheadersแนบมา.
+
+### Assigned scope / Git baseline / files
+
+แก้TurnstileIntegrationและUXของPublicRecruitmentตามคำสั่งWeek2O01/O02 พร้อมรักษาSharedCAPTCHAของMagicLinkRequest/ExistingCompanySubmission. Baselineก่อนรอบนี้: **16Modified + 11Untracked entries** จาก`git status --short` (รายการDirectoryนับเป็นหนึ่งEntry) รวมงานO01/O02เดิมทั้งหมด. หลังงานยัง**16Modified + 11Untracked entries / ไม่มีรายการเพิ่มหรือลบ**; ไม่Commit/Push/Reset/Revertและไม่ทับงานเดิม.
+
+**รอบนี้แก้7ไฟล์ที่มีอยู่ในBaseline; ไม่เพิ่ม/ลบไฟล์:**
+
+- Trackedเดิม5ไฟล์: `frontend/src/pages/recruitStudent.js`, `frontend/src/recruit_student/recruit_student.html`, `frontend/src/styles/recruit.css`, `README.md`, `HANDOFF_fitm-intern.md`.
+- Untrackedเดิม2ไฟล์: `frontend/src/pages/recruitmentCaptcha.js`, `frontend/src/pages/recruitJobFields.js`; เป็นไฟล์จากรอบก่อน ไม่ใช่ไฟล์เพิ่มใหม่รอบนี้.
+- Backend/API/Vite/CompanyManagementSourceและไฟล์อื่นในBaselineคงงานเดิม ไม่แก้เพิ่มในรอบนี้. ใช้BackendSiteverify/Configendpoint/ErrorcodesเดิมจากBaseline.
+
+### Root cause evidence / implemented behavior
+
+- **ยืนยันจากSourceก่อนแก้:** Widgetใช้`size:flexible`บนพื้นที่≥300pxโดยไม่กำหนดTheme; อธิบายการขยายเต็มContainerได้ แต่Sourceอย่างเดียวไม่ยืนยันสาเหตุสีดำ. สถานะจอง`min-height:72px`ทำให้พื้นที่ว่างเกินหนึ่งบรรทัด. ปุ่มPublicSubmitไม่มีDisabledเริ่มต้น/ไม่มีSubscriptionกับTokenและSharedLoadinghelperเปิดปุ่มเมื่อจบRequest จึงดูพร้อมแม้Tokenไม่มี. Errorcallbackเดิมไม่รับErrorCodeและไม่มีUnsupportedcallback จึงแยกสาเหตุเชื่อมต่อไม่ได้. `aria-invalid`ของWorkModesเดิมใช้BooleanattributeและValidationข้ามWorkModesเมื่อFieldอื่นผิด.
+- **ยังไม่ยืนยันRuntime:** สาเหตุCloudflareเชื่อมต่อเว็บไซต์ไม่ได้/สีดำจริง, Keypair/AllowedHostnames/BackendExpectedHostname, ProviderAction, CSP/Proxy/Extension/Browser/Responseheaders. ไม่สรุปว่าKeyหรือHostnameผิดโดยไม่มีรหัส. SourceApp/Viteที่อ่านไม่พบการตั้งCSP ไม่ใช่หลักฐานว่าHostingไม่มีCSP.
+- SharedLoaderยังโหลดScriptแบบExplicitครั้งเดียวผ่านPromise/timeout15วินาทีและรอ`turnstile.ready`; Config/actionvalidationก่อนRender/ไม่ส่งKeysจากEndpointเหมือนเดิม. Themeเป็นLight, Normalเมื่อContainer≥300px/Compactเมื่อแคบกว่า. รอContainerที่ซ่อนอยู่ให้มีความกว้างผ่านResizeObserver; ไม่Stretch/Scale iframeหรือแตะCloudflareBranding.
+- ทุกRetry/ResetนำWidgetเดิมออกก่อนRenderใหม่/เปลี่ยนSerialเพื่อปฏิเสธCallbackเก่า. ปิดProviderauto-retryและauto-refreshเมื่อExpired/Timeout; Retryเกิดจากปุ่มผู้ใช้ ไม่วนจากErrorcallback. ResponsiveResize/RequestOutcomeยังสร้างรอบใหม่ได้โดยไม่มีTokenเก่าค้าง. Disposeล้างTimer/Observer/Widget/Token; PublicBFCacheกลับมาเช็กdeadlineอีกครั้ง.
+- Stateภาษาไทย: Loading/Awaiting/Verified/Expired/ConnectionError/ConfigurationError/Retrying พร้อมIframeError/ChallengeFailure/UnsupportedBrowser. Errorcallbackเก็บเฉพาะรหัส6หลักในข้อความและ`data-error-code`; Localdiagnosticsใช้Allowlist ไม่ใส่Rawproviderpayload/Keys/Token/Exceptionmessage. แยกตัวอย่าง`110100/110110/110200/110420/110430`ด้านConfig, `200500`ด้านIframe, `300xxx/600xxx`ด้านChallenge, ScriptTimeout/Load/ConfigfetchแยกLocalcode. Unknowncodeแสดงข้อผิดพลาดทั่วไป ไม่เดาสาเหตุเฉพาะ.
+- เพิ่มOptional`onStateChange({state,ready,errorCode})`ให้SharedHelper โดยคง`show/reset/dispose/takeToken/setMessage/token`สำหรับCompanycallers. `setMessage`ไม่ทับDiagnosticที่เฉพาะเจาะจงกว่า. Tokenอยู่Memory/deadline290วินาที; Clearเมื่อExpired/Error/Timeout/Reset/Dispose/consume. Callbackสำเร็จของรอบเก่าหรือซ้ำไม่คืนToken.
+- PublicSubmitDisabledตั้งแต่HTMLและตามStateจริง รวมระหว่างSubmit/SubmissionRecorded; เช็กTokenก่อนส่ง/consumeครั้งเดียว. Loadinglabelเดิม/DoubleSubmitguardเดิมคงไว้; Requestล้มเหลวResetเพื่อรับTokenใหม่โดยไม่ClearDraft. BackendCAPTCHAerrorแสดงข้อความเดียวใต้Widgetใหม่ ไม่Toastซ้ำ; สำเร็จRemoveWidget/ซ่อนช่องWidgetที่ใช้แล้วพร้อมข้อความส่งแล้ว/ปิดส่งซ้ำและคงResendEmailเดิม. BackendยังตรวจSiteverifyก่อนPersist/SMTP พร้อมExpectedHostname/Actionเดิม ไม่Mock/Bypass.
+- SecurityCardพอดีเนื้อหา/ShieldCheckแบบOutline/คำอธิบายตามคำสั่ง, Widgetชิดซ้าย, Statusขั้นต่ำหนึ่งบรรทัดแทน72px/Retryใต้ข้อความ. ปรับSelectedWorkMode/Invalidfeedback/ARIAerror descriptions/Focusหลังลบตำแหน่ง/ชื่อปุ่มลบตามลำดับ/ซ่อนRemoveเมื่อเหลือ1/Disabledappearance/ReducedMotion. รักษาTokens/Typography/Responsivegridเดิม/Branding/เมนู/ทางเข้าบริษัทเดิมและ1–10Jobs.
+
+### Configuration follow-up — user to inspect, no values changed
+
+1. CloudflareDashboard→Turnstile→WidgetของDeployment: ตรวจAllowedHostnamesของFrontendจริง รวมlocalhostเมื่อใช้งานLocal. รหัส`110200`ช่วยชี้ประเภทHostnameที่ต้องตรวจ แต่ไม่ใช่ผลRuntimeของรอบนี้.
+2. ตรวจFrontendSiteKeyกับBackendSecretKeyว่าเป็นWidgetเดียวกันและตรงEnvironment/Deployment; ไม่ส่งKeysหรือTokensในผลทดสอบ. ตรวจ`TURNSTILE_EXPECTED_HOSTNAME`กับProviderhostnameและExpectedActionกับ`GET /api/job-submissions/captcha-config`. EndpointยังคืนเฉพาะAction/NULL; ไม่ปิดHostname/Actionguardเพื่อให้ผ่าน.
+3. ตรวจNetwork/Consoleของหน้าFrontend: ScriptและIframeของ`https://challenges.cloudflare.com`ต้องโหลดได้; หากมีCSPของHostingให้ตรวจ`script-src`/`frame-src`ของOriginนี้ รวมProxy/ส่วนขยายที่บล็อก. รหัส`200500`ระบุIframe load error แต่ต้องตรวจNetworkเพื่อระบุเหตุจริง.
+4. นำFrontend/Backendconfigendpointไปใช้งานพร้อมกันตามDeploymentเดิมโดยผู้ดูแล. งานนี้ไม่ได้Build/Restart/Deployหรือเปลี่ยนCloudflareDashboard/.env/Keys/Flags.
+
+### Manual Acceptance Checklist — PENDING USER RESULTS
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| RF01 | Desktop1280/Tablet768/Mobile390/320: การ์ดกระชับ/ชิดซ้าย/LightNormalหรือCompact ไม่มีแถบดำยืด/Overflow/iframeScale และเห็นCloudflareจริง/Brandingครบ | PENDING USER RESULTS |
+| RF02 | Loading/Awaitingไม่มีToken:ปุ่มส่งDisabledจริง; ยืนยันสำเร็จจึงเปิดพร้อมข้อความปุ่มเดิม; กดEnter/ส่งFormโดยไม่มีTokenไม่เรียกCreateAPI | PENDING USER RESULTS |
+| RF03 | Tokenหมดอายุ/Timeout/Error/Reset/เปลี่ยนขนาดข้าม300px:ปุ่มปิด/Tokenเดิมไม่คืนจากCallbackเก่า; Retryได้Tokenใหม่ | PENDING USER RESULTS |
+| RF04 | กดRetryซ้ำเร็ว/สลับOrientation/โหลดช้า/เปิดปิดCompanyDialog:มีWidgetเดียว ไม่มีInfiniteRetryหรือCallbackจากWidgetที่Disposeแล้ว | PENDING USER RESULTS |
+| RF05 | Scriptถูกบล็อก/Networkหลุด/Configอ่านไม่ได้:ข้อความLocalcode/Retryเหมาะสม ไม่มีSecrets/ไม่มีCreateRequest | PENDING USER RESULTS |
+| RF06 | เมื่อพบProvidererrorจริง บันทึกรหัส6หลักกับประเภทConfiguration/Iframe/Challenge/Unsupported/Expired; Retryไม่ลบDraftและไม่ToastErrorซ้ำ | PENDING USER RESULTS |
+| RF07 | DoubleSubmit/Loading/BackendCAPTCHA_INVALID/CAPTCHA_EXPIRED_OR_USED/CAPTCHA_UNAVAILABLE:ไม่ส่งซ้ำ, Requestต่อไปใช้Tokenใหม่, ข้อมูลบริษัท/ทุกJobคงอยู่ | PENDING USER RESULTS |
+| RF08 | BackendปฏิเสธMissing/Invalid/Expired/ReusedTokenและHostname/Actionmismatchผ่านSiteverifyguardเดิม ไม่มีPersist/Emailก่อนผ่าน | PENDING USER RESULTS |
+| RF09 | เพิ่ม/ลบ1–10Jobs/ลำดับ/Focus/Requiredfields/WorkModesหลายค่า/ARIAfeedback/Keyboard/ReducedMotion/กลับหน้าBFCache | PENDING USER RESULTS |
+| RF10 | PublicSubmitสำเร็จ→ResendEmail→Verify→StaffReviewเดิม; ExistingCompanyentry/MagicLinkRequest/CompanySubmission/Confirmationหมดอายุ/Idempotencyเดิม | PENDING USER RESULTS |
+
+### Preserved contracts / Pending Decisions / Remaining Issues / NEXT TASK
+
+- **RULES APPLIED:** ProjectSkill/NoQuestions/ScopedO01O02/UserOwnedTesting/DataPreservation. ไม่มีDatabase/Schema/Environment/Keys/Flags changes. BackendSiteverify/Origin/Ownership/EmailVerification/StaffReview/Idempotency/Session/RBACเดิมคงไว้; ไม่แตะLogin/Student/Teacher/Head/Staff modules/Branding/SharedFeedback/SharedIcons.
+- **Pending Decisions:** นโยบายEmailChange/PublishedEdit/CompanyIdentityจากงานO01/O02เดิมคงเดิม; ไม่มีนโยบายใหม่ในรอบนี้.
+- **Remaining Issues / limitations:** Providerจริง/สี/Layout/Keypair/Hostname/CSP/Browser/Network/SMTP/DB/Session/Concurrency/ManualAcceptanceยังไม่ได้ทดสอบ. การแก้Sourceไม่รับรองว่าปัญหาCloudflareRuntimeหมดไป; หากConfigจริงไม่ตรงผู้ดูแลต้องแก้เองตามหลักฐาน.
+- **NEXT TASK:** ผู้ใช้ทดสอบRF01–RF10พร้อมChecklistO01/O02เดิมและส่งปัญหา/รหัสที่พบโดยไม่ส่งSecrets; แก้เฉพาะIssueที่ยืนยัน ไม่เริ่มโมดูลอื่นเอง.
+
+## PREVIOUS HANDOFF — Week 2 O01/O02: Company Identity, Ownership & Self Management — 28 November 2026
+
+**Asia/Bangkok · SOURCE IMPLEMENTED WITH SAFE LIFECYCLE LIMITS · PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่านSource/Callers/Diff/UTF-8เท่านั้น ไม่รันTest/Build/Lint/Syntax/Browser/API/Database/Automated validation/Health checks ไม่ApplySQL/แก้DB/Schema/.env/Flags ไม่Restart/Deploy/Commit/Push/แก้Tracker.
+
+### Supplemental Requirements — Cloudflare Turnstile & UX/UI — 28 November 2026
+
+รวมข้อกำหนดเพิ่มเติมเข้ากับO01/O02เดิม ไม่เริ่มโมดูลใหม่. **Supplemental baseline: 11Modified+10Untracked files** จากImplementationรอบก่อนที่HEADa66c8b7; รักษาทั้งหมด. หลังรวมงาน:16Modified+11Untracked/0Deleted. Deltaส่วนเพิ่มเติมแตะ14ไฟล์: เพิ่มrecruitmentCaptcha.js1ไฟล์, แก้Source/Docsที่มีงานค้างเดิม8ไฟล์ และเพิ่มการแก้Tracked filesอีก5ไฟล์ (captcha.service/jobSubmission.routes/jobSubmission.controller/recruitStudent.api/recruit.css). ไม่แก้F07Source/SharedFeedback/SharedIcons/Authentication/Schema/Environment. **Tests: NOT RUN — USER-OWNED TESTING.**
+
+#### Cloudflare Turnstile Integration
+
+- เพิ่มGET`/api/job-submissions/captcha-config`คืนเฉพาะExpected ActionหรือNULL/no-store ไม่มีSiteKey/SecretKey. Frontendอ่านก่อนRenderทั้งPublicRecruitment/MagicLinkRequest/ExistingCompanySubmission; ExpectedActionจากBackendมาก่อนVITEfallback จึงไม่ต้องแก้Environmentเพื่อให้Actionสองฝั่งตรงกัน. Configอ่านไม่ได้หรือActionผิดรูปแบบไม่Render/ไม่ข้ามCAPTCHA.
+- Shared`recruitmentCaptcha.js`: VITE_TURNSTILE_SITE_KEYใช้เฉพาะWidget; BackendTURNSTILE_SECRET_KEYใช้เฉพาะSiteverifyจริง พร้อมremoteip/timeoutและstrictExpectedHostname/ExpectedActionเดิม. SiteKey/SecretKeypairจริง/Allowedhostnameยังไม่ตรวจและไม่ได้อ่าน.env.
+- Tokenอยู่ในMemory, consumeออกก่อนส่งRequest, มีexpired/error/timeout callbacksและdeadline290วินาทีฝั่งUI; Backend/Providerเป็นผู้ตัดสินจริงเสมอ. ไม่มีTokenไม่เรียกSubmitAPI. Confirmationค้างจนTokenหมดอายุให้ปฏิเสธก่อนส่ง/ยืนยันใหม่. ResetหลังPublicSubmit/LinkRequestทุกOutcomeและหลังManagementSubmissionerror; สำเร็จปิดฟอร์ม/RemoveWidget. มีปุ่มRetryProvider/Widgetที่ทำงานจริง, Script timeout15วินาทีและsharedloaderป้องกันโหลดซ้ำ.
+- Backendเพิ่มsafeErrorcodes CAPTCHA_INVALID/CAPTCHA_EXPIRED_OR_USED/CAPTCHA_UNAVAILABLE; Provider`timeout-or-duplicate`ปฏิเสธ403โดยไม่แยกว่าexpiredหรือusedจากหลักฐานที่Providerไม่ได้แยก. BadSecret/InternalProviderError/NetworkTimeoutคืนUnavailable. ไม่Lograwtoken/keys/providerpayload ไม่Mock/Bypass.
+- MagicLinkRequestยังต้องOrigin+CAPTCHA+IP3/30min+hashedEmail3/30min+RecruitmentFlagเดิม ก่อนgeneric202/Lookup/SMTP. PublicRecruitmentendpoint/body/validation/verification/persistenceเดิมคงไว้; ErrorResponseเพิ่มcodeแบบadditive.
+- Widgetใช้Flexibleเมื่อพื้นที่≥300px/Compactเมื่อแคบกว่า พร้อมResizeObserver/cleanupและreservedwidget/statusspaceเพื่อรองรับ320px. PublicHTMLเลิกโหลดScriptแยก ใช้Sharedloaderแทนเพื่อไม่Renderซ้ำ.
+
+#### UX/UI Implementation
+
+- Companypageใช้DesignTokens/Font/Spacing/Border/Shadowจากmain.css/recruit.cssและOutlineIconsเดิมผ่านstaffIcon; ไม่เปลี่ยนBrandingหรือCSSของF07. JobStatusbadgeมีข้อความไทย/สีสถานะและTime-expirednotice; หมวดงานDetailเป็นภาษาไทย.
+- Reuse`mountStaffTeacherActions`ของF07โดยImportอย่างเดียว: FloatingPortalหนึ่งชุด/Viewportposition/Arrow/Home/End/Tab/Escape/FocusReturn/Outsideclick/Resize/Scroll/Pagehide. UIgenerationmarkerใช้แทนgetTokencallbackเฉพาะตรวจStaleUI ไม่ใช่Credential/Authorization. เมนูอ่านJobจริงก่อนแสดงEdit/Withdrawguardsพร้อมเหตุผล; ตอนกดอ่านล่าสุดอีกครั้งและBackendVersion/Scopeguardsยังตรวจซ้ำ.
+- SingleContentModalเดิม+SharedConfirmation; parentadapterซ่อนContentOverlayระหว่างConfirmationและResumeเมื่อCancel ไม่มีDialogสองชุดที่มองเห็น/โต้ตอบพร้อมกัน. ปิดFloatingMenuเมื่อListLoading/เปิดModal/Mutation/Sessionเปลี่ยน. Dirtyguard/DoubleSubmit/SessionExpiry/StaleResponseเดิมคงไว้.
+- Summaryสำรอง7ช่องด้วย“—”ระหว่างLoading/Error ไม่ใส่MockCounts; เปลี่ยนตัวเลขจากBackendในช่องเดิม. Reserveพื้นที่Feedback/List/Widget, Button44px, LongTextwrap, Tablet641–1024/Mobile≤640, responsiveDetail/Editor. ลดการกระโดดระหว่างLoading; Browser/Providerlayoutจริงยังรอผู้ใช้.
+
+#### Additional Manual Acceptance — ALL NOT TESTED
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| CF01 | SiteKey/SecretKeyคู่จริงกับAllowedhostnameตรงDeployment; Configendpointไม่ส่งSecret/Key | NOT TESTED |
+| CF02 | BackendExpectedActionต่างจากVITEAction:ทั้ง3ฟอร์มใช้BackendActionและผ่านProviderเมื่อConfigจริงถูกต้อง | NOT TESTED |
+| CF03 | Missing/blank/oversize/invalid/expired/reusedTokenถูกปฏิเสธ ไม่มีSubmission/Emailใหม่ | NOT TESTED |
+| CF04 | Hostname/Action mismatchปฏิเสธ; ไม่ปิดGuardหรือเปิดFlagเพื่อให้ผ่าน | NOT TESTED |
+| CF05 | CAPTCHAexpiredระหว่างConfirmation:ไม่ส่งCreateRequest; ปิดConfirmationแล้วยืนยันใหม่ได้ | NOT TESTED |
+| CF06 | ProviderScriptblocked/Networkdown/Timeout/BadSecret/503/429:Tokenล้าง, Retry/Resetทำงาน, Draftคงเดิม | NOT TESTED |
+| CF07 | MagicLinkRequestไม่CAPTCHA/ผิดOrigin/เกินIPหรือEmailquotaไม่Lookup/ส่งEmail; validrequestsยังgeneric202 | NOT TESTED |
+| CF08 | PublicRecruitment1–10Jobs/WorkModes/EmailVerification/SMTPfailureและCompanySubmissionidempotencyเดิมไม่เปลี่ยน | NOT TESTED |
+| UX01 | FloatingMenuมีหนึ่งชุด/ตำแหน่งไม่หลุดจอ/ไม่มีPlaceholder; Detail/Edit/Withdrawเชื่อมAPIจริง | NOT TESTED |
+| UX02 | KeyboardArrow/Home/End/Tab/Escape/FocusReturn/Outsideclick/Scroll/Resize; DisabledActionมีเหตุผล | NOT TESTED |
+| UX03 | Editor→Confirmation→Cancel/Success/Failure/Expiry:เห็นActiveDialogชุดเดียว, DirtyFormไม่หายจากReaderror | NOT TESTED |
+| UX04 | Desktop1280/Tablet768และ1024/Mobile390และ320/Orientation/ชื่อยาว:ไม่OverflowและCAPTCHAใช้ขนาดเหมาะสม | NOT TESTED |
+| UX05 | Loading/Empty/Error/Success/SessionExpired/Summary“—”/RetryและLayoutช่วงProvider/Listload; ไม่มีStaticCounts | NOT TESTED |
+| UX06 | Branding/F07/RoleAuth/StaffReview/StudentBrowser/CoopRequestSnapshotsคงเดิม | NOT TESTED |
+
+**Remaining Issues/Blockers:** ไม่สามารถยืนยันProviderจริง/Keypair/Hostname/SMTP/Database/Responsive/Focus/LayoutShift/ConcurrencyจากSourceเพียงอย่างเดียว; ไม่รันBrowser/API/Testหรือแก้Config. PendingDecisionsด้านEmail/PublishedEdit/Identityจากงานหลักคงเดิม. **NEXT TASK:** ผู้ใช้ทดสอบChecklistหลักและเพิ่มเติม แล้วส่งผลปัญหายืนยัน ไม่เริ่มงานอื่น.
+
+### Assigned scope / baseline / completed work
+
+ผู้ใช้มอบหมายO01/O02ครบPhasesA–Eต่อเนื่อง: Identity design, Magic Link, Company session/API/Dashboard/Profile/Job managementและIntegration. ไม่ทำF05CRUD/S16redesign/S20/S19/T03/NLP/F07/SuperAdmin/Branch/Merge/Delete. Sourceปัจจุบันเป็นหลัก ไม่ยกAuditหรือผลทดสอบเก่าเป็นผลใหม่.
+
+**Baselineจริง:** branch main, HEAD `a66c8b7094ee4e37980b29eef15aae65ac1b11fd` (`Refactor staff teacher deletion process and update UI/UX for deletion confirmation`), WorkingTreeสะอาด0Modified/0Untracked. ต่างจากAuditก่อนที่HEAD634fcc3และมี7Modified: งานF07นั้นอยู่ในHEADปัจจุบันแล้ว ไม่ได้Undo/เขียนทับ. สถานะหลังImplementationหลักก่อนข้อกำหนดเพิ่มเติม:11Modified+10Added/0Deleted; สถานะล่าสุดหลังSupplementalอยู่ด้านบนเป็น16Modified+11Added/0Deleted.
+
+- เพิ่มCompany Management pageพร้อมBrandingเดิม, Link request/explicit exchange, Company profile, read-only ownership Email, backendSummary, title/status search, serverPagination10รายการ, detail/reviewhistory, profile/job editors, 1–10-job submission, withdraw, ownedresendและLogout.
+- ใช้Shared feedback/contentmodal/confirmation, dirty close confirmation, focus/keyboard guards, loading/empty/error/retry, submit guards, read-back feedbackแยกจากMutation, Session expiry/other-tab/context/stale-response guards. ไม่มีNative alert/confirmหรือRefreshซ้ำ ไม่มีMockup.
+- แยกJob field rendererจากRecruit pageเป็นrecruitJobFields.jsใช้ร่วมกันโดยคงPublic formDOM/validation/callersเดิม; แยกPersistenceหลังCompany creationเป็นcreateCompanyJobSubmissionเพื่อให้Managementใช้Companyเดิม.
+- เพิ่มManagement APIs/Session service; Profile/Jobwritesใช้allowlist/validatorsเดิม, Backend ownership predicates+live Session+Company verification, optimisticVersionและTransaction/locks. ไม่เชื่อPayloadCompanyID/Email/JobIDแทนสิทธิ์.
+- เพิ่มScopedResendโดยขยายrecoverCompanyVerificationด้วยoptional authorization callbackภายในTransaction หลังSubmission lock; callersเก่าไม่เปลี่ยน. ไม่สร้างEmail verification workflowซ้ำ.
+
+### Architecture / Company identity / Token & Session contract
+
+Company1→ManyJobSubmissions→ManyJobPostings. Publicบริษัทใหม่ใช้createPublicJobSubmissionเดิม; ManagementเรียกcreateCompanyJobSubmissionกับCompanyจากSessionจึงไม่Company.create. ทุกชุด1–10Jobsไม่จำกัดLifetime countเพิ่มเอง. ไม่มีAuto-link/UniqueName/UniqueEmail/Merge/แก้FKเก่า. Companyใหม่ผ่านPublicยังอาจซ้ำได้; มีคำแนะนำCompanyเดิมเข้าจัดการทางEmailสำหรับทุกคนโดยไม่Lookup/เปิดเผยสถานะ. ข้อมูลอาจซ้ำและBranch identityยังPending Decision.
+
+ขอMagicLinkด้วยEmail+CAPTCHAผ่านIP/hashed-emailRateLimit; คืนgeneric202ก่อนLookup/SMTP ทั้งEmailไม่มีRecord/ยังไม่verified/ส่งไม่สำเร็จเหมือนกัน. เฉพาะCompany.email_verified_atไม่NULLที่ตรงMailboxจึงออกLink. ถ้ามีหลายCompany ส่งEmailเดียวพร้อมลิงก์แยกแสดงชื่อ/จังหวัด/CompanyIDให้เลือก ไม่เลือกสุ่ม/รวมRecords ไม่แสดงรายการในPublicResponse. ยืนยันMailboxไม่ใช่Legal ownership.
+
+ใช้CompanyAccessTokenเดิมpurpose=management_access/job_submission_id=NULL ทั้งLinkและSession แต่แยกHash namespace `company-management.v1`+kind+random credential+verified mailbox. Rawเป็นUUID+32random bytes, DBเก็บHashเท่านั้น. Link15นาที/used_atNULL→Single-use exchangeตั้งused_atภายใต้Company+Token locks; สร้างSessionrecordใหม่ด้วยIndependent secretและused_atเป็นissuance time/expiry8ชั่วโมงคงที่. SessionตรวจPurpose/NULLsubmission/used_at/revoked_at/expiry/Company verification/currentEmail-boundHashทุกครั้ง. consumedLinkเข้าSessionไม่ได้; Sessionเข้าExchangeไม่ได้; email_verification/Recovery JWT/Application JWTไม่ใช่Management credential.
+
+Cookieชื่อcompany_management/HttpOnly/SameSite=Lax/path=/api/company-management/Secureเมื่อproduction. ทุกMutationต้องOriginจากgetAllowedOriginsเดิม; Frontendcredentials=true/auth=falseไม่แนบJWTอื่น. Linkในfragmentลบทันที/read-onlyinmemory/no-referrer/no-store/noindex; ไม่เก็บCredentialในStorage/Logs. ก่อนExchangeต้องกดยืนยัน ไม่ConsumeจากPageLoad. SameCompany cookieเดิมถูกRevokeเมื่อExchangeใหม่; ต่างCompanyที่ยังActiveต้องLogoutก่อน ไม่ConsumeLinkขณะตอบ409. LogoutRevokeSessionปัจจุบัน+ClearCookie; อุปกรณ์อื่นคงSessionของตนจนหมดอายุ/ถูกrevoke. ไม่เปลี่ยนAuth/RBAC/Sessionของบทบาทอื่น.
+
+Clientใช้X-Company-ContextเทียบCompanyจากCookieในBackendเพื่อกันStaleTabส่งงานเข้าบริษัทอื่น; ไม่ใช้Headerเป็นสิทธิ์. BroadcastChannelแจ้งSessionเปลี่ยนโดยไม่มีCredential, Focus/Visibility/30sPolling/Expiryตรวจซ้ำ, Sequence/generationปฏิเสธLateResponses. Backend401ไม่ClearCookieเพื่อไม่ให้Late401ล้างSessionใหม่. ขณะแลกLinkถ้าNetwork outcomeไม่ชัดมีปุ่มตรวจSessionโดยไม่ReplayLink; Linkใช้แล้วเปิดซ้ำไม่ได้.
+
+### API contract — prefix /api/company-management
+
+| Method | Endpoint | Auth / input / result |
+| --- | --- | --- |
+| POST | /request-link | Origin+CAPTCHA+IP3/30min+hashedEmail3/30min+Recruitment flag; {email,captchaToken}; generic202 |
+| POST | /exchange | Origin+IP10/15min; {token}; independentCookieSession+expires_at ไม่คืนRawSession |
+| POST | /logout | Origin; {}; revoke current Session, invalid/expired logout idempotent |
+| GET | /me | Cookie; {company,expires_at}; Companyมีversion |
+| PATCH | /me | Cookie+Origin+X-Company-Context; {version,company:{name,phone,addressNo,moo,subdistrict,district,province}} |
+| GET | /jobs/summary | Cookie+Context; total/countsทุกStored statusจากDB ไม่อิงList filters/Page |
+| GET | /jobs | Cookie+Context; page/q/status; items+pagination{page,pageSize,totalItems,totalPages}; pageSize10/clamp/titleSearch |
+| GET | /jobs/:id | Cookie+Context; ownedJob/workModes/can_edit/can_withdraw/version+Reviewhistory |
+| PATCH | /jobs/:id | Cookie+Origin+Context; {version,job:{title,category,description,quota,compensation,workDaysPerWeek,workModes}} |
+| POST | /jobs/:id/withdraw | Cookie+Origin+Context; {version}; withdrawn/withdrawn_at |
+| POST | /submissions | Cookie+Origin+Context+CAPTCHA+Recruitment flag/rate; {submissionKey,jobPostings,captchaToken}; 201/202+Email status |
+| POST | /submissions/:id/resend-verification | Cookie+Origin+Context+Recruitment flag/resendRate; {}; ownedpendingSubmission→rotateVerificationToken+SMTP |
+
+BackendตรวจSessionอีกครั้งในMutationtransactionหลังContext/CAPTCHA. Bad/expired/revokedCredential401, wrongCompany-context409, ownedJob/Submissionไม่พบหรือScopeผิด404เหมือนกัน, invalidfields400, staleVersion/disallowedstatus409, config/provider/DBไม่พร้อม503. GenericUnexpectedErrorไม่ส่งSQL/Secrets. PATCH/withdrawมีVersionจากSHA256ของ persistedfields+workmodesและRow lock; Staffเปลี่ยนสถานะแล้วCompanyต้องเปิดล่าสุด. Read controllersไม่แนบToken models.
+
+Management formสร้างsubmissionKeyUUIDต่อFormและใช้เป็นJobSubmission.id. Company lock+PK+ownedLookupทำให้Retry/concurrentRequestKeyเดิมคืนalreadyRecorded=trueไม่CreateJobsซ้ำ/ไม่ส่งEmailซ้ำเอง; ClientรีโหลดรายการและเลือกResendได้. Keyที่ชนRecordบริษัทอื่นไม่ให้สิทธิ์และไม่เปิดเผยข้อมูล. PublicAPI contractเดิมไม่รับFieldใหม่นี้. เปิดFormใหม่หรือReloadยังเป็นNewAttempt ไม่ใช่Global duplicate identity policy.
+
+### Job lifecycle / preserved workflows / prohibited changes
+
+ทุกNewSubmissionทั้งPublic/Managementเริ่มpending_email_verification และCompany.emailที่Backendresolve→O03verifyรายชุด→pending_review→StaffPublish/Rejectเดิม. Sessionไม่แทนVerifySubmission. SMTPfailureหลังCommitคืน202/emailSentfalseและUIบอกบันทึกแล้ว/Resendโดยไม่ส่งSubmissionซ้ำ. Resendของแต่ละPendingSubmissionใช้Session ownershipในTransactionเดียวและTokenrotationเดิม ไม่อาศัยRecoveryCookieข้ามCompany.
+
+แก้เฉพาะpending_email_verification/pending_review/rejectedที่expires_atยังไม่พ้น; ถ้าSubmissionverifiedกลับpending_review ไม่เช่นนั้นpending_email_verification. UpdateJob+ReplaceWorkModesในTransactionเดียว ไม่แตะตำแหน่งอื่น. **Published content editจำกัดไว้ก่อน** เพราะไม่มีImmutable content revisionsสำหรับหลักฐานที่เคยReview; ไม่ย้อนสถานะ/เขียนReviewปลอม. ผู้ใช้ถอนPublishedหรือเพิ่มJobใหม่แล้วผ่านVerify/Reviewได้. Withdrawจากpending_email_verification/pending_review/published/rejectedได้และตั้งwithdrawn_at; withdrawn/expiredไม่เปิดใหม่/แก้. Jobที่หมดอายุด้วยเวลาจะแสดงtime_expiredและห้ามแก้ ถึงStored statusยังไม่เปลี่ยน; SummaryนับStored statusและระบุขอบเขตไว้.
+
+ไม่HardDeleteJob/Company ไม่Cascadeธุรกิจ ไม่แก้JobPostingReview history/CoopRequest name/addressSnapshot ไม่แก้StaffReview/StudentpublishedBrowser/TeacherSearch/NLP/Maps/Evaluation/F07/SuperAdmin/Brandingหน้าอื่น. Company Profileอ่านและแก้Masterที่อนุญาตเท่านั้น Emailอ่านอย่างเดียว/APIปฏิเสธEmailหรือidentity/statusfields.
+
+### UPDATED FILES — cumulative added11 / modified16 / deleted0
+
+| File | Change |
+| --- | --- |
+| backend/src/services/companyManagementSession.service.js | NEW Link/session issuance, domain-separated hashedcredentials, ownership/expiry/revoke/lock lifecycleและCookies |
+| backend/src/services/companyManagement.service.js | NEW profile/summary/list/detail/create/edit/withdraw/resend, Scope+Version guards |
+| backend/src/controllers/companyManagement.controller.js | NEW safeHTTP/error/SMTP/integration/context handling |
+| backend/src/routes/companyManagement.routes.js | NEW mountedroutes/Origin/rate/flag guards |
+| frontend/src/api/companyManagement.api.js | NEW cookie-onlyAPI client+contextheader |
+| frontend/src/company_management/company_management.html | NEW managemententry/Dashboard/accessibleform/modal containers |
+| frontend/src/pages/companyManagement.js | NEW realAPI UI/state/session/dialog/mutation handlers |
+| frontend/src/pages/companyManagementCaptcha.js | NEW compatibility re-exportไปSharedRecruitmentCaptcha |
+| frontend/src/pages/recruitmentCaptcha.js | NEW sharedPublic/Companywidgetloader,BackendActionconfig,tokenconsume/expiry/reset/retry/responsivesize |
+| frontend/src/pages/recruitJobFields.js | NEW extractedPublicJobFields reusedbyManagement |
+| frontend/src/styles/company_management.css | NEW scopedresponsivepage/modalstyles |
+| backend/src/app.js | mountCompanyManagementRouter only |
+| backend/src/services/captcha.service.js | safeCAPTCHAerrorcodes/Providerexpiry+duplicate/configfailure; authoritativePublicActionconfig; strictclaimsเดิม |
+| backend/src/routes/jobSubmission.routes.js | publiccaptcha-configendpoint(noSecret/no-store) |
+| backend/src/controllers/jobSubmission.controller.js | additiveCAPTCHAerrorcode response |
+| frontend/src/api/recruitStudent.api.js | GETcaptcha-configcaller |
+| frontend/src/styles/recruit.css | scopedSharedCAPTCHAwidget/statusspaceและstatusfeedback |
+| backend/src/services/jobSubmission.service.js | reuseCompanyJobSubmission; PubliccreateCompanycontractเดิม; optionalManagementsubmissionID |
+| backend/src/services/companyVerification.service.js | optionalownedauthorizationhookในrecoverCompanyVerification; callersเดิมไม่เปลี่ยน |
+| backend/src/services/email.service.js | sendCompanyManagementEmailผ่านSMTPเดิม/fragmentURLs |
+| backend/src/validators/jobSubmission.validator.js | reuseCompany/JobfieldvalidationในManagementโดยไม่เปลี่ยนPublicvalidator |
+| frontend/src/pages/recruitStudent.js | callExtractedJobFields/SharedCAPTCHAlifecycle/BackendActionconfig |
+| frontend/src/recruit_student/recruit_student.html | Companyเดิมเข้าจัดการผ่านEmail/บอกWorkflowที่เชื่อมจริง |
+| frontend/src/recruit_student/recruit_verify_email.html | linkไปCompanyManagement |
+| frontend/vite.config.js | addCompanyManagemententry ไม่Build |
+| README.md | usage/architecture/API/security/configdependenciesและlimits |
+| HANDOFF_fitm-intern.md | currentstatus/decisions/checklist/baseline/history |
+
+### Database / configuration dependencies / known limitations
+
+Reusecompanies/company_access_tokens/job_submissions/job_postings/job_posting_work_modes/job_posting_reviews. ไม่แก้Model/Association/Index/Constraint/schemaIntegrity/postgresIntegrity ไม่ApplySQL/Reset/QueryDB. **SchemaChanges:NONE; SQLProposal:NONEสำหรับScopeที่ทำได้.** ActualDBSchema/persistenceยังไม่ตรวจ ต้องตรงExistingModels/Integrityก่อนใช้งาน ไม่รันinitialize/migrationเก่า.
+
+ReuseSMTP/FRONTEND_URL/JWT_SECRET/RECRUITMENT_SUBMISSION_ENABLED/VITE_API_URL/Turnstile/CORSเดิม. Link/newSubmission/resendอยู่ภายใต้RecruitmentFlagเดิม ไม่เปิดFlagใหม่หรือแก้Environment. SharedWidgetอ่านExpectedActionจากBackendcaptcha-configเป็นหลักโดยอัตโนมัติ; VITE_TURNSTILE_ACTIONเป็นfallbackเฉพาะเมื่อBackendไม่กำหนด โดยไม่เปลี่ยนHostname/ActionVerificationGuard. Productionต้องHTTPS/FrontendAPI same-siteสำหรับSameSiteLax+SecureCookie; localhostและ127.0.0.1ไม่ถือเป็นsame-siteแทนกันอัตโนมัติ. ไม่มีDeploymentconfigurationchange/Restart/Build.
+
+Linkrequestคืน202ก่อนส่งEmail ไม่มีDurableQueue/DeliveryRetryอัตโนมัติ; SMTPfailureLoggenericและผู้ใช้ขอใหม่ตามRateLimit. RateLimitใช้Process-localStoreตามเดิม ยังไม่ใช่DistributedQuota. TokenRowsหมดอายุเก็บไว้ ไม่มีCleanupงานใหม่. Version/DBlocks/Network/BroadcastChannel/ProviderCookies/SMTP/RealDBยังไม่ทดสอบ.
+
+### Manual Acceptance Checklist — ALL NOT TESTED / USER TO RUN
+
+| Group | ID | Scenario | Status |
+| --- | --- | --- | --- |
+| Public Recruitment | PR01 | บริษัทใหม่ส่ง1ตำแหน่ง/ข้อมูลครบ โดยไม่Login; สถานะpending_email_verification | NOT TESTED |
+| Public Recruitment | PR02 | ส่ง10ตำแหน่ง/หลายWorkModes; 0/11ตำแหน่ง/invalidfieldsถูกปฏิเสธ ไม่มีPartialrows | NOT TESTED |
+| Public Recruitment | PR03 | CAPTCHAinvalid/expired/Providerdown/ExpectedAction/Recruitmentdisabled/RateLimit | NOT TESTED |
+| Email | EM01 | Verifyแต่ละSubmission→pending_reviewเท่านั้น ไม่Publish; Tokenused/revoked/expiredปฏิเสธ | NOT TESTED |
+| Email | EM02 | SMTPfailureหลังCommitแสดงบันทึกแล้ว; OwnedResendรายชุดส่งไปMailboxเดิมและใช้Linkล่าสุด | NOT TESTED |
+| Email | EM03 | ResendหลังReload/ระหว่างVerify/RateLimit/SMTPfailure ไม่ทำให้ข้ามReviewหรือส่งซ้ำอัตโนมัติ | NOT TESTED |
+| Ownership | OW01 | ExistingverifiedCompanyขอMagicLink/URLfragmentถูกลบ/ต้องกดยืนยันจึงExchange | NOT TESTED |
+| Ownership | OW02 | Emailไม่มีRecord/ยังไม่verified/SMTPfailureได้generic202เดียวกัน ไม่เปิดเผยCompany | NOT TESTED |
+| Ownership | OW03 | EmailเดียวหลายCompanyได้ลิงก์แยกชื่อ+จังหวัด+ID เลือกCompanyถูกต้อง ไม่มีสุ่ม/merge | NOT TESTED |
+| Ownership | OW04 | MagicLinkwrong/expired/revoked/used/Replay/ConcurrentExchange มีSessionสำเร็จครั้งเดียวต่อLink | NOT TESTED |
+| Ownership | OW05 | สลับLink/Session/EmailVerification/Recovery/ApplicationJWTใช้แทนกันไม่ได้ | NOT TESTED |
+| Ownership | OW06 | CompanyAอ่าน/แก้/ถอน/ResendCompanyBด้วยปลอมID/Headerไม่ได้; ไม่คืนรายละเอียดCompanyB | NOT TESTED |
+| Ownership | OW07 | CookieHttpOnly/path/SameSite/Secure, missing/wrongOriginPOST/PATCHปฏิเสธ | NOT TESTED |
+| Ownership | OW08 | CompanySessionเรียกStudent/Teacher/Staff/AdminAPIไม่ได้; Emailเปลี่ยน/verificationหายทำให้Credentialเดิมใช้ไม่ได้ | NOT TESTED |
+| Ownership | OW09 | Logoutrevoke/expiry/อีกแท็บ/Focus/BFCache/late401; Companycontextเปลี่ยนขณะเปิดFormไม่เพิ่มงานผิดCompany | NOT TESTED |
+| Company Management | CM01 | อ่านProfile/Verification/ExpiryจากBackend; เปลี่ยนเฉพาะFieldsที่อนุญาต | NOT TESTED |
+| Company Management | CM02 | Emailread-onlyและส่งEmail/company_id/Status/verificationfieldsในPATCHถูกปฏิเสธ | NOT TESTED |
+| Company Management | CM03 | ProfileSave/StaleVersion/ConcurrentEdit/validation/DBfailure; คำร้องเก่าSnapshotไม่เปลี่ยน | NOT TESTED |
+| Company Management | CM04 | Summaryทั้งCompanyตรงDBแม้ListPage/Filterเปลี่ยน; ไม่ใช้PageLengthแทนTotal | NOT TESTED |
+| Company Management | CM05 | Search/Status/Pagination10/count/clamp/empty/loading/retryจากBackend | NOT TESTED |
+| Job Management | JM01 | เพิ่ม1–10Jobsต่อชุดและหลายชุดใช้CompanyIDเดิม จำนวนCompanyไม่เพิ่ม | NOT TESTED |
+| Job Management | JM02 | CAPTCHAและVerifyรายSubmissionก่อนStaffReview ไม่มีCompanyPublishAPI | NOT TESTED |
+| Job Management | JM03 | DoubleSubmit/Responseหาย/RetrySubmissionKeyเดิมไม่สร้างซ้ำ; Keyใหม่เป็นAttemptใหม่ | NOT TESTED |
+| Job Management | JM04 | แก้PendingEmail/PendingReview/RejectedตามGuardและWorkModesatomic ไม่กระทบJobอื่น | NOT TESTED |
+| Job Management | JM05 | Published/Withdrawn/Expirededitปฏิเสธ; RejecteditกลับPendingReviewเมื่อVerifiedแล้ว | NOT TESTED |
+| Job Management | JM06 | ถอนJobเปลี่ยนStatus/withdrawn_at ไม่มีHardDelete/ReviewhistoryหรือCoopRequestเสียหาย | NOT TESTED |
+| Job Management | JM07 | StaleVersion/StaffReviewแข่งCompanyEdit/Withdraw/Verify/Resendไม่ทิ้งPartialchanges | NOT TESTED |
+| Staff Integration | ST01 | StaffPublish/Rejectเดิม/RequiredReason/History/VerifiedSubmissionguardคงเดิม | NOT TESTED |
+| Staff Integration | ST02 | Jobที่ถอน/หมดอายุ/ไม่ผ่านReviewไม่อยู่PublishedBrowser; Publishedที่อนุมัติยังค้นได้ | NOT TESTED |
+| Regression | RG01 | CoopRequestเก่า/Jobrelationships/StudentBrowser/Session/RBACเดิมและF07ไม่เปลี่ยน | NOT TESTED |
+| Regression | RG02 | Desktop1280/Mobile390/320/Keyboard/FocusReturn/Escape/SingleActiveDialog/Dirtyguard | NOT TESTED |
+| Regression | RG03 | Mutationsuccessแต่Summary/Listreadล้มเหลวแสดงRetryของRead ไม่ส่งMutationซ้ำ | NOT TESTED |
+
+### Pending Decisions / Remaining Issues / NEXT TASK
+
+- Email changeต้องมีSecure re-verification policyจึงยังRead-only.
+- Published content edit/re-reviewต้องกำหนดContent revision/history contract; ตอนนี้ให้ถอนหรือสร้างJobใหม่ผ่านVerify/Reviewเท่านั้น. ไม่เสนอ/ApplySchemaเอง.
+- DuplicateCompanyidentity/BranchEntity/Merge/GlobalPublicIdempotencyยังไม่เพิ่ม. NewPublicSubmissionยังอาจสร้างCompanyซ้ำ; ManagementReuseและSameFormKeyกันซ้ำอยู่ในScopeที่ทำได้.
+- Withdrawn/ExpiredreopeningและLifetimeCompanyownershipนอกMailboxยังไม่มีPolicyใหม่. ไม่ขยายไปF05/S16/S20/S19/T03.
+- **Remaining Issues:** Runtime/DB/Provider/Concurrency/UI/ConfigurationจริงยังNOT TESTED; ยังไม่ยืนยันDeliveryหรือManualAcceptance.
+- **RULES APPLIED:** ProjectSkill/ScopedO01O02/UserOwnedTesting/NoQuestions/DataPreservation. **NOT MODIFIED:** Models/Schema/DB/.env/RoleAuth/F07/StaffReview/StudentBrowser/CoopRequest/NLP/Tracker. ไม่มีCommit/Push.
+- **NEXT TASK:** ผู้ใช้ทำManualAcceptanceรายการข้างต้นและส่งผลยืนยันเพื่อแก้เฉพาะIssueที่พบ; ตัดสินใจนโยบายค้างแยกก่อนขยายPublishedEdit/EmailChange/Identity. ไม่เริ่มโมดูลถัดไปเอง.
+
+## PREVIOUS HANDOFF — F07 Round 8.1: Direct Teacher Account Deletion — 28 November 2026
 
 **Asia/Bangkok · SOURCE IMPLEMENTED · FINAL STATUS: PENDING USER ACCEPTANCE**
 

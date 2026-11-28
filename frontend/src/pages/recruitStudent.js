@@ -1,3 +1,6 @@
+import { mountRecruitmentCaptcha } from './recruitmentCaptcha.js';
+import { createRecruitJobCard, syncRecruitJobCategory } from './recruitJobFields.js';
+import { mountRecruitAddressSearch } from './recruitProvince.js';
 import { setButtonLoading, showToast } from "../ui/feedback.js";
 import { submitRecruitment, resendRecruitmentVerification } from "../api/recruitStudent.api.js";
 
@@ -8,14 +11,96 @@ const submitButton = document.getElementById("recruitSubmitButton");
 const turnstileContainer = document.getElementById("turnstileContainer");
 const turnstileStatus = document.getElementById("turnstileStatus");
 const submissionStatus = document.getElementById("recruitSubmissionStatus");
-const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+const sidebar = document.querySelector('.recruit-sidebar');
+const pageHeader = document.querySelector('.navbar');
+const summaryJobCount = document.getElementById('recruitJobCount');
+const summaryQuotaCount = document.getElementById('recruitQuotaCount');
+const completionProgress = document.getElementById('recruitCompletionProgress');
+const completionPercent = document.getElementById('recruitCompletionPercent');
+const completionMessage = document.getElementById('recruitCompletionMessage');
+const summaryAnnouncement = document.getElementById('recruitSummaryAnnouncement');
 const MAX_JOB_POSTINGS = 10;
+const addressComboboxes = mountRecruitAddressSearch(recruitForm);
 
 let nextJobCardKey = 1;
-let captchaToken = "";
-let turnstileWidgetId = null;
 let isSubmitting = false;
 let submissionRecorded = false;
+// One random key per form, kept through transport failures and manual CAPTCHA
+// retries. It is never logged or replaced just because a response was lost.
+let submissionKey;
+let captchaReady = false, formIsComplete = false, companyIsComplete = false;
+let summaryAnnouncementTimer, lastSummaryAnnouncement = '';
+const captcha = mountRecruitmentCaptcha(turnstileContainer, turnstileStatus, {
+  onStateChange: ({ ready }) => { captchaReady = ready; updateRecruitSummary(); },
+});
+
+function syncSubmitButton(ready = captchaReady) {
+  captchaReady = ready;
+  const disabled = isSubmitting || submissionRecorded || !ready || !formIsComplete;
+  submitButton.disabled = disabled;
+  submitButton.setAttribute('aria-disabled', String(disabled));
+  const message = submissionRecorded ? 'บันทึกข้อมูลแล้ว โปรดตรวจสอบสถานะการยืนยันอีเมล'
+    : isSubmitting ? 'กำลังส่งข้อมูล กรุณารอสักครู่'
+      : !companyIsComplete ? 'กรุณากรอกข้อมูลสถานประกอบการให้ครบถ้วน'
+        : !formIsComplete ? 'กรุณากรอกข้อมูลตำแหน่งงานให้ครบถ้วน'
+          : !ready ? 'ข้อมูลครบแล้ว กรุณายืนยันความปลอดภัยก่อนส่งข้อมูล'
+            : 'ข้อมูลครบและยืนยันความปลอดภัยแล้ว พร้อมส่งข้อมูล';
+  if (completionMessage.textContent !== message) completionMessage.textContent = message;
+}
+
+function isCompleteControl(control) {
+  // Reading validity does not emit invalid events or add errors while typing.
+  return !control.disabled && control.value.trim() !== '' && control.validity.valid && control.getAttribute('aria-invalid') !== 'true';
+}
+
+function updateRecruitSummary() {
+  addressComboboxes.syncValidity();
+  const companyControls = [...recruitForm.querySelectorAll('[data-company-field][required]')];
+  const cards = [...jobCards.querySelectorAll('.recruit-job-card')];
+  let completeCount = companyControls.filter(isCompleteControl).length;
+  let requiredCount = companyControls.length;
+  let quotaTotal = 0n;
+  companyIsComplete = completeCount === companyControls.length;
+  cards.forEach(card => {
+    syncRecruitJobCategory(card);
+    const fields = [...card.querySelectorAll('[data-job-field][required]')];
+    completeCount += fields.filter(isCompleteControl).length;
+    requiredCount += fields.length + 1;
+    const workModes = card.querySelector('[data-job-work-modes]');
+    if (workModes.querySelector('[data-work-mode]:checked') && !workModes.classList.contains('is-invalid')) completeCount += 1;
+    const quota = card.querySelector('[data-job-field="quota"]');
+    if (isCompleteControl(quota) && Number.isSafeInteger(quota.valueAsNumber) && quota.valueAsNumber > 0) {
+      quotaTotal += BigInt(quota.valueAsNumber);
+    }
+  });
+  formIsComplete = cards.length >= 1 && cards.length <= MAX_JOB_POSTINGS && completeCount === requiredCount;
+  const percentage = requiredCount ? Math.round(completeCount / requiredCount * 100) : 0;
+  const countText = cards.length.toLocaleString('th-TH'), quotaText = quotaTotal.toLocaleString('th-TH');
+  if (summaryJobCount.textContent !== countText) summaryJobCount.textContent = countText;
+  if (summaryQuotaCount.textContent !== quotaText) summaryQuotaCount.textContent = quotaText;
+  if (completionProgress.value !== percentage) completionProgress.value = percentage;
+  const percentageText = `${percentage}%`;
+  if (completionPercent.textContent !== percentageText) {
+    completionPercent.textContent = percentageText;
+    completionProgress.setAttribute('aria-valuetext', `ข้อมูลครบ ${percentage} เปอร์เซ็นต์`);
+  }
+  syncSubmitButton();
+  const announcement = `${countText} ตำแหน่ง รับรวม ${quotaText} คน ข้อมูลครบ ${percentage} เปอร์เซ็นต์`;
+  if (announcement !== lastSummaryAnnouncement) {
+    clearTimeout(summaryAnnouncementTimer);
+    if (lastSummaryAnnouncement) summaryAnnouncementTimer = setTimeout(() => {
+      if (summaryAnnouncement.textContent !== announcement) summaryAnnouncement.textContent = announcement;
+    }, 700);
+    lastSummaryAnnouncement = announcement;
+  }
+}
+
+function updateSidebarStickiness() {
+  const offset = Math.ceil(pageHeader.getBoundingClientRect().height) + 20;
+  sidebar.style.setProperty('--recruit-sticky-offset', `${offset}px`);
+  const fitsViewport = sidebar.getBoundingClientRect().height + offset + 20 <= window.innerHeight;
+  sidebar.classList.toggle('is-sticky', window.matchMedia('(min-width: 1280px)').matches && fitsViewport);
+}
 const resendButton = document.createElement("button");
 resendButton.type = "button";
 resendButton.className = "recruit-verification-home";
@@ -25,11 +110,14 @@ submissionStatus.after(resendButton);
 resendButton.addEventListener("click", async () => {
   resendButton.disabled = true;
   try {
-    await resendRecruitmentVerification();
+    const result = await resendRecruitmentVerification();
+    if (result.emailSent !== true) throw Object.assign(new Error('Email not confirmed'), { data: { code: 'VERIFICATION_EMAIL_UNAVAILABLE' } });
     showSubmissionStatus("ส่งอีเมลยืนยันแล้ว กรุณาตรวจสอบกล่องจดหมายและใช้ลิงก์จากอีเมลฉบับล่าสุด");
   } catch (error) {
     showSubmissionStatus(error.status === 429
       ? "ส่งอีเมลซ้ำบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"
+      : error.data?.code === 'RECRUITMENT_RESEND_ORIGIN'
+        ? 'ยังส่งอีเมลซ้ำไม่ได้ เนื่องจาก Origin ไม่ตรงกับการตั้งค่า กรุณาใช้ localhost ตามที่กำหนดหรือติดต่อผู้ดูแล'
       : error.status === 401 || error.status === 410
         ? "ไม่สามารถส่งซ้ำได้ กรุณาตรวจสอบอีเมลฉบับล่าสุดหรือติดต่อผู้ดูแลระบบ"
         : "ยังส่งอีเมลไม่ได้ กรุณาลองอีกครั้งภายหลัง โดยไม่ต้องส่งแบบฟอร์มซ้ำ", "warning");
@@ -39,70 +127,13 @@ resendButton.addEventListener("click", async () => {
 });
 
 function setTurnstileStatus(message = "") {
-  turnstileStatus.textContent = message;
+  captcha.setMessage(message);
 }
 
 function showSubmissionStatus(message, type = "success") {
   submissionStatus.textContent = message;
   submissionStatus.hidden = false;
   submissionStatus.classList.toggle("is-warning", type === "warning");
-}
-
-function getTurnstileApi() {
-  return window.turnstile;
-}
-
-function resetTurnstile() {
-  captchaToken = "";
-  const turnstile = getTurnstileApi();
-  if (turnstile && turnstileWidgetId !== null) {
-    turnstile.reset(turnstileWidgetId);
-  }
-}
-
-function renderTurnstile() {
-  const turnstile = getTurnstileApi();
-  if (!turnstile || turnstileWidgetId !== null) {
-    return;
-  }
-  if (!turnstileSiteKey) {
-    setTurnstileStatus("ไม่พบการตั้งค่าการยืนยันความปลอดภัย กรุณาลองใหม่ภายหลัง");
-    return;
-  }
-
-  turnstileWidgetId = turnstile.render(turnstileContainer, {
-    sitekey: turnstileSiteKey,
-    callback(token) {
-      captchaToken = token;
-      setTurnstileStatus("");
-    },
-    "expired-callback"() {
-      captchaToken = "";
-      setTurnstileStatus("การยืนยันหมดอายุ กรุณายืนยันอีกครั้ง");
-    },
-    "error-callback"() {
-      captchaToken = "";
-      setTurnstileStatus("ไม่สามารถยืนยันความปลอดภัยได้ กรุณาลองใหม่อีกครั้ง");
-    },
-  });
-}
-
-function initializeTurnstile() {
-  const script = document.getElementById("turnstileScript");
-  if (getTurnstileApi()) {
-    renderTurnstile();
-    return;
-  }
-  if (!script) {
-    setTurnstileStatus("ไม่สามารถโหลดการยืนยันความปลอดภัยได้ กรุณาลองใหม่อีกครั้ง");
-    return;
-  }
-  script.addEventListener("load", renderTurnstile, { once: true });
-  script.addEventListener(
-    "error",
-    () => setTurnstileStatus("ไม่สามารถโหลดการยืนยันความปลอดภัยได้ กรุณาลองใหม่อีกครั้ง"),
-    { once: true },
-  );
 }
 
 function getJobCardKey() {
@@ -112,93 +143,15 @@ function getJobCardKey() {
 }
 
 function createJobCard() {
-  const key = getJobCardKey();
-  const card = document.createElement("article");
-
-  card.className = "recruit-job-card";
-  card.dataset.jobKey = key;
-  card.innerHTML = `
-    <div class="recruit-job-card__header">
-      <div>
-        <p class="recruit-job-card__eyebrow">JOB POSTING</p>
-        <h3 class="recruit-job-card__title">ตำแหน่งที่ 1</h3>
-      </div>
-      <button class="recruit-remove-job" type="button" hidden>
-        <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-        ลบตำแหน่ง
-      </button>
-    </div>
-
-    <div class="recruit-fields recruit-fields--job">
-      <div class="recruit-field">
-        <label for="${key}-title">ชื่อตำแหน่ง <span aria-hidden="true">*</span></label>
-        <input id="${key}-title" name="${key}-title" type="text" required data-job-field="title" />
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <div class="recruit-field">
-        <label for="${key}-category">หมวดหมู่งาน <span aria-hidden="true">*</span></label>
-        <select id="${key}-category" name="${key}-category" required data-job-field="category">
-          <option value="">เลือกหมวดหมู่งาน</option>
-          <option value="information_technology">เทคโนโลยีสารสนเทศ</option>
-          <option value="business">ธุรกิจและการจัดการ</option>
-          <option value="design">ออกแบบและสื่อดิจิทัล</option>
-          <option value="engineering">วิศวกรรม</option>
-          <option value="other">อื่น ๆ</option>
-        </select>
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <div class="recruit-field recruit-field--wide">
-        <label for="${key}-description">รายละเอียดงาน <span aria-hidden="true">*</span></label>
-        <textarea id="${key}-description" name="${key}-description" rows="5" required data-job-field="description" placeholder="อธิบายลักษณะงาน ความรับผิดชอบ และคุณสมบัติที่เกี่ยวข้อง"></textarea>
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <div class="recruit-field">
-        <label for="${key}-quota">จำนวนที่รับ <span aria-hidden="true">*</span></label>
-        <input id="${key}-quota" name="${key}-quota" type="number" min="1" step="1" inputmode="numeric" required data-job-field="quota" placeholder="เช่น 2" />
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <div class="recruit-field">
-        <label for="${key}-compensation">เบี้ยเลี้ยง / ค่าตอบแทน <span aria-hidden="true">*</span></label>
-        <input id="${key}-compensation" name="${key}-compensation" type="text" required data-job-field="compensation" placeholder="เช่น 300 บาท/วัน, ตามตกลง หรือ ไม่ระบุ" />
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <div class="recruit-field">
-        <label for="${key}-work-days">จำนวนวันทำงาน / สัปดาห์ <span aria-hidden="true">*</span></label>
-        <select id="${key}-work-days" name="${key}-work-days" required data-job-field="workDaysPerWeek">
-          <option value="">เลือกจำนวนวัน</option>
-          <option value="1">1 วัน/สัปดาห์</option>
-          <option value="2">2 วัน/สัปดาห์</option>
-          <option value="3">3 วัน/สัปดาห์</option>
-          <option value="4">4 วัน/สัปดาห์</option>
-          <option value="5">5 วัน/สัปดาห์</option>
-          <option value="6">6 วัน/สัปดาห์</option>
-          <option value="7">7 วัน/สัปดาห์</option>
-        </select>
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </div>
-      <fieldset class="recruit-field recruit-work-modes" data-job-work-modes>
-        <legend>รูปแบบการทำงาน <span aria-hidden="true">*</span></legend>
-        <div class="recruit-work-modes__options">
-          <label><input type="checkbox" value="onsite" data-work-mode /> On-site</label>
-          <label><input type="checkbox" value="work_from_home" data-work-mode /> Work From Home</label>
-          <label><input type="checkbox" value="hybrid" data-work-mode /> Hybrid</label>
-        </div>
-        <p class="recruit-field__error" aria-live="polite"></p>
-      </fieldset>
-    </div>
-  `;
-
-  card.querySelector(".recruit-remove-job").addEventListener("click", () => {
-    card.remove();
-    updateJobCardLabels();
+  return createRecruitJobCard({
+    key: getJobCardKey(),
+    onRemove: updateJobCardLabels,
+    onChange: control => {
+      clearFieldError(control);
+      const card = control.closest('.recruit-job-card');
+      if (control.matches('[data-work-mode]')) validateWorkModes(card);
+    },
   });
-
-  card.querySelectorAll("input, select, textarea").forEach((control) => {
-    control.addEventListener("input", () => clearFieldError(control));
-    control.addEventListener("change", () => clearFieldError(control));
-  });
-
-  return card;
 }
 
 function updateJobCardLabels() {
@@ -206,10 +159,13 @@ function updateJobCardLabels() {
 
   cards.forEach((card, index) => {
     card.querySelector(".recruit-job-card__title").textContent = `ตำแหน่งที่ ${index + 1}`;
-    card.querySelector(".recruit-remove-job").hidden = cards.length === 1;
+    const remove = card.querySelector('.recruit-remove-job');
+    remove.hidden = cards.length === 1;
+    remove.setAttribute('aria-label', `ลบตำแหน่งที่ ${index + 1}`);
   });
   addJobButton.disabled = cards.length >= MAX_JOB_POSTINGS;
   addJobButton.setAttribute("aria-disabled", String(cards.length >= MAX_JOB_POSTINGS));
+  updateRecruitSummary();
 }
 
 function getFieldContainer(control) {
@@ -247,6 +203,10 @@ function validationMessage(control) {
   if (control.validity.valueMissing) {
     return "กรุณากรอกข้อมูลในช่องนี้";
   }
+  if (control.matches('[data-recruit-address]') && control.validity.customError) {
+    return control.validationMessage;
+  }
+  if (control.matches('[data-job-field="category"]') && control.validity.customError) return control.validationMessage;
   if (control.validity.typeMismatch) {
     return "กรุณากรอกรูปแบบข้อมูลให้ถูกต้อง";
   }
@@ -257,7 +217,12 @@ function validationMessage(control) {
 }
 
 function validateControl(control) {
+  if (control.matches('[data-recruit-address]')) addressComboboxes.commit(control);
+  if (control.matches('[data-job-field="category"]')) syncRecruitJobCategory(control.closest('.recruit-job-card'));
   clearFieldError(control);
+
+  // Disabled descendants are still required for this form's complete address.
+  if (control.disabled) return !control.required;
 
   if (control.checkValidity()) {
     return true;
@@ -277,7 +242,7 @@ function validateWorkModes(card) {
     ? ""
     : "กรุณาเลือกรูปแบบการทำงานอย่างน้อย 1 รูปแบบ";
   modes.forEach((mode) => {
-    mode.toggleAttribute("aria-invalid", !hasSelection);
+    mode.setAttribute('aria-invalid', String(!hasSelection));
   });
 
   return hasSelection;
@@ -291,7 +256,8 @@ function validateRecruitForm() {
     const fieldsAreValid = [...card.querySelectorAll("[data-job-field]")]
       .map(validateControl)
       .every(Boolean);
-    return fieldsAreValid && validateWorkModes(card);
+    const modesAreValid = validateWorkModes(card);
+    return fieldsAreValid && modesAreValid;
   });
 
   return companyIsValid && cardResults.every(Boolean);
@@ -343,19 +309,41 @@ function applyBackendValidationErrors(errors = []) {
 
 function displaySubmissionError(error) {
   const status = error.status;
+  const code = error.data?.code;
+  const report = message => { showSubmissionStatus(message, 'warning'); showToast(message, 'error'); };
+  if (['CAPTCHA_INVALID', 'CAPTCHA_EXPIRED_OR_USED', 'CAPTCHA_UNAVAILABLE'].includes(code)) {
+    report(code === 'CAPTCHA_UNAVAILABLE' ? 'ระบบตรวจสอบความปลอดภัยยังไม่พร้อม กรุณาลองยืนยันใหม่ภายหลัง'
+      : code === 'CAPTCHA_EXPIRED_OR_USED' ? 'การยืนยันหมดอายุหรือถูกใช้แล้ว กรุณายืนยันความปลอดภัยใหม่'
+        : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณายืนยันใหม่');
+    return;
+  }
+  if (code === 'RECRUITMENT_CATEGORY_SCHEMA_MISMATCH') {
+    report('ฐานข้อมูลยังไม่รองรับหมวดงานใหม่ กรุณาติดต่อผู้ดูแลระบบ ข้อมูลที่กรอกไว้ยังคงอยู่'); return;
+  }
+  if (code === 'SUBMISSION_KEY_CONFLICT') {
+    report('คำขอเดิมถูกบันทึกด้วยข้อมูลชุดอื่นแล้ว กรุณาตรวจสอบอีเมลหรือใช้ข้อมูลเดิมในการลองส่งอีกครั้ง ห้ามเปิดฟอร์มใหม่เพื่อส่งซ้ำ'); return;
+  }
+  if (code === 'RECRUITMENT_RESPONSE_INVALID') {
+    report('ได้รับผลตอบกลับที่ไม่ถูกต้อง ยังยืนยันผลการบันทึกไม่ได้ กรุณาลองส่งด้วยคำขอเดิมหลังยืนยันความปลอดภัยใหม่'); return;
+  }
+  if (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
+    report('หมดเวลารอผลจากระบบ ยังยืนยันผลการบันทึกไม่ได้ ข้อมูลยังอยู่ กรุณายืนยันความปลอดภัยใหม่แล้วลองส่งด้วยคำขอเดิม'); return;
+  }
+  if (!status) {
+    report('ติดต่อ Backend ไม่ได้หรือเบราว์เซอร์ไม่อนุญาตคำขอ ยังยืนยันผลการบันทึกไม่ได้ กรุณาตรวจสอบเครือข่ายและลองส่งด้วยคำขอเดิม'); return;
+  }
   if (status === 400) {
     if (Array.isArray(error.data?.errors)) {
       applyBackendValidationErrors(error.data.errors);
-      showToast("กรุณาตรวจสอบข้อมูลที่ระบุ", "error");
+      report("กรุณาตรวจสอบข้อมูลที่ระบุในแบบฟอร์ม");
     } else {
-      setTurnstileStatus("การยืนยันความปลอดภัยไม่ผ่าน กรุณายืนยันอีกครั้ง");
-      showToast("ไม่สามารถยืนยันความปลอดภัยได้", "error");
+      report("รูปแบบคำขอไม่ถูกต้อง กรุณาตรวจสอบข้อมูลหรือเวอร์ชันหน้าเว็บกับ Backend");
     }
     return;
   }
   if (status === 403) {
-    setTurnstileStatus("การยืนยันความปลอดภัยไม่ผ่าน กรุณายืนยันอีกครั้ง");
-    showToast("การยืนยันความปลอดภัยไม่ผ่าน", "error");
+    report(code === 'CORS_ORIGIN' ? 'Origin ของหน้าเว็บไม่ได้รับอนุญาต กรุณาใช้ localhost ที่กำหนดหรือติดต่อผู้ดูแล'
+      : 'Backend ไม่อนุญาตคำขอนี้ กรุณาตรวจสอบสิทธิ์หรือการตั้งค่า Origin');
     return;
   }
   if (status === 429) {
@@ -363,26 +351,45 @@ function displaySubmissionError(error) {
     const suffix = Number.isFinite(retryAfter) && retryAfter > 0
       ? ` กรุณาลองใหม่ในอีกประมาณ ${retryAfter} วินาที`
       : " กรุณารอสักครู่แล้วลองใหม่";
-    showToast(`ส่งคำขอบ่อยเกินไป${suffix}`, "error");
+    report(`ส่งคำขอบ่อยเกินไป${suffix}`);
     return;
   }
   if (status === 503) {
-    if (error.data?.message === "Recruitment submission is temporarily unavailable") {
-      showToast("ระบบรับสมัครยังไม่เปิดใช้งานในขณะนี้", "error");
+    if (code === 'RECRUITMENT_DISABLED' || error.data?.message === "Recruitment submission is temporarily unavailable") {
+      report("ระบบรับสมัครยังไม่เปิดใช้งานในขณะนี้");
+    } else if (code === 'RECRUITMENT_DATABASE_UNAVAILABLE') {
+      report('ระบบเชื่อมต่อฐานข้อมูลไม่ได้ในขณะนี้ กรุณาลองส่งด้วยคำขอเดิมภายหลัง');
     } else {
-      showToast("ระบบยืนยันความปลอดภัยไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง", "error");
+      report("Backend ยังไม่พร้อมประมวลผลคำขอ กรุณาลองส่งด้วยคำขอเดิมภายหลัง");
     }
     return;
   }
   if (status && status >= 500) {
-    showToast("ไม่สามารถเชื่อมต่อกับระบบได้ กรุณาลองใหม่อีกครั้ง", "error");
+    report(code === 'RECRUITMENT_DATABASE_ERROR' ? 'เกิดข้อผิดพลาดขณะบันทึกฐานข้อมูล กรุณาลองส่งด้วยคำขอเดิมหรือติดต่อผู้ดูแล'
+      : 'Backend ประมวลผลคำขอผิดพลาด กรุณาลองส่งด้วยคำขอเดิมหรือติดต่อผู้ดูแล');
     return;
   }
-  showToast("ไม่สามารถเชื่อมต่อกับระบบได้ กรุณาลองใหม่อีกครั้ง", "error");
+  report(status === 413 ? 'ข้อมูลคำขอมีขนาดใหญ่เกินที่ Backend รับได้ กรุณาลดรายละเอียดงาน'
+    : status === 404 ? 'ไม่พบ API รับข้อมูล กรุณาตรวจสอบเวอร์ชัน Backend และ API URL'
+      : 'Backend ไม่สามารถรับคำขอได้ กรุณาตรวจสอบข้อมูลแล้วลองใหม่');
 }
 
-export function buildRecruitPayload(token = captchaToken) {
+function diagnoseSubmission(stage, { status = null, code = null, submissionState = 'unknown' } = {}) {
+  if (!import.meta.env.DEV) return;
+  // No URL parameters, payload, identity, keys or raw error objects.
+  const allowedCodes = ['SUBMISSION_RECORDED', 'SUBMISSION_ALREADY_RECORDED', 'SUBMISSION_KEY_CONFLICT',
+    'VERIFICATION_EMAIL_UNAVAILABLE', 'RECRUITMENT_VALIDATION', 'RECRUITMENT_CATEGORY_SCHEMA_MISMATCH',
+    'RECRUITMENT_DATABASE_UNAVAILABLE', 'RECRUITMENT_DATABASE_ERROR', 'RECRUITMENT_SERVER_ERROR',
+    'RECRUITMENT_RESPONSE_INVALID', 'RECRUITMENT_DISABLED', 'CAPTCHA_INVALID', 'CAPTCHA_EXPIRED_OR_USED',
+    'CAPTCHA_UNAVAILABLE', 'CORS_ORIGIN', 'ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK', 'ERR_CANCELED',
+    'ERR_BAD_RESPONSE', 'ERR_BAD_REQUEST'];
+  const safeCode = allowedCodes.includes(code) ? code : null;
+  console.debug('[Recruitment submission]', { endpoint: '/api/job-submissions', stage, status, code: safeCode, submissionState });
+}
+
+export function buildRecruitPayload(token = captcha.token) {
   return {
+    submissionKey: submissionKey ||= crypto.randomUUID(),
     company: {
       name: valueFromForm("companyName"),
       email: valueFromForm("companyEmail"),
@@ -417,8 +424,23 @@ addJobButton.addEventListener("click", () => {
 });
 
 recruitForm.querySelectorAll("[data-company-field]").forEach((control) => {
+  const error = getFieldContainer(control)?.querySelector('.recruit-field__error');
+  if (error) {
+    error.id = `${control.id}-error`;
+    control.setAttribute('aria-describedby', error.id);
+  }
   control.addEventListener("input", () => clearFieldError(control));
   control.addEventListener("change", () => clearFieldError(control));
+});
+
+recruitForm.addEventListener('input', updateRecruitSummary);
+recruitForm.addEventListener('change', updateRecruitSummary);
+recruitForm.addEventListener('focusout', event => {
+  const control = event.target;
+  if (control.matches('[data-company-field][required], [data-job-field][required]')) validateControl(control);
+  const workModes = control.closest('[data-job-work-modes]');
+  if (workModes && !workModes.contains(event.relatedTarget)) validateWorkModes(workModes.closest('.recruit-job-card'));
+  updateRecruitSummary();
 });
 
 recruitForm.addEventListener("submit", async (event) => {
@@ -429,25 +451,36 @@ recruitForm.addEventListener("submit", async (event) => {
   }
 
   if (!validateRecruitForm()) {
+    updateRecruitSummary();
     showToast("กรุณาตรวจสอบข้อมูลที่จำเป็นในแบบฟอร์ม", "error");
     recruitForm.querySelector(".is-invalid input, .is-invalid select, .is-invalid textarea")?.focus();
     return;
   }
 
+  const captchaToken = captcha.takeToken();
   if (!captchaToken) {
     setTurnstileStatus("กรุณายืนยันความปลอดภัยก่อนส่งข้อมูล");
-    showToast("กรุณายืนยันความปลอดภัยก่อนส่งข้อมูล", "error");
+    (turnstileStatus.querySelector('button:not([hidden])') || turnstileContainer.querySelector('iframe'))?.focus();
     return;
   }
 
   isSubmitting = true;
   setButtonLoading(submitButton, true, "กำลังส่งข้อมูล...", "ส่งข้อมูลสำหรับยืนยันอีเมล");
+  syncSubmitButton(false);
+  let captchaErrorCode = '';
   try {
-    const result = await submitRecruitment(buildRecruitPayload());
+    diagnoseSubmission('request', { submissionState: 'sending' });
+    const result = await submitRecruitment(buildRecruitPayload(captchaToken));
+    diagnoseSubmission('response', { status: result.status, code: result.data.code, submissionState: 'recorded' });
     submissionRecorded = true;
-    resendButton.hidden = false;
+    resendButton.hidden = !result.data.verificationRequired;
 
-    if (result.status === 201) {
+    if (result.data.alreadyRecorded) {
+      showSubmissionStatus(result.data.verificationRequired
+        ? 'คำขอนี้ถูกบันทึกไว้แล้ว ระบบไม่ได้สร้างข้อมูลซ้ำ กรุณาตรวจสอบอีเมล หรือกดส่งอีเมลยืนยันอีกครั้ง'
+        : result.data.submission.status === 'verified' ? 'คำขอนี้ถูกบันทึกและยืนยันอีเมลแล้ว ระบบไม่ได้สร้างข้อมูลซ้ำ'
+          : 'คำขอนี้ถูกบันทึกไว้แล้ว และไม่ได้อยู่ในสถานะรอยืนยันอีเมล กรุณาตรวจสอบสถานะกับผู้ดูแล', 'warning');
+    } else if (result.data.emailSent === true) {
       showSubmissionStatus(
         "ส่งข้อมูลเรียบร้อยแล้ว กรุณาตรวจสอบอีเมลของสถานประกอบการเพื่อยืนยันก่อนเข้าสู่ขั้นตอนตรวจสอบ",
       );
@@ -460,19 +493,48 @@ recruitForm.addEventListener("submit", async (event) => {
       showToast("ระบบบันทึกข้อมูลแล้ว แต่การส่งอีเมลยืนยันยังขัดข้อง", "error");
     }
   } catch (error) {
+    diagnoseSubmission(error.data?.stage && ['validation', 'captcha', 'database', 'recovery', 'availability', 'email'].includes(error.data.stage)
+      ? error.data.stage : 'response', { status: error.status || null, code: error.data?.code || error.code,
+      submissionState: ['not_recorded', 'recorded_with_different_payload'].includes(error.data?.submissionState) ? error.data.submissionState : 'unknown' });
+    captchaErrorCode = error.data?.code || '';
     displaySubmissionError(error);
+    updateRecruitSummary();
   } finally {
     isSubmitting = false;
-    resetTurnstile();
     setButtonLoading(submitButton, false, "กำลังส่งข้อมูล...", "ส่งข้อมูลสำหรับยืนยันอีเมล");
     if (submissionRecorded) {
-      submitButton.disabled = true;
-      submitButton.setAttribute("aria-disabled", "true");
+      captcha.dispose();
+      turnstileContainer.hidden = true;
+      turnstileStatus.classList.remove('is-verification-required');
+      turnstileStatus.textContent = 'บันทึกคำขอแล้ว โปรดตรวจสอบสถานะการยืนยันอีเมล';
+      turnstileStatus.dataset.state = 'submitted';
       submitButton.textContent = "ส่งข้อมูลแล้ว";
+    } else {
+      const sendIcon = document.createElement('i');
+      sendIcon.className = 'fa-solid fa-paper-plane'; sendIcon.setAttribute('aria-hidden', 'true');
+      submitButton.prepend(sendIcon, ' ');
+      captcha.reset({ code: captchaErrorCode, reason: 'submission-request-failed' });
     }
+    syncSubmitButton(!!captcha.token);
   }
 });
 
 jobCards.append(createJobCard());
 updateJobCardLabels();
-initializeTurnstile();
+syncSubmitButton(false);
+captcha.show();
+const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(updateSidebarStickiness) : null;
+layoutObserver?.observe(pageHeader); layoutObserver?.observe(sidebar);
+window.addEventListener('resize', updateSidebarStickiness);
+updateSidebarStickiness();
+window.addEventListener('pageshow', () => {
+  addressComboboxes.refresh();
+  syncSubmitButton(!!captcha.token); updateRecruitSummary(); updateSidebarStickiness();
+});
+window.addEventListener('pagehide', event => {
+  clearTimeout(summaryAnnouncementTimer);
+  if (!event.persisted) {
+    addressComboboxes.dispose();
+    captcha.dispose(); layoutObserver?.disconnect(); window.removeEventListener('resize', updateSidebarStickiness);
+  }
+});

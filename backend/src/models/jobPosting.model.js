@@ -8,13 +8,9 @@ const JOB_STATUSES = [
   "withdrawn",
   "expired",
 ];
-const JOB_CATEGORIES = [
-  "information_technology",
-  "business",
-  "design",
-  "engineering",
-  "other",
-];
+// Application validation only; the PostgreSQL CHECK is unchanged and needs a
+// separately authorized schema update before new categories can be persisted.
+const { READABLE_JOB_CATEGORIES } = require('../constants/jobCategories');
 
 module.exports = (sequelize) => {
   class JobPosting extends Model {
@@ -58,7 +54,7 @@ module.exports = (sequelize) => {
       category: {
         type: DataTypes.STRING(64),
         allowNull: false,
-        validate: { isIn: [JOB_CATEGORIES] },
+        validate: { isIn: [READABLE_JOB_CATEGORIES] },
       },
       description: {
         type: DataTypes.TEXT,
