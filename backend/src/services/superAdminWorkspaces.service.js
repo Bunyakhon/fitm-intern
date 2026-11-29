@@ -61,9 +61,14 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
     return { id: row.id, label: name(row), description: row.department || 'ไม่ระบุภาควิชา', status: `${row.is_department_head ? 'หัวหน้าภาค · ' : ''}${row.status === 'active' ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}` };
   }
   async function overview(claims, workspace) {
-    const admin = await authorizeAdminWorkspace(m, claims); if (!Object.hasOwn(TITLES, workspace)) p.fail('ไม่พบพื้นที่ทำงาน', 404);
-    const modules = MODULES[workspace].map(id => ({ id, label: LABELS[id], available: id !== 'co09' || p.allowed(admin, 'topic-exams.manage'),
+    const admin = await authorizeAdminWorkspace(m, claims, { overviewPermission: workspace === 'department_staff' ? 'companies.read' : workspace === 'teacher' ? 'coop-search.read' : undefined }); if (!Object.hasOwn(TITLES, workspace)) p.fail('ไม่พบพื้นที่ทำงาน', 404);
+    const legacy = p.allowed(admin, 'accounts.read') && p.allowed(admin, 'overview.read');
+    const modules = MODULES[workspace].map(id => ({ id, label: LABELS[id], available: legacy && (id !== 'co09' || p.allowed(admin, 'topic-exams.manage')),
       access: id === 'co09' ? 'จัดการตาม capability เดิม' : 'อ่านข้อมูลทั่วระบบด้วยสิทธิ์ Admin', description: id === 'co09' ? 'ใช้ Widget และ Audit เดิมผ่าน topic-exams.manage' : NOTICES[id] || 'คงตัวตน Super Admin ไม่ใช้บัญชีอาจารย์หรือเจ้าหน้าที่อื่น', ...(id === 'co09' ? { route: '#data' } : {}) }));
+    if (workspace === 'department_staff') modules.unshift({ id: 'f05', label: 'จัดการสถานประกอบการ', available: p.allowed(admin, 'companies.read'),
+      access: p.allowed(admin, 'companies.manage') ? 'อ่าน / เพิ่ม / แก้ทะเบียนบริษัท' : 'อ่านทะเบียนบริษัท', description: 'จัดการทะเบียนและดูประกาศงานตามสิทธิ์ · การพิจารณาประกาศด้วยบัญชีผู้ดูแลยังไม่เปิดใช้งาน' });
+    if (workspace === 'teacher') modules.unshift({ id: 't03', label: 'ค้นหาข้อมูลสหกิจศึกษา', available: p.allowed(admin, 'coop-search.read'),
+      access: 'ค้นหาและอ่านในขอบเขตระบบ', description: 'ใช้ T03 ร่วมกับอาจารย์ด้วย Super Admin Principal จริง ไม่แก้ข้อมูลผ่าน Search' });
     modules.push({ id: 'business-writes', label: 'อนุมัติคำร้อง / ออกเอกสาร / บันทึกผลนิเทศ', available: false, access: 'รอข้อเสนอ Schema ผู้บันทึก', description: 'Schema เดิมบังคับ Teacher / Head / Staff ในประวัติและ Foreign Key การบันทึกเป็น Super Admin ต้องกำหนด Actor และปรับ Integrity ก่อน ไม่บันทึกชื่อบัญชีอื่นแทน' });
     if (['project_advisor', 'chair', 'department_head'].includes(workspace)) modules.push({ id: 'advisor-acceptance', label: 'มอบหมายที่ปรึกษาโครงการ', available: false, access: 'คงการยืนยันของเจ้าของบัญชี', description: 'ใช้คำขอนักศึกษาและ Teacher acceptance เดิม ไม่มีการยอมรับแทนอาจารย์; ที่ปรึกษาชั้นเรียนกำหนดได้จากจัดการบทบาทเมื่อไม่มีคำร้องที่ใช้งาน' });
     if (workspace === 'chair') modules.push({ id: 'final-exam', label: 'สอบจบ 100%', available: false, access: 'ยังไม่มีโมดูลเดิม', description: 'ไม่ใช้ CO-09 แทนการสอบจบ และไม่สร้างผลหรือกำหนดเกณฑ์วิชาการขึ้นเอง' });

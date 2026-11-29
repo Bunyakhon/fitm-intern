@@ -1,4 +1,88 @@
-## CURRENT HANDOFF — O02 Email Template Enhancement — 29 November 2026
+## CURRENT HANDOFF — F05 + T03 + Super Admin Integration — 29 November 2026
+
+**Asia/Bangkok · Source ของส่วนที่ไม่ติด Review Actor: IMPLEMENTED · Super Admin Review: NOT ENABLED / DESIGN PENDING · Runtime: NOT TESTED — PENDING USER RESULTS.** ไม่ประกาศ Full Super Admin Integration หรือ Requirement Acceptance ว่าเสร็จครบ.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Documentation/Git Diff/Status เท่านั้น. ไม่รัน Tests/Build/Lint/Typecheck/Syntax/Automated Validation/Browser/API/Database/Health Checks, ไม่เชื่อมต่อ DB/Provider/SMTP, ไม่ Apply SQL/Restart/Deploy. SQL ด้านล่างเป็น Proposal ที่ไม่ได้ทดสอบหรือ Apply.
+
+### Assigned scope / baseline / source evidence
+
+ทำตาม MASTER TASK F05 Staff Company Management + T03 Dedicated Teacher Student/Company Search + C03 Super Admin Integration ในรอบเดียว. คำสั่งนี้แทน NEXT TASK เดิมที่รอคำสั่ง F05; ไม่ขยายไป S16/S19/S20/Week 3.
+
+Preflight `git status --short` และ Relevant Diff ว่าง: **Clean / 0 Modified / 0 Untracked**. Local HEAD `7ea31e60d87ae1aa1726c10ff6102b3a217c2c9e`; Remote HEAD ที่อ่านจาก GitHub connector วันที่ 29 พฤศจิกายน 2026 ตรงกัน (Git CLI Remote Read ติดเครือข่าย แต่ Connector อ่านได้). ใช้ Local Source เป็นหลัก ไม่ใช้ยอด Uncommitted ในประวัติเป็น Baseline. ไม่ Commit/Push/PR/Reset/Restore/Revert/Stash/Clean.
+
+Source เดิมที่ Reuse: `reviewJob()` และ Staff review transaction/state checks, Company Profile Validator/Normalization O02, Address Dataset/Cascade, Shared Feedback/Content Modal/Confirmation, F07 floating action pattern, Teacher Search `filters()`/Pagination Validation/Toolbar/List View/Presentation, Admin Permission Allowlist/Principal Resolution/Audit Model/Workspace Navigation. ไม่เปลี่ยน Existing Teacher Search/Request/Supervision Scope.
+
+### F05 implementation
+
+- แทน Staff Job UI เดิมด้วย Shared Company Workspace สอง Tabs ที่ `#staffCompanies`; Sidebar/Header/Profile/เมนูอื่นคงเดิม. `#staffJobs` เดิมยังเปิด Tab ประกาศรอพิจารณาและ Dashboard ยังเรียก Array API เดิม. รายละเอียดงานยังมีประกาศอื่นใน Submission เดียวกันและ Review History.
+- Backend Directory/Summary/Create/Edit/Detail/Company Jobs/Related Student Requests: Server Pagination 5, Stable Sort + UUID Tie-breaker, Clamp, Search/Province/Verified Filters และ Total จริงใน Read Snapshot เดียวกับ List. Summary รวมทั้งทะเบียน/ประกาศ/รอพิจารณา/เผยแพร่ แยกจาก Filtered Total ไม่คำนวณจากหน้าปัจจุบันหรือ quota.
+- Create สร้าง UUID/Company เท่านั้นและ email_verified_at=NULL; Email เดียวหลายบริษัทเป็นคนละแถว ไม่มี Fake Submission/Token/Verification/Auto Merge. แจ้งคำเตือนหาก normalized_name/email คล้ายทะเบียนอื่น. Edit Allowlist ไม่รับ Email/Ownership/Verified Fields; Lock Company + Compare Version จาก Detail ก่อน Update normalized_name/Profile. Validation ชนิด/Required/ความยาว/Email เดิม และ F05 ตรวจโทรศัพท์ใหม่/ที่แก้ให้มีอย่างน้อย 7 หลัก/อักขระรูปแบบที่รองรับ โดยไม่ปฏิเสธเบอร์ Legacy ที่ไม่ได้เปลี่ยน.
+- Modal รายละเอียดทั่วไป/ประกาศ/คำร้องนักศึกษาใช้ Company ID จริง; ไม่เชื่อมจากชื่อบริษัท. คำร้อง/ปี/ภาค/ตำแหน่ง/สถานะมาจากแถวสัมพันธ์เดียวกัน และไม่เปิดข้อมูล Student นอกเหนือที่จำเป็น. Related lists แบ่งหน้า. UI มี Loading/Empty/Error/Retry/Inline Validation/Busy/Stale Guards, Numbered Pagination, Menus Portal/Keyboard/Focus Restore, Shared Modal Fixed Header/Footer/Scrollable Body/Focus Trap/Escape/Unsaved Confirmation/Pointer Events/Cleanup; Responsive Table-to-Cards ใน Scope ใหม่.
+- Staff อนุมัติ/ปฏิเสธผ่าน Business Logic เดิม ไม่สร้าง Transition Engine ซ้ำ: Active Staff, pending_review, Verified Submission, Expiry, Transaction/Row Lock, Reason Validator และ JobPostingReview เดิม. List/Summary/Detail โหลดใหม่หลัง Save/Review. ประวัติผู้พิจารณา Staff แสดงชื่อจริงจาก Association.
+
+### T03 implementation / authorization / data integrity
+
+- เมนู `#teacherCoopSearch` สอง Tabs นักศึกษา/บริษัท ใช้ Toolbar/List View/Table Helpers เดิม, Filters ชื่อ/รหัส/บริษัท/ตำแหน่ง/จังหวัด + Year/Semester/IT/INE/Status, Sort Academic Period และ Server Pagination 10/25/50. ไม่เปลี่ยน Default Teacher Overview หรือ Pagination หน้าอื่น.
+- Scope ของ Dedicated Search เป็น union ของ Canonical `advisor_teacher_id` และ `coop_advisor_teacher_id` ที่ Source ใช้อยู่. Class Advisor เห็นคำร้องใน Workflow ตน; Project/Supervision Advisor ใช้ Placement approved/document_issued/in_progress ตาม Teacher Search เดิม. นักศึกษาใน Scope ที่ไม่มี Placement ที่อ่านได้ยังมีแถวข้อมูลพื้นฐานโดยไม่เผยคำร้องที่ไม่อนุญาต. ไม่เพิ่มสิทธิ์จาก Pending Advisor Request หรือเพียงชื่อบริษัทตรงกัน.
+- Summary นับ DISTINCT Student UUID/Canonical Company ID และ in_progress ตามสถานะจริง; ไม่นับ Snapshot ที่ไม่มี ID ว่าเป็นทะเบียนบริษัท. Result List นับ/แสดงแยกคำร้องเพื่อรักษาประวัติหลายรอบ จึงแยกคำอธิบายจาก Summary นักศึกษาไม่ซ้ำ. Year Options/Summary/List/Detail/Company Roster ใช้ Scope เดียวกัน. Company Search ใช้ Group ตาม Company ID จริง; Historical Snapshot ใช้ Key แยกตาม Request ไม่ Auto Merge จากชื่อ.
+- Student Detail ใช้ Student UUID + optional Request UUID ใน Scope; Company Detail/Roster ใช้ Scope และ Filters ของผลค้นหา. Canonical Contact ปัจจุบันแยกจาก Snapshot Company Name/Work Dates/Academic Period จากคำร้องเดียว. ไม่มีปีสมมติแทน NULL. Safe CTE/Attribute Projections ไม่คืน Health/Family/National ID/Auth Attributes. ไม่มี Write Action ใน T03.
+
+### API / permissions / Super Admin
+
+Contract เพิ่มตามตารางใน README: `/api/staff/companies` และ `/api/admin/f05` ใช้ Company Router/Service เดียวกัน; `/api/teachers/coop-search` และ `/api/admin/t03` ใช้ Search Router/Service เดียวกัน. New APIs คืน `{success:true,data:...}`; pagination `{page,pageSize,totalItems,totalPages}`. Existing `/staff/job-postings` Array endpoints ยังคงเดิม.
+
+Dedicated Permission Allowlist: `companies.read` สำหรับ F05 Read, `companies.manage` สำหรับ Create/Edit, `job-postings.review` จอง capability ที่ยังติด Actor Blocker, `coop-search.read` สำหรับ T03 System Scope. ไม่ Auto Grant/แก้ข้อมูลบัญชี/เปิด Flags. UI ต้องมี Read เพื่อใช้ Workspace; ไม่มี Manage จะอ่านอย่างเดียว. อนุญาต Capability ใหม่เข้าเฉพาะ Module Catalogue ของ Workspace ที่เกี่ยวข้อง; legacy module data/file/letter endpoints ยังใช้ accounts.read + overview.read เดิม.
+
+ทุก Request ตรวจ JWT/Session/Active Account จาก Middleware และ Service; Admin Resolve Principal จริงรวม Teacher-backed Membership, Development Guard และ Live Permission. Server เป็นผู้กำหนด Context/Actor ไม่รับจาก Body. Admin Company Save + AdminAuditLog Transaction เดียวกัน ระบุ actor_id ของ SuperAdmin Grant/Role/Action/Target/Fields ที่เปลี่ยน โดยไม่คัดลอก Contact/Secrets ลง Audit. ไม่ใช้ Company Cookie แทน Staff/Admin Authentication. Read หลัง Snapshot ปล่อย Connection แล้วตรวจสิทธิ์ล่าสุดอีกครั้งก่อนคืนข้อมูล. UI ใช้ Adapter เดียวตาม Actor, Serial/Token Guards และ Dispose ข้อมูล/Modal/Menu เมื่อหมดสิทธิ์/เปลี่ยน Workspace/Logout/Pagehide; BFCache กลับมาค่อย Mount/โหลดใหม่ตาม Session.
+
+### Review Actor / DATABASE / migration deliverables
+
+**Database Schema Modified: NO · SQL Applied: NO · Migration Required: YES เพื่อเปิด Super Admin Review · Active Models/Associations/Integrity Definitions: NOT MODIFIED.** Source `JobPostingReview.department_staff_id` บังคับ NOT NULL FK ไป department_staffs; AdminAuditLog ไม่ทดแทน Unified Review History เดิม. ไม่ยอมใส่ Admin ID ลง Staff FK หรือปลอม Staff/Teacher.
+
+Admin UI ไม่มี Review Action ที่ใช้ได้; Direct Review API ตรวจ Permission แล้วคืน **503 ADMIN_REVIEW_ACTOR_PENDING**. Staff Review ยังคงเดิม. SA-07/SA-08 และส่วน Admin Actor ของ SA-09 ยังไม่มี Implementation ที่เปิดใช้ได้ ไม่ใช่ผลทดสอบ FAIL/BLOCKED ของ Codex.
+
+ส่ง [Design Proposal](docs/database/F05_REVIEW_ACTOR_DESIGN_2026-11-29.md) และ SQL สี่ไฟล์ (Preflight / Forward Proposal / Postflight / Rollback Proposal). เสนอ nullable super_admin_id FK RESTRICT/CASCADE + nullable Staff Actor + Exactly-one Actor CHECK + partial index โดยรักษาประวัติเดิม. Forward จำกัด Target PostgreSQL16/intern_system/public, ตรวจ Existing Actor FK/CHECKs/Column Absence/Counts/Fingerprint พร้อม Lock Timeout; Rollback ปฏิเสธทันทีเมื่อมี Admin Review หรือไม่มี Staff Actor ไม่ลบประวัติเพื่อฝืนกลับ Schema. **Actual Schema ยังไม่ได้ Query และ SQL ทั้งหมดยังไม่ทดสอบ**.
+
+ต้องตรวจรับ Design/Actual Definitions ก่อน และต้องมีงาน Source ที่ประสาน Model/Association/schemaIntegrity/postgresIntegrity/Shared Actor Review Logic/History Consumers/Audit/UI ก่อนเปิด Review จริง. **อย่า Apply Mutation SQL ตอนนี้; SQL อย่างเดียวไม่เปิด Feature และห้ามใช้ db:init กับ Model เดิมเพื่อบังคับให้ตรง**. ไม่มี Reset/Backup/Force Sync/Category Migration.
+
+### UPDATED FILES / Git after work
+
+จาก Clean Baseline → **14 Modified + 15 Untracked files / 0 Deleted**. ทุกไฟล์ต่อไปนี้เป็นงานรอบนี้; เก็บประวัติ Handoff เดิมไว้. อ่าน Diff/เนื้อหา UTF-8/Status ด้วยตนเอง ไม่รัน Automated Validation.
+
+Modified (14):
+
+- `README.md`, `HANDOFF_fitm-intern.md`.
+- `backend/src/routes/roleWorkflow.routes.js`, `backend/src/routes/superAdmin.routes.js`.
+- `backend/src/services/superAdmin.policy.js`, `backend/src/services/superAdminWorkspaceAccess.js`, `backend/src/services/superAdminWorkspaces.service.js`.
+- `frontend/src/department_staff/department_staff.html`, `frontend/src/teacher_coop/teacher_coop.html`.
+- `frontend/src/pages/staffDocuments.js`, `frontend/src/pages/staffTeacherActions.js`, `frontend/src/pages/teacherNavigation.js`, `frontend/src/pages/superAdmin.js`, `frontend/src/pages/superAdminWorkspaces.js`.
+
+Added / Untracked (15):
+
+- `backend/src/routes/coopWorkspace.routes.js`.
+- `backend/src/services/companyDirectory.service.js`, `backend/src/services/coopSearch.service.js`, `backend/src/services/coopWorkspaceAccess.js`.
+- `frontend/src/pages/companyDirectory.js`, `frontend/src/pages/coopSearch.js`, `frontend/src/pages/coopWorkspaceUi.js`, `frontend/src/pages/teacherCoopSearch.js`, `frontend/src/styles/coop_workspaces.css`.
+- `docs/database/F05_REVIEW_ACTOR_DESIGN_2026-11-29.md`, `docs/database/F05_REVIEW_ACTOR_PREFLIGHT_2026-11-29.sql`, `docs/database/F05_REVIEW_ACTOR_FORWARD_PROPOSAL_2026-11-29.sql`, `docs/database/F05_REVIEW_ACTOR_POSTFLIGHT_2026-11-29.sql`, `docs/database/F05_REVIEW_ACTOR_ROLLBACK_PROPOSAL_2026-11-29.sql`.
+- `docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md`.
+
+### RULES APPLIED / preserved workflow / NOT MODIFIED
+
+ใช้ AGENTS.md/Project Skill: No Questions, Scoped Implementation, User-Owned Testing, UTF-8, Data Preservation; ใช้ Postgres Best Practices เฉพาะ Short Transactions/FK Index ของ Proposal. ไม่มี Sub-agents. คง Login/Unified Endpoint/Google Position/Identity Linking/JWT/Remember Me/Cross-tab/RBAC/Dashboard URLs, Branding/Header/Logo/Profile/เมนูนอกขอบเขต, Student/Head/Mentor/Company Ownership/Email Verification/CAPTCHA, O01/O02/O03 Public/Company workflows และ Email Template ล่าสุด. ไม่แก้ active `email.service.js`, Models/DB/SQL จริง, Environment/Secrets/Flags/Dependencies/Project Tracker/Skill Agreements. ไม่มี Hard Delete/Archive/Schema เพิ่มเพื่อ Lifecycle.
+
+### MANUAL ACCEPTANCE / PENDING DECISIONS / REMAINING ISSUES / LIMITATIONS
+
+Checklist จาก MASTER TASK: **F05-01–28 / T03-01–20 / SA-01–20 / RG-01–10 รวม 78 กรณี**, ทั้งหมด **NOT TESTED — PENDING USER RESULTS** ใน [Manual Checklist](docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md). รวมการเรียก API นอก Scope, Revoked Permission, Same-mailbox Companies, Concurrent O02/F05 Edit/Staff Review, Stale Responses/Workspace Switch/Logout/BFCache, Legacy Deep Link, Existing Modules และ Responsive 1280/390/320 px. ไม่ยกผล O02 เก่ามาเป็นผลตรวจรับรอบนี้; Checklist คำร้องเดิม 59 กรณียังคงเป็นความรับผิดชอบผู้ใช้ตามงานที่เกี่ยวข้อง.
+
+- **Pending Decision / source blocker:** อนุมัติ Review Actor Schema/Audit Contract + Actual DB Definitions + Coordinated Integration ก่อนเปิด Admin Review. Production Super Admin/MFA ยังเป็น Pending Policy เดิม; Development Guard คงอยู่.
+- Company Directory ใช้ทะเบียนกลางภายใต้ Active Staff ตาม Scope ส่วนกลางของ Job Review/Request Reader ที่ Source มีอยู่ ไม่สร้าง Department Ownership/department_id. ไม่มีหลักฐาน Model สำหรับแบ่ง Owner ภาควิชา; หากต้องการจำกัดทะเบียนเป็นรายภาค ต้องตกลงนโยบายแยกก่อนเพิ่ม Scope ดังกล่าว.
+- Standalone Company ที่ Staff/Admin เพิ่มยังไม่ Verify และ O02 เลือกเฉพาะ Verified Mailbox Companies; Public Submission ยังสร้าง Company แยกตามเดิม. ไม่มีทางเข้า Management Session/Auto Link สำหรับทะเบียนใหม่. Ownership/Verification Onboarding ของทะเบียนนี้ต้องตัดสินแยก ไม่ข้าม Verification หรือรวมชื่อ/อีเมล.
+- Geographic Path Membership มี Dataset Guard ใน UI; Server ใช้ Validation ชนิด/Required/ความยาวของ O02 เดิม (ไม่เพิ่ม Backend Dataset/เปลี่ยน O02 Contract). Legacy Address ที่ไม่ตรง Dataset รักษาค่าเดิม. Runtime/SQL/Performance/Accessibility/Concurrent Requests/SMTP/Session/Visual Responsive ทั้งหมดรอผู้ใช้ตรวจ ไม่มีการยืนยันเชิงทดลองจาก Codex.
+
+**USER ACTION REQUIRED:** ตรวจรับส่วนที่เปิดใช้ได้ตาม Checklist; ผู้มีสิทธิ์ใช้ Workflow เดิมกำหนด Capability ให้บัญชีทดสอบตามนโยบายของตน (Codex ไม่ Grant); ทบทวน Proposal ก่อนอนุมัติ Schema และ Source Integration แยก. ไม่รัน Migration จากเอกสารนี้ทันที. Restart Services ตาม Runtime ของผู้ใช้เมื่อพร้อมตรวจ Source ใหม่; ไม่ Commit/Push จนผู้ใช้ดำเนินการเอง.
+
+**NEXT TASK: Await User Manual Acceptance for F05 + T03 + Super Admin Integration / Review Actor Design Approval.** แก้เฉพาะผลที่ผู้ใช้ยืนยันหรือ Source Integration ที่ได้รับอนุมัติภายหลัง ไม่เริ่ม Requirement ถัดไป.
+
+## PREVIOUS HANDOFF — O02 Email Template Enhancement — 29 November 2026
 
 **Asia/Bangkok · Source: IMPLEMENTED · O02 Magic Link Email EM01–EM18: NOT TESTED / PENDING USER ACCEPTANCE**
 

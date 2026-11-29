@@ -25,8 +25,10 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   const management = mountAdminManagement({ document, request, has, me: () => me, catalogue: () => catalogue, selected: () => selected, beginEdit, failure, tab: () => tabs.current, chooseTeacher: () => { tabs.select('teacher'); toast('เลือกอาจารย์เดิม แล้วเปิดรายละเอียดเพื่อมอบบทบาทผู้ดูแลตามสิทธิ์', 'info'); } });
   const directory = createAccountDirectory({ document, openAccount, tab: () => tabs.current, onClose: () => { ++detailSerial; selected = null; management.invalidate(); management.controls(); } });
   const tabs = mountAccountTabs({ document, canChange: () => !writing && !editor.open, onChange: () => { page = 1; directory.close(); management.controls(); if (active === 'accounts') me ? load() : boot(); } });
-  const workspaces = mountAdminWorkspaces({ document, target, request, failure, has });
-  const canOpen = panel => !!me && (!panelPermissions[panel] || has(panelPermissions[panel])) && (panel !== 'workspaces' || has('overview.read')) && (panel !== 'data' || has('accounts.read') || has('overview.read') || has('topic-exams.manage') || me.data.actor_type === 'teacher');
+  const workspaces = mountAdminWorkspaces({ document, target, request, failure, has, getToken });
+  const canOpen = panel => !!me && (panel === 'workspaces'
+    ? (has('accounts.read') && has('overview.read')) || has('companies.read') || has('coop-search.read')
+    : (!panelPermissions[panel] || has(panelPermissions[panel])) && (panel !== 'data' || has('accounts.read') || has('overview.read') || has('topic-exams.manage') || me.data.actor_type === 'teacher'));
   const narrow = () => target.matchMedia('(max-width: 1023px)').matches;
   function drawer(open, returnFocus = false) {
     open = open && narrow();
@@ -146,6 +148,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   function navigate() {
     if (writing) return;
     const previousPanel = active;
+    if (previousPanel === 'workspaces' && !workspaces.canLeave()) { target.history.replaceState(null, '', '#workspaces'); return; }
     active = Object.hasOwn(titles, target.location.hash.slice(1)) ? target.location.hash.slice(1) : 'overview';
     get('adminAccountCount').hidden = active !== 'accounts';
     get('adminReload').hidden = active === 'accounts';

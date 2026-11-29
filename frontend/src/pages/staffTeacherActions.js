@@ -1,9 +1,10 @@
 import { staffIcon } from './staffIcons.js';
 
 // A single portal owns all Staff row menus and its document listeners.
-export function mountStaffTeacherActions({ document, target, getToken, available, onError }) {
+export function mountStaffTeacherActions({ document, target, getToken, available, onError, id = 'staffTeacherActionMenu', className = 'staff-teacher-action-menu' }) {
+  const listeners = new AbortController();
   const menu = document.createElement('div');
-  menu.id = 'staffTeacherActionMenu'; menu.className = 'staff-teacher-action-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+  menu.id = id; menu.className = className; menu.setAttribute('role', 'menu'); menu.hidden = true;
   document.body.append(menu);
   let anchor = null, generation = 0;
   const buttons = () => [...menu.querySelectorAll('button:not(:disabled)')];
@@ -51,7 +52,7 @@ export function mountStaffTeacherActions({ document, target, getToken, available
       const note = document.createElement('p'); note.setAttribute('role', 'alert'); note.textContent = 'ยังยืนยันสิทธิ์ไม่ได้ กรุณาปิดเมนูแล้วลองอีกครั้ง'; menu.replaceChildren(note); position(); onError(error);
     }
   }
-  document.addEventListener('pointerdown', event => { if (anchor && !menu.contains(event.target) && !anchor.contains(event.target)) close(); }, true);
+  document.addEventListener('pointerdown', event => { if (anchor && !menu.contains(event.target) && !anchor.contains(event.target)) close(); }, { capture: true, signal: listeners.signal });
   document.addEventListener('keydown', event => {
     if (!anchor) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(true); return; }
@@ -61,9 +62,9 @@ export function mountStaffTeacherActions({ document, target, getToken, available
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     items[next]?.focus({ preventScroll: true });
-  }, true);
-  target.addEventListener('resize', () => { if (anchor) position(); });
-  target.addEventListener('scroll', event => { if (anchor && !menu.contains(event.target)) close(true); }, true);
-  target.addEventListener('pagehide', () => close());
-  return { open, close };
+  }, { capture: true, signal: listeners.signal });
+  target.addEventListener('resize', () => { if (anchor) position(); }, { signal: listeners.signal });
+  target.addEventListener('scroll', event => { if (anchor && !menu.contains(event.target)) close(true); }, { capture: true, signal: listeners.signal });
+  target.addEventListener('pagehide', () => close(), { signal: listeners.signal });
+  return { open, close, dispose() { close(); listeners.abort(); menu.remove(); } };
 }

@@ -5,6 +5,7 @@ import { listActivities } from '../api/coopActivities.api.js';
 import { showConfirmModal, showToast, setButtonLoading } from '../ui/feedback.js';
 import { mountStaffTeachers } from './staffTeachers.js';
 import { mountStaffSidebar } from './staffSidebar.js';
+import { mountCompanyDirectory } from './companyDirectory.js';
 const PAGE_SIZE = 25;
 const STATUS = { approved: 'อนุมัติแล้ว', document_issued: 'ออกเอกสารแล้ว', in_progress: 'กำลังปฏิบัติงาน', advisor_review: 'รออาจารย์ที่ปรึกษา', department_head_review: 'รอหัวหน้าภาควิชา', rejected: 'ไม่ได้รับการอนุมัติ', cancelled: 'ยกเลิกแล้ว' };
 const DOCUMENT_STATUS = { draft: 'ร่าง', generated: 'มีฉบับตัวอย่าง' };
@@ -214,48 +215,45 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
   const views = {
     staffOverview: 'ภาพรวมงานเจ้าหน้าที่', staffCoopRequests: 'ตรวจสอบคำร้องสหกิจศึกษา',
     documents: 'จัดการเอกสารสหกิจศึกษา', staffPrerequisiteCatalog: 'รายวิชาก่อนออกสหกิจศึกษา',
-    staffJobs: 'พิจารณาประกาศรับสมัครงาน', co09Manager: 'จัดการสอบหัวข้อ CO-09',
+    staffCompanies: 'จัดการสถานประกอบการ', co09Manager: 'จัดการสอบหัวข้อ CO-09',
     staffTeachers: 'จัดการข้อมูลอาจารย์',
     activities: 'ปฏิทินกิจกรรมสหกิจศึกษา', 'own-account': 'ข้อมูลส่วนตัว',
   };
-  const jobLabels = { pending_review: 'รอพิจารณา', published: 'เผยแพร่แล้ว', rejected: 'ปฏิเสธแล้ว',
-    pending_email_verification: 'รอยืนยันอีเมล', withdrawn: 'ถอนประกาศ', expired: 'หมดอายุ' };
   let authorized = false, overviewBusy = false, overviewLoaded = false, activeView;
-  let jobBusy = false, jobModal = false, jobLoaded = false, jobOffset = 0, jobNext = false, currentJob = null;
-  let overviewSerial = 0, jobSerial = 0;
+  let overviewSerial = 0;
   const teachers = mountStaffTeachers({ document, target, storage: roleSessionStorage });
+  const mountCompanies = () => mountCompanyDirectory({ root: get('staffCompanies'),
+    request: (path, options) => staffRequest('/api/staff/companies' + path, options),
+    getToken: () => roleSessionStorage.getItem(STAFF_TOKEN_KEY), onUnauthorized: accessError });
+  let companies = mountCompanies();
+  target.addEventListener('pagehide', () => companies.dispose());
+  target.addEventListener('pageshow', event => { if (event.persisted && live()) { companies = mountCompanies(); navigate(); } });
+  target.addEventListener('storage', () => { if (!live()) companies.dispose(); });
   const node = (tag, text, cls) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; };
   const say = (id, text, error = false) => { get(id).textContent = text; get(id).setAttribute('role', error ? 'alert' : 'status'); };
   const date = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : 'ไม่ระบุ';
   function accessError(error) {
     if (!live() || [401, 403].includes(error.status)) {
-      authorized = false; ++jobSerial; ++overviewSerial; currentJob = null;
-      get('staffOverviewQueues').replaceChildren(); get('staffJobsList').replaceChildren(); get('staffJobBody').replaceChildren(); get('staffJobDetail').hidden = true;
+      authorized = false; ++overviewSerial; companies.dispose();
+      get('staffOverviewQueues').replaceChildren();
       controls(); return true;
     }
     return false;
   }
   function controls() {
-    const blocked = !authorized || !live() || jobBusy || jobModal;
-    for (const id of ['staffJobsStatus', 'staffJobsSearch', 'staffJobsRefresh']) get(id).disabled = blocked;
-    get('staffJobsPrev').disabled = blocked || jobOffset === 0;
-    get('staffJobsNext').disabled = blocked || !jobNext;
-    get('staffJobClose').disabled = jobBusy || jobModal;
-    for (const root of [get('staffJobsList'), get('staffJobBody')]) for (const button of root.querySelectorAll('button')) button.disabled = blocked;
-    const job = currentJob?.job;
-    const eligible = job?.status === 'pending_review' && job.submission?.verification_status === 'verified'
-      && (!job.expires_at || Date.parse(job.expires_at) > Date.now());
-    for (const id of ['staffJobPublish', 'staffJobReject']) get(id).disabled = blocked || !eligible;
-    get('staffJobEligibility').textContent = !job ? '' : eligible ? 'สามารถเผยแพร่หรือปฏิเสธประกาศได้ ระบบตรวจเงื่อนไขซ้ำเมื่อยืนยัน'
-      : 'อ่านอย่างเดียว: ต้องเป็นประกาศรอพิจารณา ยืนยันอีเมลแล้ว และยังไม่หมดอายุ';
     get('staffOverviewRefresh').disabled = !authorized || !live() || overviewBusy;
     get('staffOverviewQueues').setAttribute('aria-busy', String(overviewBusy));
-    get('staffJobs').setAttribute('aria-busy', String(jobBusy));
   }
   function navigate(focus = false) {
     let hash; try { hash = decodeURIComponent(target.location.hash.slice(1)); } catch { hash = ''; }
+    const legacyJobs = hash === 'staffJobs';
+    if (legacyJobs) hash = 'staffCompanies';
     const nested = get(hash)?.closest('[data-staff-panel]')?.id;
     const view = Object.hasOwn(views, hash) ? hash : Object.hasOwn(views, nested) ? nested : 'staffOverview';
+    if (activeView === 'staffCompanies' && view !== activeView && !companies.canLeave()) {
+      target.history.replaceState(null, '', '#staffCompanies');
+      showToast('กรุณาปิดหน้าต่างสถานประกอบการก่อนเปลี่ยนหน้า', 'warning'); return;
+    }
     if (activeView === 'staffTeachers' && view !== activeView && !teachers?.canLeave()) {
       target.history.replaceState(null, '', '#staffTeachers');
       showToast('กรุณาบันทึกหรือยกเลิกร่างก่อนเปลี่ยนหน้า และรอให้การบันทึกเสร็จ', 'warning');
@@ -282,7 +280,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     teachers?.setActive(view === 'staffTeachers');
     if (authorized && live()) {
       if (view === 'staffOverview' && (!overviewLoaded || changed)) refreshOverview();
-      if (view === 'staffJobs' && !jobLoaded) refreshJobs();
+      companies.setActive(view === 'staffCompanies', legacyJobs);
     }
   }
   document.querySelector('.staff-skip-link').addEventListener('click', event => { event.preventDefault(); get('staffWorkspace').focus(); });
@@ -324,80 +322,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     overviewBusy = false; overviewLoaded = true;
     say('staffOverviewMessage', failures ? 'โหลดคิวงานได้บางส่วน กดรีเฟรชเพื่อลองใหม่' : `ข้อมูลที่โหลดเมื่อ ${date(new Date().toISOString())} · เปิดพื้นที่งานเพื่อดูรายละเอียดและตัวกรอง`, !!failures); controls();
   }
-  function closeJob() { ++jobSerial; currentJob = null; get('staffJobDetail').hidden = true; get('staffJobBody').replaceChildren(); controls(); }
-  async function refreshJobs() {
-    if (!authorized || !live() || jobBusy || jobModal) return;
-    closeJob(); jobBusy = true; const ticket = ++jobSerial; controls(); say('staffJobsMessage', 'กำลังโหลดประกาศ...'); get('staffJobsList').replaceChildren();
-    try {
-      const result = await staffRequest(`/api/staff/job-postings?${new URLSearchParams({ status: get('staffJobsStatus').value, offset: jobOffset, limit: PAGE_SIZE + 1 })}`);
-      if (!live() || ticket !== jobSerial) return;
-      if (!Array.isArray(result.data)) throw Error('รูปแบบข้อมูลประกาศไม่ถูกต้อง');
-      if (!result.data.length && jobOffset > 0) { jobOffset = Math.max(0, jobOffset - PAGE_SIZE); jobBusy = false; return refreshJobs(); }
-      jobNext = result.data.length > PAGE_SIZE;
-      for (const row of result.data.slice(0, PAGE_SIZE)) {
-        const card = node('article', undefined, 'teacher-request-card');
-        card.append(node('h2', row.title), node('p', row.company?.name || 'ไม่ระบุสถานประกอบการ'), node('p', jobLabels[row.status] || row.status), node('p', `ยื่นเมื่อ ${date(row.submitted_at)} · ${row.submission?.verification_status === 'verified' ? 'ยืนยันอีเมลแล้ว' : 'ยังไม่ผ่านเงื่อนไขยืนยันอีเมล'}`));
-        const button = node('button', 'ดูรายละเอียด', 'teacher-button teacher-button--primary'); button.type = 'button'; button.addEventListener('click', () => openJob(row.id)); card.append(button); get('staffJobsList').append(card);
-      }
-      jobLoaded = true; get('staffJobsPage').textContent = `หน้า ${jobOffset / PAGE_SIZE + 1}`;
-      say('staffJobsMessage', result.data.length ? 'เรียงวันที่ยื่นเก่าสุดก่อน' : 'ยังไม่มีประกาศตรงกับสถานะที่เลือก');
-    } catch (error) { accessError(error); say('staffJobsMessage', error.message || 'โหลดประกาศไม่สำเร็จ กรุณากดรีเฟรช', true); }
-    finally { jobBusy = false; controls(); }
-  }
-  async function openJob(id) {
-    if (!authorized || !live() || jobBusy || jobModal) return;
-    closeJob(); jobBusy = true; const ticket = ++jobSerial; get('staffJobDetail').hidden = false; say('staffJobMessage', 'กำลังโหลดรายละเอียด...'); controls();
-    try {
-      const result = await staffRequest(`/api/staff/job-postings/${encodeURIComponent(id)}`);
-      if (!live() || ticket !== jobSerial) return;
-      const data = result.data; if (!data?.job?.id) throw Error('รูปแบบรายละเอียดประกาศไม่ถูกต้อง'); currentJob = data;
-      const job = data.job, grid = node('dl', undefined, 'staff-detail-grid');
-      for (const [label, value] of [['ตำแหน่ง', job.title], ['สถานประกอบการ', job.company?.name], ['จังหวัด', job.company?.province], ['สถานะ', jobLabels[job.status] || job.status], ['หมวดงาน', ({ information_technology: 'เทคโนโลยีสารสนเทศ', business: 'ธุรกิจ', design: 'ออกแบบ', engineering: 'วิศวกรรม', other: 'อื่น ๆ' })[job.category] || job.category], ['จำนวนรับ', job.quota], ['ค่าตอบแทน', job.compensation_text], ['วันทำงานต่อสัปดาห์', job.work_days_per_week], ['รูปแบบงาน', (job.workModes || []).map(row => ({ onsite: 'ที่สถานประกอบการ', work_from_home: 'ทำงานจากที่บ้าน', hybrid: 'ผสมผสาน' })[row.mode] || row.mode).join(' / ')], ['วันที่ยื่น', date(job.submitted_at)], ['หมดอายุ', date(job.expires_at)], ['การยืนยันอีเมล', job.submission?.verification_status === 'verified' ? 'ยืนยันแล้ว' : 'ยังไม่ผ่านเงื่อนไขยืนยัน'], ['เหตุผลปฏิเสธ', job.rejection_reason]]) grid.append(node('dt', label), node('dd', value == null || value === '' ? 'ไม่ระบุ' : String(value)));
-      const body = get('staffJobBody'); body.append(grid, node('h3', 'รายละเอียดงาน'), node('p', job.description, 'staff-preserve-lines'));
-      body.append(node('h3', 'ประกาศอื่นในชุดการยื่นเดียวกัน'));
-      const others = (data.jobs || []).filter(row => row.id !== job.id);
-      if (!others.length) body.append(node('p', 'ไม่มีประกาศอื่นในชุดนี้'));
-      for (const row of others) { const button = node('button', `${row.title} · ${jobLabels[row.status] || row.status}`, 'teacher-button'); button.type = 'button'; button.addEventListener('click', () => openJob(row.id)); body.append(button); }
-      body.append(node('h3', 'ประวัติการพิจารณา'));
-      if (!data.reviews?.length) body.append(node('p', 'ยังไม่มีประวัติการพิจารณา'));
-      for (const review of data.reviews || []) body.append(node('p', `${date(review.createdAt)} · ${jobLabels[review.from_status] || review.from_status} → ${jobLabels[review.to_status] || review.to_status}${review.reason ? ` · ${review.reason}` : ''}`, 'staff-document-history-item'));
-      say('staffJobMessage', ''); get('staffJobDetailHeading').focus();
-    } catch (error) { accessError(error); say('staffJobMessage', error.message || 'โหลดรายละเอียดไม่สำเร็จ กรุณาเปิดรายการอีกครั้ง', true); }
-    finally { jobBusy = false; controls(); }
-  }
-  function reviewJob(decision) {
-    const button = get(decision === 'publish' ? 'staffJobPublish' : 'staffJobReject');
-    if (!authorized || !live() || button.disabled || !currentJob || jobBusy || jobModal) return;
-    const job = currentJob.job; jobModal = true; controls();
-    showConfirmModal({ title: decision === 'publish' ? 'ยืนยันเผยแพร่ประกาศ' : 'ยืนยันปฏิเสธประกาศ', message: `${job.title} · ${job.company?.name || 'สถานประกอบการ'} การดำเนินการจะเก็บประวัติการพิจารณา`,
-      variant: decision === 'publish' ? 'success' : 'danger', confirmLabel: decision === 'publish' ? 'เผยแพร่ประกาศ' : 'ปฏิเสธประกาศ',
-      reasonLabel: decision === 'reject' ? 'เหตุผลปฏิเสธ (จำเป็น)' : '', returnFocus: button, fallbackFocus: get('staffJobsRefresh'),
-      onClose: () => { jobModal = false; controls(); }, onConfirm: async reason => {
-        if (!authorized || !live()) throw Error('สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่');
-        if (currentJob?.job.id !== job.id) throw Error('กรุณาปิดหน้าต่างยืนยันและโหลดรายละเอียดล่าสุดก่อนพิจารณาใหม่');
-        jobBusy = true; setButtonLoading(button, true, 'กำลังบันทึก...'); controls();
-        try {
-          await staffRequest(`/api/staff/job-postings/${encodeURIComponent(job.id)}/${decision}`, { method: 'POST', body: decision === 'reject' ? { reason } : {} });
-          if (!live()) return;
-          showToast(decision === 'publish' ? 'เผยแพร่ประกาศแล้ว' : 'บันทึกผลปฏิเสธแล้ว', 'success');
-          jobBusy = false; jobModal = false; overviewLoaded = false; await refreshJobs(); await openJob(job.id);
-        } catch (error) {
-          accessError(error); say('staffJobMessage', error.status === 409 ? 'ประกาศเปลี่ยนแปลงหรือไม่เข้าเงื่อนไข กรุณาปิดหน้าต่างยืนยันแล้วรีเฟรชก่อนพิจารณาใหม่' : error.message, true);
-          if (error.status === 409) currentJob = null;
-          throw error;
-        } finally { jobBusy = false; setButtonLoading(button, false); controls(); }
-      },
-    });
-  }
   get('staffOverviewRefresh').addEventListener('click', refreshOverview);
-  get('staffJobsRefresh').addEventListener('click', refreshJobs);
-  get('staffJobsFilters').addEventListener('submit', event => { event.preventDefault(); jobOffset = 0; refreshJobs(); });
-  get('staffJobsStatus').addEventListener('change', () => { jobOffset = 0; refreshJobs(); });
-  get('staffJobsPrev').addEventListener('click', () => { jobOffset = Math.max(0, jobOffset - PAGE_SIZE); refreshJobs(); });
-  get('staffJobsNext').addEventListener('click', () => { jobOffset += PAGE_SIZE; refreshJobs(); });
-  get('staffJobClose').addEventListener('click', () => { closeJob(); get('staffJobsRefresh').focus(); });
-  get('staffJobPublish').addEventListener('click', () => reviewJob('publish'));
-  get('staffJobReject').addEventListener('click', () => reviewJob('reject'));
   controls(); navigate();
   sessionReady.then(profile => {
     if (!profile || !live()) { say('staffOverviewMessage', 'ยังโหลดบัญชีไม่ได้ กรุณาโหลดหน้าใหม่หรือเข้าสู่ระบบอีกครั้ง', true); return; }

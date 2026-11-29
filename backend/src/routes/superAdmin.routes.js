@@ -39,6 +39,8 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
     }
   };
   router.get('/me', handle(null, req => service.own(req.user)));
+  router.use('/f05', require('./coopWorkspace.routes').createCompanyDirectoryRouter(require('../models'), 'super_admin'));
+  router.use('/t03', require('./coopWorkspace.routes').createCoopSearchRouter(require('../models'), 'super_admin'));
   router.get('/overview', handle('overview.read', () => service.overview()));
   router.get('/accounts', handle('accounts.read', req => service.accounts(req.query)));
   router.post('/accounts/:type', handle('accounts.write', req => service.create(req.user, req.params.type, req.body)));
@@ -55,7 +57,7 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
   router.post('/memberships/teacher/:id/status', handle('accounts.status', req => service.membershipStatus(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.get('/permissions', handle(null, req => ({ permissions: p.PERMISSIONS, own: req.superAdmin.permissions, roles: ['student', 'teacher', 'project_advisor', 'department_head', 'department_staff', 'super_admin'], workspace_read: ['accounts.read', 'overview.read'], pending: 'จัดการ Head flag / Teacher Admin membership และที่ปรึกษาชั้นเรียนผ่าน Backend ที่ตรวจสิทธิ์และความสัมพันธ์; ที่ปรึกษาโครงการคง Student request + Teacher acceptance ไม่ย้าย Actor; Workspace อ่านข้ามบทบาทต้องมี accounts.read และ overview.read ร่วมกัน' })));
   const workspace = () => workspaceService ||= require('../services/superAdminWorkspaces.service').createSuperAdminWorkspaces();
-  router.get('/workspaces/:workspace', handle('accounts.read', req => workspace().overview(req.user, req.params.workspace)));
+  router.get('/workspaces/:workspace', handle(null, req => workspace().overview(req.user, req.params.workspace)));
   router.get('/workspaces/:workspace/:module', handle('accounts.read', req => workspace().list(req.user, req.params.workspace, req.params.module, req.query)));
   router.get('/workspaces/:workspace/:module/:id', handle('accounts.read', req => workspace().detail(req.user, req.params.workspace, req.params.module, req.params.id)));
   router.get('/workspace-files/:studentId/:kind/:id', handle('accounts.read', async (req, res) => {

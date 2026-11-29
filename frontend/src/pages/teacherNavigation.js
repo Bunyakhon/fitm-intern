@@ -6,6 +6,7 @@ import { getRoleToken } from '../auth/roleAuthStorage.js';
 const mounted = new WeakMap();
 const panels = {
   teacherOverview: 'teacherOverview', coopApprovals: 'coopApprovals', advisorRequests: 'advisorRequests',
+  teacherCoopSearch: 'teacherCoopSearch',
   teacherStudents: 'supervisionScheduling', supervisionScheduling: 'supervisionScheduling', supervisionResults: 'supervisionScheduling',
   projectDocuments: 'projectDocuments', teacherEvaluations: 'teacherEvaluations', 'own-account': 'own-account',
 };
@@ -18,6 +19,7 @@ const supervisionViews = {
 const adminPath = '/src/super_admin/super_admin.html';
 const headPath = '/src/department_head/department_head.html';
 const iconPaths = {
+  '#teacherCoopSearch': 'M21 21l-5-5M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14',
   '#teacherOverview': 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   '#teacherStudents': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M17 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.9M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
   '#coopApprovals': 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12h8M8 16h5',

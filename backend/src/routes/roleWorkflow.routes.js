@@ -59,6 +59,7 @@ function createRoleWorkflowRouter(role, registry = models) {
     router.use('/me/profile-image', require('./teacherProfileImage.routes').createTeacherProfileImageRouter(registry));
   }
   if (role === "teacher") {
+    router.use('/coop-search', require('./coopWorkspace.routes').createCoopSearchRouter(registry, role));
     const password = require('../controllers/teacherPassword.controller').createTeacherPasswordController(
       require('../services/teacherPassword.service').createTeacherPasswordService(registry));
     router.get('/account-security', password.status);
@@ -82,6 +83,7 @@ function createRoleWorkflowRouter(role, registry = models) {
     controller.reviewRequest(role, "reject"),
   );
   if (role === "department_staff") {
+    router.use('/companies', require('./coopWorkspace.routes').createCompanyDirectoryRouter(registry, role));
     const account = require('../controllers/staffAccount.controller').createStaffAccountController(
       require('../services/staffAccount.service').createStaffAccountService(registry));
     router.patch('/me', account.update);

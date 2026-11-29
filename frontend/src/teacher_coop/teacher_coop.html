@@ -30,6 +30,7 @@
           <div class="teacher-menu-group" role="group" aria-labelledby="teacherStudentMenuHeading">
             <p class="teacher-menu-label" id="teacherStudentMenuHeading">จัดการนักศึกษา</p>
             <a class="sidebar-item" href="#coopApprovals">คำร้องสหกิจศึกษา</a>
+            <a class="sidebar-item" href="#teacherCoopSearch">ค้นหาข้อมูลสหกิจศึกษา</a>
             <a class="sidebar-item" href="#advisorRequests">คำขอเป็นที่ปรึกษา</a>
             <a class="sidebar-item" href="#teacherStudents">นักศึกษาในความดูแล</a>
           </div>
@@ -51,6 +52,7 @@
         </nav>
       </aside>
       <main class="dashboard-content" id="teacherWorkspace" tabindex="-1" aria-label="งานที่เลือก">
+        <section id="teacherCoopSearch" hidden aria-label="ค้นหาข้อมูลสหกิจศึกษา"></section>
         <section id="teacherOverview" aria-labelledby="teacherOverviewHeading">
           <div class="teacher-heading teacher-dashboard-heading"><div><p class="teacher-eyebrow">พื้นที่ทำงาน / ภาพรวม</p><h1 id="teacherOverviewHeading">ภาพรวมงานสหกิจศึกษา</h1><p>ติดตามคำร้อง คำขอเป็นที่ปรึกษา และนักศึกษาในความดูแลของคุณ</p><p class="teacher-dashboard-greeting">สวัสดี, <span id="teacherWelcomeName">กำลังโหลดข้อมูลบัญชี...</span></p></div><span class="teacher-dashboard-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></span></div>
           <p id="teacherOverviewMessage" class="teacher-message" role="status" aria-live="polite"></p>
@@ -202,6 +204,7 @@
       </section>
     </div>
     <script type="module" src="/src/pages/teacherNavigation.js"></script>
+    <script type="module" src="/src/pages/teacherCoopSearch.js"></script>
     <script type="module" src="/src/pages/teacherDashboard.js"></script>
     <script type="module" src="/src/pages/teacherCoop.js"></script>
     <script type="module" src="/src/pages/roleAccount.js"></script>

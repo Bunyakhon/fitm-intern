@@ -1,0 +1,49 @@
+const express = require('express');
+const { authorizeWorkspace } = require('../services/coopWorkspaceAccess');
+
+function workspaceHandler(action, created = false) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try { res.status(created ? 201 : 200).json({ success: true, data: await action(req) }); }
+    catch (error) {
+      const conflict = ['55P03', '40001', '40P01'].includes(error.original?.code || error.parent?.code);
+      const status = conflict ? 409 : [400, 401, 403, 404, 409, 503].includes(error.status) ? error.status
+        : error.name === 'SequelizeValidationError' ? 400 : error.name === 'SequelizeUniqueConstraintError' ? 409 : 500;
+      res.status(status).json({ success: false, message: conflict ? 'มีการบันทึกพร้อมกัน กรุณาเปิดข้อมูลล่าสุดแล้วลองใหม่'
+        : status === 500 ? 'ดำเนินการไม่สำเร็จ กรุณาลองใหม่' : error.status ? error.message : 'ข้อมูลไม่ผ่านข้อกำหนดของระบบ',
+      ...(error.code === 'ADMIN_REVIEW_ACTOR_PENDING' ? { code: error.code } : {}),
+      ...(status === 400 && error.errors ? { errors: error.errors.map(item => ({ path: item.path, message: item.message })) } : {}) });
+    }
+  };
+}
+function createCompanyDirectoryRouter(m, role) {
+  const router = express.Router(), service = require('../services/companyDirectory.service').createCompanyDirectoryService(m);
+  const context = req => ({ role, claims: req.user });
+  router.get('/summary', workspaceHandler(req => service.summary(context(req))));
+  // New paginated contract; existing /staff/job-postings array callers stay intact.
+  router.get('/job-postings', workspaceHandler(req => service.jobs(context(req), req.query)));
+  router.get('/job-postings/:id', workspaceHandler(req => service.jobDetail(context(req), req.params.id)));
+  for (const [action, decision] of [['publish', 'approve'], ['reject', 'reject']]) router.post(`/job-postings/:id/${action}`, workspaceHandler(async req => {
+    await authorizeWorkspace(m, context(req), role === 'super_admin' ? 'job-postings.review' : 'companies.manage');
+    if (role === 'super_admin') throw Object.assign(new Error('ยังไม่เปิด Super Admin Review: รออนุมัติ Review Actor Schema และการเชื่อมประวัติผู้กระทำจริง'), { status: 503, code: 'ADMIN_REVIEW_ACTOR_PENDING' });
+    return require('../services/roleWorkflow.service').createRoleWorkflowService(m).reviewJob(req.user.id, req.params.id, decision, req.body);
+  }));
+  router.get('/', workspaceHandler(req => service.list(context(req), req.query)));
+  router.post('/', workspaceHandler(req => service.create(context(req), req.body), true));
+  router.get('/:id/jobs', workspaceHandler(req => service.jobs(context(req), { ...req.query, company_id: req.params.id })));
+  router.get('/:id/students', workspaceHandler(req => service.students(context(req), req.params.id, req.query)));
+  router.get('/:id', workspaceHandler(req => service.detail(context(req), req.params.id)));
+  router.patch('/:id', workspaceHandler(req => service.update(context(req), req.params.id, req.body)));
+  return router;
+}
+function createCoopSearchRouter(m, role) {
+  const router = express.Router(), service = require('../services/coopSearch.service').createCoopSearchService(m);
+  const context = req => ({ role, claims: req.user });
+  router.get('/summary', workspaceHandler(req => service.summary(context(req))));
+  router.get('/students', workspaceHandler(req => service.students(context(req), req.query)));
+  router.get('/students/:id', workspaceHandler(req => service.studentDetail(context(req), req.params.id, req.query)));
+  router.get('/companies', workspaceHandler(req => service.companies(context(req), req.query)));
+  router.get('/companies/:id', workspaceHandler(req => service.companyDetail(context(req), req.params.id, req.query)));
+  return router;
+}
+module.exports = { createCompanyDirectoryRouter, createCoopSearchRouter };

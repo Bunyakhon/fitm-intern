@@ -4,6 +4,33 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## F05 / T03 / Super Admin Integration — 29 พฤศจิกายน 2026
+
+**Source ของส่วนที่ไม่ติดข้อจำกัด Review Actor: IMPLEMENTED · Super Admin Review: ยังไม่เปิด · Runtime Acceptance: PENDING USER RESULTS. Tests: NOT RUN — USER-OWNED TESTING.**
+
+เจ้าหน้าที่เปิด **จัดการสถานประกอบการ** ที่ `#staffCompanies`: ทะเบียนบริษัท/ประกาศงาน, Summary จาก Backend, ค้นหา/กรองและแบ่งหน้าฝั่ง Server 5 รายการ, เพิ่ม/แก้บริษัทและดูรายละเอียด/คำร้องที่เชื่อมด้วย Company ID. `#staffJobs` เดิมเปิด Tab ประกาศรอพิจารณา; การอนุมัติ/ปฏิเสธยังเรียก `reviewJob()` เดิมพร้อม Transaction/Row Lock/Verified Submission/Expiry/Staff Review History. API `/api/staff/job-postings` แบบ Array เดิมยังอยู่ให้ Dashboard ใช้.
+
+อาจารย์เปิด **ค้นหาข้อมูลสหกิจศึกษา** ที่ `#teacherCoopSearch`: ค้นหานักศึกษา/บริษัท, ปี/ภาค/IT/INE/สถานะ, เรียง Academic Period, มุมมองรายการ/ตาราง, Pagination 10/25/50 และ Detail แบบอ่านอย่างเดียว. Scope ใช้ `advisor_teacher_id` หรือ `coop_advisor_teacher_id` ตาม Source เดิม; ที่ปรึกษาโครงการ/นิเทศเห็นเฉพาะ Placement สถานะ approved/document_issued/in_progress และข้อมูลพื้นฐานของนักศึกษาในความดูแล. ที่ปรึกษาชั้นเรียนเห็นคำร้องใน Workflow ของตน. Summary นับนักศึกษา/ทะเบียนบริษัทไม่ซ้ำ; ผลค้นหาแสดงแยกคำร้องเพื่อรักษาปี/ภาคและบริษัทจากรอบเดียวกัน. ประวัติไม่มี Company ID แยกตามคำร้องและไม่นับเป็นทะเบียนบริษัท; ไม่รวมจากชื่อ.
+
+Super Admin ใช้โมดูล F05/T03 ใน Workspace เจ้าหน้าที่/อาจารย์เดิม ด้วย Component/Service ร่วมและ Principal จริง. Permission ใหม่ใน Allowlist: `companies.read`, `companies.manage`, `job-postings.review`, `coop-search.read`; **ไม่ให้สิทธิ์บัญชีจริงอัตโนมัติ**. F05 Read ใช้ companies.read, Create/Edit ใช้ companies.manage; UI Workspace ต้องมี Read ร่วมด้วย. T03 ใช้ coop-search.read ใน System Scope. Module Catalogue ยอมรับ Read Capability ใหม่เฉพาะพื้นที่ที่เกี่ยวข้อง; API อ่านข้อมูลเดิมข้าม Workspace ยังคงต้องมี accounts.read + overview.read. Development-only Guard เดิมคงอยู่.
+
+API ใหม่ใช้ Envelope `{success:true,data:...}`:
+
+| Base | Endpoints / Contract |
+| --- | --- |
+| `/api/staff/companies` / `/api/admin/f05` | `GET /`, `GET /summary`, `POST /`, `GET /:id`, `PATCH /:id`, `GET /:id/jobs`, `GET /:id/students`, `GET /job-postings`, `GET /job-postings/:id`, `POST /job-postings/:id/publish` หรือ `/reject` |
+| `/api/teachers/coop-search` / `/api/admin/t03` | `GET /summary`, `GET /students`, `GET /students/:id?request_id=…`, `GET /companies`, `GET /companies/:companyKey` |
+
+F05 List Query: `page`, `q`, `province`, `verified=yes/no` (บริษัท), หรือ `status`, `category`, `company_id` (ประกาศ); default page 1 / fixed 5 รายการ. `/companies/:id/students` รับเฉพาะ page. List คืน `{items,pagination:{page,pageSize,totalItems,totalPages}}` พร้อมจังหวัดจริงเมื่อเหมาะสม. Job API ของ Workspace ใหม่แยกจาก Array Contract เดิม. Create Body `{company:{name,email,phone,addressNo,moo,province,district,subdistrict}}`; PATCH `{version,company:{...}}` โดยไม่รับ email. Version มาจาก Detail ล่าสุด; stale ได้ HTTP 409. ฟิลด์อื่นนอก Allowlist ถูกปฏิเสธ. สร้างทะเบียนไม่ Fake Verify/Submission/Token/Ownership; Contact/Address ใช้ Validation เดิม และ F05 ตรวจรูปแบบโทรศัพท์ใหม่/ที่เปลี่ยนเพิ่มโดยคงเบอร์เก่าที่ไม่ได้แก้. Address UI ใช้ Dataset/Cascade O02 และรักษาค่า Legacy ที่ไม่ตรง Dataset; Server ตรวจชนิด/Required/ความยาวตาม Contract เดิม.
+
+T03 Query: `search`, `year`, `semester`, `major`, `status`, `sort=year_desc/year_asc`, `page`, `page_size=10/25/50`, `metadata=1`, optional `province`. คืน items/pagination และ total/offset/limit/years สำหรับ Toolbar เดิม. Company Key ใช้ UUID เมื่อมี Canonical Relation หรือ `snapshot-<request UUID>` สำหรับประวัติแยกตามคำร้อง. รายชื่อนักศึกษาใน Company Detail ใช้ Scope/Filter เดียวกับผลค้นหา. ไม่มี Health/Family/Auth Attributes หรือ Write API ใน T03.
+
+Company Edit เปลี่ยนเฉพาะ Company Row และ normalized_name ไม่แก้ Snapshot/เอกสาร/Email Ownership. Admin Create/Edit และ AdminAuditLog สำเร็จ/ล้มเหลวร่วมกัน โดย Actor ID จาก Server และ Audit ระบุ Action/Target/Role/ชื่อฟิลด์ที่เปลี่ยน ไม่คัดลอก Contact/Token ลง Log. บริษัทที่ Staff เพิ่มยังไม่ผ่านการยืนยัน จึงไม่ถูกเลือกโดย O02 Verified-Mailbox Magic Link; Public Submission สร้าง Company ของตนตามเดิม ไม่ Auto Link/Merge เข้าทะเบียนนี้. การให้บริษัทนั้นเข้าจัดการเองยังต้องตัดสินนโยบายแยก.
+
+**Database Schema Modified: NO · SQL Applied: NO · Review Actor Migration Required: YES หากต้องเปิด Super Admin Review.** `JobPostingReview` ปัจจุบันบังคับ Staff FK; Admin Review จึงคืน 503 `ADMIN_REVIEW_ACTOR_PENDING` หลังตรวจ permission และไม่มีปุ่ม Review ที่ใช้ได้. ไม่ใช้ AdminAuditLog แทน Review History หรือปลอม Staff. [Design / SQL Proposals / Coordinated Source Changes](docs/database/F05_REVIEW_ACTOR_DESIGN_2026-11-29.md) ต้องตรวจรับก่อน; **ไม่ให้รัน Mutation SQL ตอนนี้ และ SQL อย่างเดียวไม่เปิด Review**. Models/Integrity Definitions จริงคงเดิม.
+
+ตรวจรับตาม [Manual Checklist 78 กรณี](docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md); ทุกข้อ NOT TESTED / PENDING USER RESULTS โดย SA-07/SA-08 และส่วน Admin Actor ของ SA-09 ยังขาด Implementation เพราะ Review Actor Blocker. รายการไฟล์/ข้อจำกัดอยู่ใน [Current Handoff](HANDOFF_fitm-intern.md). ไม่แก้ SMTP/Email Template/Environment/Flags/Tracker/Dependencies; ไม่ Commit/Push/PR. NEXT TASK: Await User Manual Acceptance for F05 + T03 + Super Admin Integration และ Review Actor design approval; ไม่เริ่ม Requirement ถัดไป.
+
 ## Company Management Magic Link Email — O02 Enhancement — 29 พฤศจิกายน 2026
 
 **Source: IMPLEMENTED · O02 Email EM01–EM18: NOT TESTED / PENDING USER ACCEPTANCE. Tests: NOT RUN — USER-OWNED TESTING.** `sendCompanyManagementEmail()` ใน `backend/src/services/email.service.js` ใช้ Template HTML แบบ Table/Inline CSS, กว้าง Fluid 100% สูงสุด 600px พร้อม Outlook Wrapper และ Plain Text Alternative. มี Header Navy/Text Branding **CWIE-IT CoopConnect / ระบบจัดการสหกิจศึกษา**, คำแนะนำ, Company Cards/CTA, Security Notice และ Footer หน่วยงานพร้อมปีปัจจุบันตาม Asia/Bangkok. ไม่พึ่งรูปภาพ/localhost Image URL/Web Fonts/Attachments/Tracking.
