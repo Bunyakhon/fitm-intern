@@ -4,6 +4,16 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## Company Management Magic Link Email — O02 Enhancement — 29 พฤศจิกายน 2026
+
+**Source: IMPLEMENTED · O02 Email EM01–EM18: NOT TESTED / PENDING USER ACCEPTANCE. Tests: NOT RUN — USER-OWNED TESTING.** `sendCompanyManagementEmail()` ใน `backend/src/services/email.service.js` ใช้ Template HTML แบบ Table/Inline CSS, กว้าง Fluid 100% สูงสุด 600px พร้อม Outlook Wrapper และ Plain Text Alternative. มี Header Navy/Text Branding **CWIE-IT CoopConnect / ระบบจัดการสหกิจศึกษา**, คำแนะนำ, Company Cards/CTA, Security Notice และ Footer หน่วยงานพร้อมปีปัจจุบันตาม Asia/Bangkok. ไม่พึ่งรูปภาพ/localhost Image URL/Web Fonts/Attachments/Tracking.
+
+Subject คง **ลิงก์จัดการสถานประกอบการ | CWIE-IT CoopConnect** ซึ่งตรง Requirement อยู่แล้ว; ตั้ง Sender Display Name เป็น **CWIE-IT CoopConnect** เฉพาะอีเมล Management นี้โดยคง Address จาก `SMTP_FROM` และ Transport Configuration เดิม. อีเมล Mentor/O03 Verification/Supervision ไม่เปลี่ยน Template หรือ Sender. `requestLink()` ส่งชื่อ/จังหวัด/ที่อยู่เป็น Display Metadata แทนชื่อที่ต่อ Company UUID; ไม่เปลี่ยน Query/Token Generation/Scope. ชื่อและจังหวัดซ้ำกันแสดงที่อยู่เดิมเพิ่มเติมเพื่อแยก Card และยังส่งครบทุกบริษัทตามลำดับเดิม ไม่ Merge/เลือกบริษัทแทนผู้ถือ Mailbox.
+
+HTML Escape ชื่อ/จังหวัด/ที่อยู่และ URL Attribute; Raw Company UUID ไม่ถูกเพิ่มเป็น Display Text และ Magic Link อยู่เฉพาะ CTA `href` ใน HTML. Plain Text ยังคง URL จริงของแต่ละบริษัทตาม Contract. URL Builder/Hash Parameter/Raw Token เดิม, Link TTL 15 นาที/Single-use/Hashed Storage/Explicit Confirmation ก่อน POST Exchange/Session 8 ชั่วโมง/Revocation/Cookie/Rate Limit คงไว้ทั้งหมด. การ Render ไม่สร้างหรือ Consume Token. Compatibility ของ Gmail Desktop/Mobile, Outlook, Apple Mail และ Local Preview ยังรอผู้ใช้ตรวจตาม [O02 Email Checklist ใน Current Handoff](HANDOFF_fitm-intern.md).
+
+Database/Configuration/Tracker/Commit/Push: **NONE**. **NEXT TASK: F05 — Staff Company Management (Awaiting User Instruction)**; ยังไม่เริ่ม F05.
+
 ## Company Server-side Pagination Hotfix — O02 — 28 พฤศจิกายน 2026
 
 **Source Implementation: IMPLEMENTED · Previous 5 Records/Page Blocker: RESOLVED IN SOURCE · Runtime PG01–PG15: NOT TESTED / PENDING USER RESULTS. Tests: NOT RUN — USER-OWNED TESTING.** งานนี้อนุญาตเปลี่ยน Backend/API เฉพาะ Pagination แทนข้อห้ามของงาน CSS รอบก่อน. `GET /api/company-management/jobs` เพิ่ม Optional `limit`; Dashboard ส่ง `limit=5` ผ่าน `loadJobs()` ทุกครั้ง รวม Initial Load/Page/Search/Status/Retry/Refresh หลัง Create/Edit/Withdraw. ไม่มี Client-side Slice/โหลดทั้งหมดเพื่อแบ่งหน้า และไม่เปลี่ยน UI เดิม.

@@ -190,6 +190,105 @@ FITM Internship System`;
   return delivery;
 }
 
+function buildCompanyManagementEmailContent(entries) {
+  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date());
+  const labelKey = entry => JSON.stringify([entry.name.trim().normalize('NFC'), entry.province.trim().normalize('NFC')]);
+  const labelCounts = new Map();
+  for (const entry of entries) {
+    const key = labelKey(entry); labelCounts.set(key, (labelCounts.get(key) || 0) + 1);
+  }
+  const cards = entries.map((entry, index) => {
+    // Address is presentation-only and shown when the name/province collide.
+    // Keep every authorized entry and its own URL in the original order.
+    const address = labelCounts.get(labelKey(entry)) > 1
+      ? [['เลขที่', entry.address.addressNo], ['หมู่', entry.address.moo], ['ตำบล / แขวง', entry.address.subdistrict], ['อำเภอ / เขต', entry.address.district]]
+        .filter(([, value]) => value !== null && value !== undefined && value !== '').map(([label, value]) => `${label} ${value}`).join(' ') || 'ไม่มีข้อมูลที่อยู่เพิ่มเติม'
+      : '';
+    return {
+      text: `สถานประกอบการที่ ${index + 1}\n${entry.name}\nจังหวัด: ${entry.province}${address ? `\nที่อยู่: ${address}` : ''}\nเข้าสู่ระบบจัดการสถานประกอบการ:\n${entry.url}`,
+      html: `<tr><td style="padding:0 0 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border:1px solid #E2E8F0;border-radius:12px;border-spacing:0;">
+          <tr><td style="padding:20px;overflow-wrap:anywhere;word-wrap:break-word;word-break:break-word;">
+            <p style="margin:0 0 6px;color:#64748B;font-size:13px;line-height:1.6;">สถานประกอบการที่ ${index + 1}</p>
+            <h2 style="margin:0 0 8px;color:#1E293B;font-size:18px;font-weight:700;line-height:1.6;">${escapeHtml(entry.name)}</h2>
+            <p style="margin:0;color:#64748B;font-size:15px;line-height:1.8;">จังหวัด: ${escapeHtml(entry.province)}</p>
+            ${address ? `<p style="margin:6px 0 0;color:#64748B;font-size:14px;line-height:1.8;">ที่อยู่: ${escapeHtml(address)}</p>` : ''}
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border-spacing:0;margin-top:16px;">
+              <tr><td align="center" bgcolor="#174B89" style="background-color:#174B89;border-radius:8px;mso-padding-alt:12px 16px;">
+                <a href="${escapeHtml(entry.url)}" style="display:block;padding:12px 16px;border-radius:8px;color:#FFFFFF;font-size:15px;font-weight:700;line-height:24px;text-align:center;text-decoration:none;overflow-wrap:anywhere;word-wrap:break-word;">เข้าสู่ระบบจัดการสถานประกอบการ</a>
+              </td></tr>
+            </table>
+          </td></tr>
+        </table>
+      </td></tr>`,
+    };
+  });
+  const text = `CWIE-IT CoopConnect
+ระบบจัดการสหกิจศึกษา
+
+ลิงก์จัดการสถานประกอบการ
+
+คุณได้ร้องขอลิงก์สำหรับเข้าถึงระบบจัดการข้อมูลสถานประกอบการและประกาศรับสมัครนักศึกษาสหกิจศึกษา
+กรุณาเลือกสถานประกอบการที่คุณต้องการจัดการจากรายการด้านล่าง
+
+${cards.map(card => card.text).join('\n\n')}
+
+ข้อมูลความปลอดภัย
+- ลิงก์มีอายุ 15 นาที
+- แต่ละลิงก์สามารถใช้งานได้เพียงครั้งเดียว
+- โปรดเก็บลิงก์เป็นความลับและไม่ส่งต่อให้บุคคลอื่น
+- หากลิงก์หมดอายุ กรุณาขอลิงก์ใหม่ผ่านหน้าจัดการสถานประกอบการ
+
+หากคุณไม่ได้ร้องขอลิงก์นี้ สามารถละเว้นอีเมลฉบับนี้ได้
+
+ภาควิชาเทคโนโลยีสารสนเทศ
+คณะเทคโนโลยีและการจัดการอุตสาหกรรม
+มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ
+© ${year} CWIE-IT CoopConnect
+อีเมลฉบับนี้ถูกส่งโดยระบบอัตโนมัติ กรุณาอย่าตอบกลับอีเมลฉบับนี้`;
+  const html = `<!doctype html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ลิงก์จัดการสถานประกอบการ | CWIE-IT CoopConnect</title></head>
+<body style="margin:0;padding:0;background-color:#F4F6FA;color:#1E293B;font-family:Tahoma,'Leelawadee UI',Arial,sans-serif;font-size:16px;line-height:1.8;-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F4F6FA" style="width:100%;background-color:#F4F6FA;border-spacing:0;">
+    <tr><td align="center" style="padding:24px 12px;">
+      <!--[if mso]><table role="presentation" width="600" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="width:100%;max-width:600px;table-layout:fixed;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;border-spacing:0;font-family:Tahoma,'Leelawadee UI',Arial,sans-serif;">
+        <tr><td bgcolor="#123B70" style="padding:24px;background-color:#123B70;border-radius:12px 12px 0 0;overflow-wrap:anywhere;word-wrap:break-word;">
+          <p style="margin:0;color:#FFFFFF;font-size:24px;font-weight:700;line-height:1.5;">CWIE-IT CoopConnect</p>
+          <p style="margin:6px 0 0;color:#DCE6F2;font-size:14px;line-height:1.7;">ระบบจัดการสหกิจศึกษา</p>
+        </td></tr>
+        <tr><td style="padding:24px 24px 16px;overflow-wrap:anywhere;word-wrap:break-word;">
+          <h1 style="margin:0 0 14px;color:#1E293B;font-size:22px;font-weight:700;line-height:1.6;">ลิงก์จัดการสถานประกอบการ</h1>
+          <p style="margin:0 0 12px;color:#1E293B;font-size:16px;line-height:1.8;">คุณได้ร้องขอลิงก์สำหรับเข้าถึงระบบจัดการข้อมูลสถานประกอบการและประกาศรับสมัครนักศึกษาสหกิจศึกษา</p>
+          <p style="margin:0;color:#64748B;font-size:15px;line-height:1.8;">กรุณาเลือกสถานประกอบการที่คุณต้องการจัดการจากรายการด้านล่าง</p>
+        </td></tr>
+        <tr><td style="padding:0 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border-spacing:0;">${cards.map(card => card.html).join('')}</table>
+        </td></tr>
+        <tr><td style="padding:0 24px 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F4F6FA" style="width:100%;table-layout:fixed;background-color:#F4F6FA;border:1px solid #E2E8F0;border-radius:10px;border-spacing:0;">
+            <tr><td style="padding:18px;overflow-wrap:anywhere;word-wrap:break-word;">
+              <h2 style="margin:0 0 10px;color:#123B70;font-size:16px;font-weight:700;line-height:1.7;">ข้อมูลความปลอดภัย</h2>
+              <ul style="margin:0;padding:0 0 0 20px;color:#64748B;font-size:14px;line-height:1.9;">
+                <li>ลิงก์มีอายุ 15 นาที</li><li>แต่ละลิงก์สามารถใช้งานได้เพียงครั้งเดียว</li><li>โปรดเก็บลิงก์เป็นความลับและไม่ส่งต่อให้บุคคลอื่น</li><li>หากลิงก์หมดอายุ กรุณาขอลิงก์ใหม่ผ่านหน้าจัดการสถานประกอบการ</li>
+              </ul>
+              <p style="margin:12px 0 0;color:#64748B;font-size:14px;line-height:1.8;">หากคุณไม่ได้ร้องขอลิงก์นี้ สามารถละเว้นอีเมลฉบับนี้ได้</p>
+            </td></tr>
+          </table>
+        </td></tr>
+        <tr><td align="center" style="padding:20px 24px;border-top:1px solid #E2E8F0;color:#64748B;font-size:12px;line-height:1.9;overflow-wrap:anywhere;word-wrap:break-word;">
+          <p style="margin:0;">ภาควิชาเทคโนโลยีสารสนเทศ<br>คณะเทคโนโลยีและการจัดการอุตสาหกรรม<br>มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ</p>
+          <p style="margin:12px 0 0;">© ${year} CWIE-IT CoopConnect</p>
+          <p style="margin:8px 0 0;">อีเมลฉบับนี้ถูกส่งโดยระบบอัตโนมัติ กรุณาอย่าตอบกลับอีเมลฉบับนี้</p>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body></html>`;
+  return { text, html };
+}
+
 async function sendCompanyManagementEmail({ to, links }) {
   if (!to || !Array.isArray(links) || !links.length) throw new Error('Management email recipient and links required');
   const base = new URL(process.env.FRONTEND_URL);
@@ -198,13 +297,13 @@ async function sendCompanyManagementEmail({ to, links }) {
   const entries = links.map(link => {
     const url = new URL('/src/company_management/company_management.html', base);
     url.hash = new URLSearchParams({ management_token: link.raw }).toString();
-    return { name: link.name, url: url.toString() };
+    return { name: String(link.name || 'สถานประกอบการ'), province: String(link.province || 'ไม่ระบุจังหวัด'), address: link.address || {}, url: url.toString() };
   });
-  const { from, fromName } = getRequiredSmtpConfig();
-  return createTransporter().sendMail({ from: `"${fromName}" <${from}>`, to,
+  const { from } = getRequiredSmtpConfig();
+  return createTransporter().sendMail({ from: { name: 'CWIE-IT CoopConnect', address: from }, to,
     subject: 'ลิงก์จัดการสถานประกอบการ | CWIE-IT CoopConnect',
-    text: `เลือกบริษัทที่ต้องการจัดการ แต่ละลิงก์ใช้ได้ครั้งเดียวภายใน 15 นาที โปรดเก็บลิงก์เป็นความลับ หากไม่ได้ขอให้ละเว้นอีเมลนี้\n\n${entries.map(item => `${item.name}\n${item.url}`).join('\n\n')}`,
-    html: `<p>เลือกบริษัทที่ต้องการจัดการ แต่ละลิงก์ใช้ได้ครั้งเดียวภายใน 15 นาที โปรดเก็บลิงก์เป็นความลับ</p><ul>${entries.map(item => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.name)}</a></li>`).join('')}</ul><p>หากไม่ได้ขอให้ละเว้นอีเมลนี้</p>` });
+    ...buildCompanyManagementEmailContent(entries),
+  });
 }
 
 async function sendMentorReviewEmail({ to, token }) {

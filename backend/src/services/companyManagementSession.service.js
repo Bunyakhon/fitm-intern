@@ -59,7 +59,11 @@ function createCompanyManagementSessions(m) {
       const companies = await m.Company.findAll({ where: { email, email_verified_at: { [Op.ne]: null } },
         order: [['id', 'ASC']], transaction: tx, lock: tx.LOCK.UPDATE });
       const issued = [];
-      for (const company of companies) issued.push({ name: `${company.name} · ${company.province} · ${company.id}`, ...(await issue(company, 'link', tx)) });
+      for (const company of companies) issued.push({
+        name: company.name, province: company.province,
+        address: { addressNo: company.address_no, moo: company.moo, subdistrict: company.subdistrict, district: company.district },
+        ...(await issue(company, 'link', tx)),
+      });
       return issued;
     });
     if (links.length) await send({ to: email, links });

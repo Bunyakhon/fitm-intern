@@ -1,4 +1,74 @@
-## CURRENT HANDOFF — O02 Server-side Pagination Hotfix — 28 November 2026
+## CURRENT HANDOFF — O02 Email Template Enhancement — 29 November 2026
+
+**Asia/Bangkok · Source: IMPLEMENTED · O02 Magic Link Email EM01–EM18: NOT TESTED / PENDING USER ACCEPTANCE**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** อ่าน Source/Diff/Git HEAD/Status/UTF-8 เท่านั้น. ไม่รัน Unit/Integration/E2E/API/Database Tests, Browser Automation/Playwright/Puppeteer, Build/Lint/Typecheck/Syntax/Health/Automated Validation หรือ Email Preview. ไม่ส่งอีเมล/Verify SMTP/เชื่อมต่อ Provider/DB/Apply SQL/Restart/Deploy.
+
+### Assigned scope / EXISTING ISSUE / ROOT CAUSE
+
+ปรับเฉพาะ O02 Management Magic Link Email Presentation และ Display Metadata ที่จำเป็น รักษา Workflow/Security และอีเมลอื่น. Source ก่อนแก้: `companyManagementSession.service.js:62` ต่อชื่อ/จังหวัด/Company UUID เป็น String เดียว และ `email.service.js:193–207` ส่ง Paragraph/List/Text Hyperlinks แบบพื้นฐาน. Subject ถูกต้องตาม Requirement อยู่แล้ว; Sender เดิมใช้ SMTP_FROM_NAME ร่วมกับอีเมลประเภทอื่น. ไม่มีหลักฐาน Runtime ใหม่หรือผล Email Client ที่ผู้ใช้ยืนยันในงานนี้.
+
+### EMAIL TEMPLATE DESIGN / implementation
+
+- เพิ่ม Private Content Helper ใน Mail Service เดิม (ไม่สร้าง Service/Dependencies ซ้ำ): Layout Table-based/Inline CSS/Fluid 100% สูงสุด 600px, UTF-8/Thai Font Fallback `Tahoma, Leelawadee UI, Arial, sans-serif`, Outlook Conditional 600px Wrapper/CTA Cell Padding. Card/Text Wrap และ CTA Padding/Line Height รองรับพื้นที่กดประมาณ 48px ขึ้นไป; Rendering จริงยังไม่ทดสอบ.
+- Header #123B70/Text Brand และ Subtitle เดิม; Intro ตามข้อความที่มอบหมาย; Company Card แยกทุกรายการพร้อม Name/Province/CTA #174B89; Security Notice พื้นอ่อนแยกจาก Card; Footer ภาควิชา/คณะ/มหาวิทยาลัย/ข้อความอัตโนมัติและปี Gregorian ปัจจุบันตาม Asia/Bangkok. ใช้ Text Branding แทน Image เพื่อไม่โหลด Localhost/พึ่ง Hosting หรือ Attachments.
+- Subject คง `ลิงก์จัดการสถานประกอบการ | CWIE-IT CoopConnect` ตาม Source เดิม. เฉพาะ `sendCompanyManagementEmail()` เปลี่ยน Sender เป็น Nodemailer Address Object ชื่อ `CWIE-IT CoopConnect` และ Address จาก Config `SMTP_FROM` เดิม ไม่แก้ SMTP_FROM_NAME/Environment/Transport Defaults หรืออีเมลอื่น.
+- `requestLink()` เปลี่ยนเฉพาะ Display Metadata เป็น Name/Province/Address (เลขที่/หมู่/ตำบล/อำเภอ) จาก Company Row เดิม ไม่ส่ง ID มาเป็น Label. เมื่อ Name/Province ซ้ำกัน Renderer แสดง Address เพิ่ม; ถ้าไม่มีข้อมูลบอกตามจริง. ทุก Card มีลำดับและผูก URL ของ Entry นั้น ไม่ Merge/Filter/เลือกบริษัทแทนผู้ใช้. หากทุก Display Field เหมือนกันยังคง Card แยกพร้อมลำดับ ไม่เพิ่ม Identifier ภายในเพื่อแยกโดยเดา.
+- Plain Text มี Branding/Intro/ทุกบริษัท/Province/Address เมื่อจำเป็น/URL จริงของแต่ละ Entry/Security/Footer; ใช้ได้โดยไม่ต้องอ่าน HTML. ไม่สร้างไฟล์ Preview ที่มี Token หรือบันทึกเนื้อหาอีเมลลง Logs/Docs.
+
+### SECURITY CONTRACT PRESERVED / NOT MODIFIED
+
+- Query บริษัทจาก Verified Mailbox/Order/Transaction/Lock และการเรียก `issue(company,'link',tx)` ต่อบริษัทคงเดิม. เปลี่ยน Display Metadata เท่านั้น ไม่เปลี่ยน Company ID, Ownership/Scope, จำนวน Token ที่สร้าง หรือกลไก Generate/Hash/Store/Validate/Consume/Revoke.
+- URL Builder เดิมใช้ Trusted FRONTEND_URL/HTTP(S) Guards, Path `/src/company_management/company_management.html` และ Hash Parameter เดิม; Renderer ไม่สร้าง/แก้/Consume Token. HTML ใส่ URL ที่ Escape แล้วใน CTA `href` เท่านั้น ไม่มี URL/Raw Token เป็น Anchor Text หรือ Raw UUID Label; Plain Text ยังคง Full URL ตาม Requirement.
+- ใช้ `escapeHtml()` เดิมกับ Name/Province/Address และ URL Attribute. ไม่เพิ่ม JS/External CSS/Required Web Fonts/Inline SVG/Tracking/Shorteners/Image Requests. Email Client Preview/GET ไม่ Exchange; หน้าเดิม Capture/ลบ Hash แล้วรอกด Confirm ก่อน POST Exchange.
+- `LINK_TTL_MS=15 นาที`, `SESSION_TTL_MS=8 ชั่วโมง`, Single-use/Hashed Token Storage/HttpOnly Cookie/Session Expiry/Revocation/Rate Limit/Generic Request Response เดิมไม่ถูกแก้. SMTP Credentials/Sender Email/Config/Feature Flags คงไว้; ไม่อ่าน `.env` หรือเปิดเผยข้อมูลลับ.
+- ไม่แก้ O01 Public Recruitment/O03 Verification Template, Company Dashboard/Jobs/Pagination/Modal Hotfix, CAPTCHA/F07/Staff RBAC/F05/Project Tracker หรือ Templates ของ Mentor/Review/Supervision. ไม่ปรับ Tracker Status O02 และไม่เริ่ม F05.
+
+### UPDATED FILES / Git baseline / RULES APPLIED
+
+Preflight HEAD **57ca11011c6147789fc39525c17fa720eab345ab**, Working Tree **Clean (0 Modified / 0 Untracked)**; Relevant Diff ก่อนแก้ว่าง. Baseline รอบนี้ต่างจาก Uncommitted Counts ในประวัติ ไม่ใช้ยอดเก่าเป็นสถานะปัจจุบัน. หลังงาน **4 Modified / 0 Untracked**, ไม่มีไฟล์เพิ่ม/ลบ:
+
+1. `backend/src/services/email.service.js` — เฉพาะ O02 HTML/Text Content Helper/Management Sender Display.
+2. `backend/src/services/companyManagementSession.service.js` — เฉพาะ Display Metadata ใน Request Link Loop.
+3. `README.md` — O02 Email Enhancement Usage/ข้อจำกัด/Acceptance.
+4. `HANDOFF_fitm-intern.md` — Current Status/Scope/Checklist/Continuity.
+
+ใช้ `AGENTS.md` และ `.agents/skills/fitm-intern-workflow/SKILL.md`: Scoped Implementation/No Questions/User-Owned Testing/Data Preservation/UTF-8. ทบทวน Relevant Diff/เนื้อหา/Status เท่านั้น ไม่ใช้เป็นเหตุรัน Automated Validation. ไม่ Commit/Push/PR/Reset/Restore/Revert/Stash/Clean, ไม่เพิ่ม Dependencies/Schema/Migration/SQL/Backup/Reset/Drop/Truncate/Force Sync/db:init/Docker Volume Changes.
+
+**Database Changes: NONE · Configuration Changes: NONE · Git Commit/Push: NONE · Project Tracker Changes: NONE.**
+
+### MANUAL ACCEPTANCE CHECKLIST — O02 Magic Link Email EM01–EM18
+
+ทุกข้อ **NOT TESTED / PENDING USER RESULTS**; รหัส EM ในส่วนนี้เป็น Task ปัจจุบัน แยกจาก Checklist Submission Hotfix ในประวัติ. ไม่รับรองผล Gmail/Outlook/Provider จาก Source Review.
+
+| ID | ผู้ใช้ตรวจภายหลัง | Status |
+| --- | --- | --- |
+| EM01 | Branding CWIE-IT CoopConnect/Subtitle ถูกต้องแม้ไม่โหลดรูป | NOT TESTED |
+| EM02 | Subject ตรงตาม Requirement | NOT TESTED |
+| EM03 | Sender Display Name ถูกต้องและ Sender Address เดิม | NOT TESTED |
+| EM04 | Company Name/Province และ Address ที่จำเป็นถูกต้อง | NOT TESTED |
+| EM05 | ไม่แสดง Company UUID/Raw Token เป็น Visible HTML Text | NOT TESTED |
+| EM06 | CTA Magic Link ใช้งานได้ | NOT TESTED |
+| EM07 | เปิดลิงก์แล้วต้องกดยืนยันก่อน Exchange/Preview ไม่ Consume | NOT TESTED |
+| EM08 | เข้า Dashboard ของบริษัทที่เลือกถูกต้อง | NOT TESTED |
+| EM09 | ลิงก์ใช้แล้วใช้ซ้ำไม่ได้ | NOT TESTED |
+| EM10 | ลิงก์หมดอายุใช้ไม่ได้ | NOT TESTED |
+| EM11 | Mailbox เดียวหลายบริษัทมี Cards ครบ/Name-Province ซ้ำแสดง Address | NOT TESTED |
+| EM12 | CTA แต่ละบริษัทไม่สลับ URL/Scope | NOT TESTED |
+| EM13 | Desktop Gmail/Outlook/Apple Mail/Existing Local Preview แสดงผลถูกต้อง | NOT TESTED |
+| EM14 | Mobile/ชื่อยาวไม่มี Horizontal Overflow และกดปุ่มสะดวก | NOT TESTED |
+| EM15 | Plain Text ครบทุกบริษัท/URL ใช้ได้ | NOT TESTED |
+| EM16 | Security Notice 15 นาที/Single-use/ไม่ส่งต่อ/ขอใหม่ ตรง Contract | NOT TESTED |
+| EM17 | O01/O03/Mentor/Review/Supervision และ Sender อื่นไม่เกิด Regression | NOT TESTED |
+| EM18 | Name/Province/Address ที่มีอักขระพิเศษแสดงเป็นข้อความ ไม่แทรก HTML | NOT TESTED |
+
+### PENDING DECISIONS / BLOCKERS / LIMITATIONS / NEXT TASK
+
+ไม่มี Policy Decision ใหม่หรือ Source Blocker. Email Client Compatibility/Inbox Delivery/Sender Rendering/Local Preview/หลายบริษัท/Expired & Reused Links/Regression ยังไม่ทดสอบ. Outlook อาจแสดงความโค้งหรือ Spacing ต่างตาม Engine จึงต้องตรวจจริง; ไม่เปลี่ยน Security Contract เพื่อให้ Preview ผ่าน. ข้อมูลแสดงผลบริษัทที่เหมือนกันทุกช่องยังมี Card แยกตามลำดับ ไม่ถือเป็นหลักฐานให้ Merge บริษัท.
+
+**NEXT TASK: F05 — Staff Company Management (Awaiting User Instruction)**. หยุดที่งานนี้ ไม่เริ่ม F05; O02 Email Manual Acceptance ยังรอผลผู้ใช้.
+
+## PREVIOUS HANDOFF — O02 Server-side Pagination Hotfix — 28 November 2026
 
 **Asia/Bangkok · Source Implementation: IMPLEMENTED · Previous Page Size 5 Blocker: RESOLVED IN SOURCE · Runtime PG01–PG15: NOT TESTED / PENDING USER RESULTS**
 
