@@ -1,5 +1,5 @@
 // These controls mirror existing server capabilities; backend RBAC remains authoritative.
-const coopPanels = new Set(["panel-request", "panel-coop", "panel-report-upload", "panel-daily", "panel-evaluate", "panel-transfer"]);
+const coopPanels = new Set(["panel-request", "panel-coop", "panel-report-upload", "panel-daily", "panel-evaluate", "panel-transfer", "panel-work-location", "panel-company-recommendation"]);
 export const supportsStudentDashboard = student => student?.track === "co_op";
 export const canUseCoopFeatures = student => student?.track === "co_op";
 export const canOpenStudentPanel = (student, panel) => supportsStudentDashboard(student) && (!coopPanels.has(panel) || canUseCoopFeatures(student));

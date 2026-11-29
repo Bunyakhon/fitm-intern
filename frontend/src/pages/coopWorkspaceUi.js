@@ -1,5 +1,5 @@
 import { mountContentModal, showConfirmModal } from '../ui/feedback.js';
-import { createTeacherTable, appendTeacherTableRow } from './teacherListPresentation.js';
+import { createTeacherTable, appendTeacherTableRow } from './teacherListView.js';
 import '../styles/coop_workspaces.css';
 
 let nextId = 0;

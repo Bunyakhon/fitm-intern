@@ -4,9 +4,10 @@ export function getMyJobMatchingSource() {
   return apiRequest("/api/job-matches/me/source", { method: "GET", headers: { "Cache-Control": "no-cache" } });
 }
 
-export function getPublishedJobs({ q = "", category = "", specialization = "", province = "", page = 1 } = {}) {
+export function getPublishedJobs({ q = "", category = "", specialization = "", province = "", page = 1, company_id } = {}) {
   const query = new URLSearchParams({ q, category, province, page: String(page) });
   if (specialization) query.set("specialization", specialization);
+  if (company_id) query.set('company_id', company_id);
   return apiRequest(`/api/job-matches/me/jobs?${query}`, { method: "GET", headers: { "Cache-Control": "no-cache" } });
 }
 

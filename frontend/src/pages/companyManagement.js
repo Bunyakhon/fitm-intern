@@ -372,7 +372,7 @@ function renderJob({ job, reviews }) {
   for (const [label, value] of [['ตำแหน่ง', job.title], ['สถานะ', labels[job.status]], ['หมวดงาน', jobCategoryLabel(job.category)], ['รายละเอียด', job.description], ['จำนวนรับ', job.quota], ['ค่าตอบแทน', job.compensation_text], ['วันทำงาน / สัปดาห์', job.work_days_per_week], ['รูปแบบงาน', job.workModes.map(mode => modeLabels[mode]).join(' / ')], ['วันที่ยื่น', date(job.submitted_at)], ['วันที่พิจารณา', date(job.reviewed_at)], ['วันที่เผยแพร่', date(job.published_at)], ['วันหมดอายุ', date(job.expires_at)], ['วันที่ถอน', date(job.withdrawn_at)], ['เหตุผลปฏิเสธ', job.rejection_reason]]) dl.append(node('dt', label), node('dd', value == null || value === '' ? 'ไม่ระบุ' : String(value)));
   body.append(dl, node('h3', 'ประวัติการพิจารณา'));
   if (!reviews.length) body.append(node('p', 'ยังไม่มีประวัติการพิจารณา'));
-  for (const review of reviews) body.append(node('p', `${date(review.createdAt)} · ${labels[review.from_status]} → ${labels[review.to_status]}${review.reason ? ` · ${review.reason}` : ''}`));
+  for (const review of reviews) body.append(node('p', `${review.actor_display_name || (review.actor_role === 'super_admin' ? 'ผู้ดูแลระบบ' : 'เจ้าหน้าที่')} · ${date(review.createdAt)} · ${labels[review.from_status]} → ${labels[review.to_status]}${review.reason ? ` · ${review.reason}` : ''}`));
   const actions = node('div', undefined, 'company-job-actions');
   if (job.status === 'pending_email_verification') {
     const resend = button('ส่งอีเมลยืนยันชุดนี้อีกครั้ง', () => requestResend(job, resend)); actions.append(resend);

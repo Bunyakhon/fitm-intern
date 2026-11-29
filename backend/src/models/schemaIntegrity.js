@@ -227,6 +227,8 @@ const definitions = {
   ],
   "required": {"supervision_appointments": ["student_id", "request_id", "teacher_id", "mentor_id", "visit_number", "scheduled_at", "timezone", "status", "version", "snapshot", "notes", "created_at", "updated_at"], "supervision_events": ["appointment_id", "version", "action", "actor_name", "reason", "snapshot", "created_at"], "supervision_tokens": ["appointment_id", "version", "token_hash", "expires_at", "created_at"], "supervision_images": ["appointment_id", "original_name", "storage_path", "mime_type", "file_size", "created_at"], "supervision_results": ["appointment_id", "appointment_version", "author_id", "status", "version", "summary", "issues", "recommendations", "snapshot", "created_at", "updated_at"], "supervision_result_revisions": ["result_id", "version", "actor_id", "actor_name", "snapshot", "created_at"], "coop_activities": ["title", "description", "category", "starts_at", "ends_at", "timezone", "location", "meeting_url", "internal_notes", "status", "version", "created_by", "updated_by", "creation_key", "creation_hash", "duplicate_key", "created_at", "updated_at"], "coop_activity_history": ["activity_id", "version", "action", "staff_id", "actor_name", "reason", "snapshot", "created_at"]}
 };
+definitions.foreignKeys.push(...require('./placement.schema').references);
+definitions.indexes.push(...require('./placement.schema').indexes);
 function registerSchemaIntegrity(sequelize) {
   const byTable = Object.fromEntries(Object.values(sequelize.models).map(model => [model.tableName, model]));
   const attribute = (table, field) => Object.values(byTable[table].rawAttributes).find(item => item.field === field);

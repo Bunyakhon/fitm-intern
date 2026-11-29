@@ -1,0 +1,22 @@
+.student-placement-workspace { max-width:1050px; }
+.student-company-tabs button[aria-pressed=true] { background:var(--primary,#12385b); color:var(--white,#fff); }
+.student-placement-form { display:grid; gap:1rem; }
+.student-placement-form[hidden],#studentMatchingTab[hidden],#studentCompanyDirectoryTab[hidden],#studentJobBrowserTab[hidden] { display:none !important; }
+.student-placement-form label { display:grid; gap:.5rem; min-width:0; }
+.student-placement-form .student-publication-consent { display:flex;align-items:flex-start;gap:.6rem; }
+.student-publication-consent input { width:20px;min-width:20px;margin-top:.2rem; }
+.student-placement-form textarea { width:100%; min-height:130px; max-width:100%; box-sizing:border-box; border:1px solid var(--border,#cbd5e1); border-radius:8px; padding:.8rem; font:inherit; resize:vertical; }
+.student-placement-form input:disabled,.student-placement-form textarea:disabled { background:var(--bg,#f4f6fa); }
+.student-recommendation-choices { border:0; padding:0; margin:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.7rem; }
+.student-recommendation-choices legend { padding:0 0 .7rem; }
+.student-recommendation-card { position:relative; }
+.student-recommendation-card input { position:absolute; width:18px; height:18px; top:10px; left:10px; margin:0; }
+.student-recommendation-card>span { display:grid; justify-items:center; gap:.5rem; border:2px solid var(--border,#cbd5e1); border-radius:10px; padding:1rem .5rem; background:#fff; min-height:135px; text-align:center; }
+.student-recommendation-card svg { width:30px; height:30px; }
+.student-recommendation-card input:checked+span { border-color:var(--primary,#123b70); box-shadow:0 0 0 2px var(--primary-soft,#e8eff9); }
+.student-recommendation-card[data-choice=recommended] svg { color:#187044; }
+.student-recommendation-card[data-choice=not_recommended] svg { color:#ac2929; }
+.student-recommendation-card[data-choice=unsure] svg { color:#9b6500; }
+.student-recommendation-card:focus-within>span { outline:3px solid var(--primary,#123b70); outline-offset:3px; }
+.student-placement-workspace :is(p,a,dd) { overflow-wrap:anywhere; white-space:pre-wrap; }
+@media(max-width:520px) { .student-recommendation-choices { grid-template-columns:1fr; } .student-recommendation-card>span { min-height:100px; } }

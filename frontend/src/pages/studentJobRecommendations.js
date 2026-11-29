@@ -81,7 +81,7 @@ export function renderMatchingAnalysis(target, analysis) {
     : "ยังไม่มีประกาศที่พร้อมใช้วิเคราะห์ ลองค้นหาประกาศทั้งหมดด้านล่าง", "job-matching-note"));
 }
 
-export function createJobCard(job, { recommendation = true, canWrite = false } = {}) {
+export function createJobCard(job, { recommendation = true, canWrite = false, onCompanyDetails } = {}) {
   const card = element("article", null, "job-matching-card job-recommendation-card");
   if (recommendation && job.rank === 1) card.classList.add("is-top-ranked");
   const header = element("div", null, "job-recommendation-heading");
@@ -137,6 +137,10 @@ export function createJobCard(job, { recommendation = true, canWrite = false } =
   write.type = "button"; write.dataset.jobPostingId = job.job_posting_id;
   write.dataset.companyName = job.company?.name || ""; write.dataset.jobTitle = job.title || "";
   write.disabled = !canWrite || !job.company?.id || job.selectable !== true;
+  if (onCompanyDetails && job.company?.id) {
+    const companyDetails = element('button', 'ดูรายละเอียดสถานประกอบการ', 'btn-secondary'); companyDetails.type = 'button';
+    companyDetails.addEventListener('click', () => onCompanyDetails(job.company, companyDetails)); actions.append(companyDetails);
+  }
   actions.append(contactButton, write); card.append(actions, contact);
   return card;
 }

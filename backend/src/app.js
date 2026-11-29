@@ -86,6 +86,7 @@ app.use("/api/teachers", createRoleWorkflowRouter("teacher"));
 app.use("/api/department-head", createRoleWorkflowRouter("department_head"));
 app.use("/api/job-matches", jobMatchingRoutes);
 app.use("/api/student-coop", createStudentCoopRouter());
+app.use('/api/student-companies', require('./routes/studentCompany.routes').createStudentCompanyRouter());
 app.use('/api/coop-topic-exams', require('./routes/coopTopicExams.routes').createCoopTopicExamsRouter());
 app.use("/api/internship-logs", require("./routes/internshipLogs.routes").createInternshipLogsRouter());
 app.use("/api/supervision", require("./routes/supervision.routes").createSupervisionRouter());

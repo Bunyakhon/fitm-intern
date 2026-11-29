@@ -7,6 +7,7 @@ import { createTeacherListPresentation } from "./teacherListPresentation.js";
 import { mountTeacherSearchToolbar } from './teacherSearchToolbar.js';
 import { mountTeacherListView, academicPeriodText, studentIdentity, createTeacherTable, appendTeacherTableRow } from './teacherListView.js';
 import { teacherStatusBadge } from './teacherStatus.js';
+import { renderWorkLocation } from './workLocationView.js';
 export function mountTeacherSupervision({ document, storage, services = api, confirm = showConfirmModal, toast = showToast, loading = setButtonLoading, resultMount = typeof mountSupervisionResult === "function" ? mountSupervisionResult : null }) {
   const $ = id => document.getElementById(id), container = $("supervisionStudents");
   const presentation = createTeacherListPresentation({ document, list: container, message: $("supervisionMessage"), onRetry: () => refresh({ preserveDetail: true }), picker: $("teacherSupervisionPicker"), emptyTitle: "ยังไม่มีนักศึกษาในความดูแล", emptyDescription: "นักศึกษาที่คุณได้รับสิทธิ์เป็นอาจารย์นิเทศหรือที่ปรึกษาโครงการจะแสดงที่นี่" });
@@ -73,6 +74,9 @@ export function mountTeacherSupervision({ document, storage, services = api, con
         ['พี่เลี้ยง', mentor ? `${mentor.first_name} ${mentor.last_name}` : 'ยังไม่มีข้อมูลพี่เลี้ยง'], ['ตำแหน่งพี่เลี้ยง', mentor?.position], ['อีเมลพี่เลี้ยง', mentor?.email],
         ['การยืนยันพี่เลี้ยง', verified ? 'ยืนยันข้อมูลแล้ว' : mentor ? 'ยังไม่ยืนยันข้อมูล' : 'ยังไม่มีข้อมูลพี่เลี้ยง']]);
       popupMessage('รายละเอียดนักศึกษาในความดูแล');
+      const workLocation = document.createElement('section'); $('teacherStudentDetailBody').append(workLocation);
+      if (placement) renderWorkLocation(workLocation, placement.work_location);
+      else for (const request of result.requests) { const section = document.createElement('section'), title = document.createElement('h3'), body = document.createElement('div'); title.textContent = `สถานที่ปฏิบัติงาน · ${request.company_name}`; section.append(title, body); workLocation.append(section); renderWorkLocation(body, request.work_location); }
       const selectedCard = studentCards.get(row.id);
       if (selectedCard?.mentor) selectedCard.mentor.textContent = mentorText(result);
       if (selectedCard?.company) selectedCard.company.textContent = placement?.company_name || result.requests.map(request => request.company_name).filter(Boolean).join(' / ') || 'ยังไม่มีสถานประกอบการที่ยืนยันได้';
@@ -146,6 +150,11 @@ export function mountTeacherSupervision({ document, storage, services = api, con
       $("supervisionMentorInfo").textContent = mentor ? `พี่เลี้ยงเดิม: ${mentor.first_name} ${mentor.last_name} · ${mentor.position} · ${mentor.email} · ${mentor.status === "verified" ? "ยืนยันข้อมูลแล้ว" : "ยังไม่ยืนยันข้อมูล"}` : "ยังไม่มีข้อมูลพี่เลี้ยง";
       $("supervisionPlacementInfo").textContent = result.requests.length === 1 ? `${result.requests[0].company_name} · ช่วงฝึกงาน ${result.requests[0].work_start_date || "-"} – ${result.requests[0].work_end_date || "-"}` : "ต้องมีคำร้องที่อนุมัติเพียงรายการเดียวก่อนสร้างนัด";
       $("supervisionAppointments").replaceChildren();
+      for (const request of result.requests) {
+        const section = document.createElement('section'), heading = document.createElement('h3'), body = document.createElement('div');
+        heading.textContent = `สถานที่ปฏิบัติงาน · ${request.company_name} · ${request.work_start_date || 'ไม่ระบุ'} – ${request.work_end_date || 'ไม่ระบุ'}`;
+        section.append(heading, body); renderWorkLocation(body, request.work_location); $('supervisionAppointments').append(section);
+      }
       if ($("teacherNoAppointments")) $("teacherNoAppointments").hidden = result.appointments.length > 0;
       for (const row of result.appointments) {
         const card = element(document, "article", "", "supervision-card"), body = document.createElement("div"); renderAppointment(body, row); card.append(body);

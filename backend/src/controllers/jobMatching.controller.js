@@ -313,6 +313,7 @@ async function listPublishedJobs(req, res) {
     const page = /^\d+$/.test(req.query.page || "") ? Math.min(1000, Math.max(1, Number(req.query.page))) : 1;
     const limit = 12;
     const conditions = [publishedJobWhere(), ...jobSearchConditions(req.query)];
+    if (req.query.company_id !== undefined) conditions.push({ company_id: require('../validators/roleWorkflow.validator').uuid(req.query.company_id, 'company_id') });
     const result = await JobPosting.findAndCountAll({
       where: { [Op.and]: conditions },
       attributes: ["id", "title", "company_id", "description", "category", "quota", "compensation_text", "work_days_per_week"],
@@ -324,7 +325,7 @@ async function listPublishedJobs(req, res) {
     const jobs = enrichMatches(result.rows.map((job) => ({ job_posting_id: job.id })), result.rows);
     return res.json({ jobs, page, limit, total: result.count });
   } catch (error) {
-    if (error.code === "JOB_FILTER_INVALID") return res.status(400).json({ message: error.message, code: error.code });
+    if (error.code === "JOB_FILTER_INVALID" || error.status === 400) return res.status(400).json({ message: error.message, code: 'JOB_FILTER_INVALID' });
     return res.status(500).json({ message: "ไม่สามารถค้นหาประกาศงานได้ กรุณาลองใหม่" });
   }
 }

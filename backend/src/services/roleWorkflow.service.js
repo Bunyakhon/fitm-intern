@@ -322,66 +322,11 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       ],
       order: [["id", "ASC"]],
     });
-    const reviews = await m.JobPostingReview.findAll({
-      where: { job_posting_id: id },
-      order: [["created_at", "ASC"]],
-    });
+    const reviews = await require('./jobReview.service').reviewHistory(m, id);
     return { job, jobs, reviews };
   }
-  async function reviewJob(staffId, id, decision, body) {
-    uuid(id);
-    const reason = decisionPayload(body, decision);
-    if (!["approve", "reject"].includes(decision))
-      throw new WorkflowError("Unsupported review decision");
-    return m.sequelize.transaction(async (transaction) => {
-      await actor(
-        "department_staff",
-        staffId,
-        transaction,
-        transaction.LOCK.SHARE,
-      );
-      const job = await m.JobPosting.findByPk(id, {
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      });
-      if (!job) throw new WorkflowError("Job posting was not found", 404);
-      if (
-        job.status !== "pending_review" ||
-        (job.expires_at && job.expires_at <= new Date())
-      )
-        throw new WorkflowError("Job is no longer eligible for review", 409);
-      const submission = await m.JobSubmission.findByPk(job.submission_id, {
-        transaction,
-      });
-      if (!submission || submission.verification_status !== "verified")
-        throw new WorkflowError(
-          "Submission email must be verified before review",
-          409,
-        );
-      const now = new Date();
-      const status = decision === "approve" ? "published" : "rejected";
-      await job.update(
-        {
-          status,
-          reviewed_at: now,
-          published_at: decision === "approve" ? now : null,
-          rejection_reason: decision === "reject" ? reason : null,
-        },
-        { transaction },
-      );
-      const review = await m.JobPostingReview.create(
-        {
-          job_posting_id: id,
-          department_staff_id: staffId,
-          from_status: "pending_review",
-          to_status: status,
-          decision,
-          reason,
-        },
-        { transaction },
-      );
-      return { job, review };
-    });
+  async function reviewJob(claims, id, decision, body) {
+    return require('./jobReview.service').createJobReviewService(m).review({ role: 'department_staff', claims }, id, decision, body);
   }
   async function listTeachers(headId, query = {}) {
     object(query, ['q', 'major', 'majorState', 'status', 'department', 'limit', 'offset', 'page', 'pageSize'], { empty: true });

@@ -1,8 +1,8 @@
 const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
 const PERMISSIONS = Object.freeze({
   'companies.read': 'อ่านทะเบียนบริษัทและประกาศงาน F05',
-  'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัท F05 (ต้องมี companies.read เพื่อใช้ Workspace)',
-  'job-postings.review': 'พิจารณาประกาศ F05 (ยังรอ Review Actor Schema ที่อนุมัติ)',
+  'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัท F05 และตรวจความคิดเห็นขอเผยแพร่ S19 (ใช้ Workspace ร่วมกับ companies.read)',
+  'job-postings.review': 'พิจารณาประกาศ F05 ด้วยผู้กระทำจริง',
   'coop-search.read': 'ค้นหาข้อมูลสหกิจศึกษา T03 ในขอบเขตระบบ',
   'topic-exams.manage': 'จัดการเอกสารและตารางสอบหัวข้อโครงการ CO-09',
   'overview.read': 'ดูภาพรวมระบบ', 'accounts.read': 'ดูข้อมูลบัญชีพื้นฐาน',

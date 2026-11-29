@@ -61,7 +61,7 @@ function fixture({ development = false, expireDuringLock = false } = {}) {
     sequelize: { ...database, async transaction() { return transaction; } },
   };
   const auth = isolated('services/unifiedAuth.service.js', Object.fromEntries([
-    './teacherAuth.service', './staffAuth.service', './superAdminAuth.service', './adminAccountAccess.service', './teacherAdminGrant.service',
+    './teacherAuth.service', './staffAuth.service', './superAdminAuth.service', './adminAccountAccess.service', './teacherAdminGrant.service', './teacherPassword.policy',
   ].map(name => [name, {}])));
   const controller = isolated('controllers/coopRequest.controller.js', {
     '../models': models, '../services/internthDevelopmentData': data, '../services/jobEligibility': policy,
@@ -150,8 +150,8 @@ test('field provenance distinguishes missing, synthetic, unverified and exact so
 });
 
 const filters = require('../src/services/jobSearchFilters');
-test('search filters use 5 stored categories, 16 specializations and parameterized AND conditions', () => {
-  assert.equal(filters.CATEGORIES.length, 5); assert.equal(Object.keys(filters.SPECIALIZATIONS).length, 16);
+test('search filters preserve current and legacy categories, 16 specializations and parameterized AND conditions', () => {
+  assert.deepEqual(filters.CATEGORIES, require('../src/constants/jobCategories').READABLE_JOB_CATEGORIES); assert.equal(Object.keys(filters.SPECIALIZATIONS).length, 16);
   const conditions = filters.jobSearchConditions({ q: '100%_', category: 'information_technology', specialization: 'network', province: 'จ. กรุงเทพมหานคร' });
   assert.equal(conditions.length, 4); assert.equal(conditions[0][Op.or][0].title[Op.iLike], '%100\\%\\_%');
   assert.equal(conditions[1].category, 'information_technology'); assert.equal(conditions[2][Op.or][0].title[Op.iRegexp], filters.specializationPattern('network'));

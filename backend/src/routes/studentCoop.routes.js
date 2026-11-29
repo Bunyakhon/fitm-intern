@@ -12,6 +12,7 @@ function createStudentCoopRouter({ models = require("../models"), storage, authe
   const service = createStudentCoopProjectService(models, storage);
   const router = express.Router();
   router.use(authenticate);
+  require('./studentCompany.routes').mountStudentPlacementRoutes(router, models);
   const evaluation = createCompanyEvaluationController(createCompanyEvaluationService(models));
   router.get("/company-evaluation", evaluation.read);
   router.put("/company-evaluation", evaluation.save);

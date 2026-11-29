@@ -1,7 +1,6 @@
--- NOT APPROVED / NOT APPLIED. Review the design and preflight first.
--- Deploy coordinated model/integrity/consumer changes in a separately approved task.
--- This proposal alone does NOT enable Admin review. Do not run db:init afterward
--- with the current (Staff-only) model integrity definitions.
+-- Final Activation authorized 29 November 2026. Fresh local preflight required.
+-- Coordinated genuine-actor source/models/integrity/consumers are required.
+-- No db:init, force sync, data reset or external target.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='60s';

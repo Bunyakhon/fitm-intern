@@ -866,6 +866,7 @@ module.exports = {
     }
   ]
 };
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./week2Integrity')[key]);
 // Additive Application Super Admin contracts; no startup schema mutation.
 // Profile relation checks derive from the same source as its Sequelize model.
 for (const [name, expression] of Object.entries(require('../models/studentProfileAggregate.schema').tables.student_close_friends.checks)) {

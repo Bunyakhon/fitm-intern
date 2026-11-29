@@ -12,6 +12,7 @@ module.exports = (sequelize) => {
         as: "staff",
         onDelete: "RESTRICT",
       });
+      JobPostingReview.belongsTo(models.SuperAdmin, { foreignKey: 'super_admin_id', as: 'superAdmin', onDelete: 'RESTRICT', onUpdate: 'CASCADE' });
     }
   }
   JobPostingReview.init(
@@ -22,7 +23,8 @@ module.exports = (sequelize) => {
         primaryKey: true,
       },
       job_posting_id: { type: DataTypes.UUID, allowNull: false },
-      department_staff_id: { type: DataTypes.UUID, allowNull: false },
+      department_staff_id: { type: DataTypes.UUID, allowNull: true },
+      super_admin_id: { type: DataTypes.UUID, allowNull: true },
       from_status: { type: DataTypes.STRING(32), allowNull: false },
       to_status: { type: DataTypes.STRING(32), allowNull: false },
       decision: { type: DataTypes.STRING(16), allowNull: false },
@@ -35,6 +37,7 @@ module.exports = (sequelize) => {
       underscored: true,
       timestamps: true,
       updatedAt: false,
+      validate: { exactlyOneActor() { if (Boolean(this.department_staff_id) === Boolean(this.super_admin_id)) throw Error('Exactly one genuine review actor is required'); } },
     },
   );
   return JobPostingReview;

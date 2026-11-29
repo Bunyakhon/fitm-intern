@@ -55,7 +55,7 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
     jobDetail: handler((req) => service.jobDetail(req.user.id, req.params.id)),
     reviewJob: (decision) =>
       handler((req) =>
-        service.reviewJob(req.user.id, req.params.id, decision, req.body),
+        service.reviewJob(req.user, req.params.id, decision, req.body),
       ),
     listTeachers: privateRead((req) =>
       service.listTeachers(req.user.id, req.query),

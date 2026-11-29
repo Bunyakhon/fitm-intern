@@ -3,6 +3,9 @@ import { mountStaffTeacherActions } from './staffTeacherActions.js';
 import { mountRecruitAddressSearch, isRecruitAddressPath } from './recruitProvince.js';
 import { populateJobCategorySelect, jobCategoryLabel } from '../data/jobCategories.js';
 import { showToast, showConfirmModal } from '../ui/feedback.js';
+import { renderWorkLocation } from './workLocationView.js';
+import {mountRecommendationModeration} from './recommendationModeration.js';
+import {renderRecommendationSummary,mountPublishedRecommendations} from './recommendationView.js';
 
 let instance = 0;
 export function mountCompanyDirectory({ root, request, getToken, role = 'department_staff', canManage = () => true, onUnauthorized = () => {} }) {
@@ -10,7 +13,7 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
   const prefix = `f05-${++instance}`, token = getToken(), live = () => !disposed && !!token && getToken() === token;
   const lifecycle = new AbortController();
   let disposed = false, serial = 0, detailSerial = 0, busy = false, active = false, tab = 'companies', page = 1, dirtyConfirmation = null;
-  let applied = {}, data = null, address = null;
+  let applied = {}, data = null, address = null, moderationView = null;
   root.classList.add('coop-workspace'); root.replaceChildren(node('h1', 'จัดการสถานประกอบการ'), node('p', 'บริหารทะเบียนบริษัทและพิจารณาประกาศรับสมัครงาน'));
   const summary = node('div', undefined, 'coop-workspace-summary'), tabs = node('div', undefined, 'coop-workspace-tabs');
   const form = node('form', undefined, 'coop-workspace-filters'), results = node('div'), message = node('p'), pagination = node('div', undefined, 'coop-workspace-pager');
@@ -27,12 +30,13 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
   const actions = mountStaffTeacherActions({ document, target, getToken, id: `${prefix}-actions`, className: 'coop-action-menu',
     available: () => active && live() && !busy && !dialog.isOpen, onError: error => failure(error) });
   const tabButtons = new Map();
-  for (const [value, label] of [['companies', 'ข้อมูลสถานประกอบการ'], ['jobs', 'ประกาศรับสมัครงาน']]) {
+  for (const [value, label] of [['companies', 'ข้อมูลสถานประกอบการ'], ['jobs', 'ประกาศรับสมัครงาน'], ...(canManage() ? [['recommendations','ความคิดเห็นนักศึกษา']] : [])]) {
     const b = button(label, () => { if (busy) return; tab = value; page = 1; applied = {}; syncTabs(); load(); });
     b.setAttribute('role', 'tab'); tabButtons.set(value, b); tabs.append(b);
   }
   tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'ข้อมูลสถานประกอบการและประกาศ');
   function syncTabs() {
+    form.hidden = tab === 'recommendations';
     for (const [value, b] of tabButtons) b.setAttribute('aria-selected', String(value === tab));
     verified.parentElement.hidden = tab !== 'companies'; status.parentElement.hidden = category.parentElement.hidden = tab !== 'jobs';
     add.hidden = tab !== 'companies' || !canManage();
@@ -52,6 +56,12 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
   function badge(value) { const b = node('span', jobStatuses[value] || value, 'coop-workspace-status'); b.dataset.status = value; return b; }
   async function load() {
     if (!active || !live() || busy) return;
+    if(tab==='recommendations'){
+      summary.replaceChildren();pagination.replaceChildren();message.textContent='';
+      if(!moderationView){results.replaceChildren();moderationView=mountRecommendationModeration({root:results,request:api,dialog,live:()=>live()&&active&&tab==='recommendations',onError:error=>{if([401,403].includes(error.status))failure(error);}});}
+      return moderationView.load();
+    }
+    moderationView?.dispose();moderationView=null;
     busy = true; const ticket = ++serial; actions.close(); data = null; controls(); results.replaceChildren(); pagination.replaceChildren(); retry.hidden = true;
     message.textContent = 'กำลังโหลดข้อมูล...'; message.setAttribute('role', 'status');
     summary.replaceChildren(node('p', 'กำลังโหลดภาพรวม...'));
@@ -88,9 +98,11 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
     try {
       const value = await api(`/${id}`); if (!live() || ticket !== detailSerial || !dialog.isOpen) return;
       dialog.message.textContent = ''; const nav = node('div', undefined, 'coop-workspace-tabs'), body = node('div'); dialog.body.append(nav, body);
+      if(value.recommendations){const summary=node('section');renderRecommendationSummary(summary,value.recommendations);dialog.body.append(summary);}
       let subSerial = 0;
       async function drawTab(which, currentPage = 1) {
         const sub = ++subSerial; body.replaceChildren(node('p', 'กำลังโหลด...'));
+        if(which==='recommendations'){body.replaceChildren();mountPublishedRecommendations({root:body,request:api,path:`/${id}/recommendations`,live:()=>live()&&ticket===detailSerial&&sub===subSerial&&dialog.isOpen});return;}
         for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which));
         if (which === 'info') {
           const c = value.company; body.replaceChildren(); grid(body, [['ชื่อบริษัท', c.name], ['อีเมล', c.email], ['โทรศัพท์', c.phone], ['ที่อยู่', [c.addressNo, c.moo, c.subdistrict, c.district, c.province].filter(Boolean).join(' ')],
@@ -102,11 +114,14 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
           body.replaceChildren();
           if (!result.items.length) body.append(node('p', which === 'students' ? 'ไม่มีคำร้องที่เชื่อมด้วย Company ID ในขอบเขตสิทธิ์' : 'ไม่มีประกาศ'));
           else if (which === 'jobs') table(body, ['ตำแหน่ง', 'หมวดหมู่', 'จำนวนรับ', 'ค่าตอบแทน', 'วัน/สัปดาห์', 'รูปแบบงาน', 'สถานะ', 'วันที่ส่ง', 'รายละเอียด'], result.items.map(row => [row.title, jobCategoryLabel(row.category), String(row.quota), row.compensation_text, String(row.work_days_per_week), row.work_modes, badge(row.status), dateText(row.created_at), button('ดูรายละเอียด', () => openJob(row.id, opener))]), 'ประกาศของบริษัท');
-          else table(body, ['รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สาขา', 'ปี/ภาคเรียน', 'ตำแหน่ง', 'สถานะ'], result.items.map(row => [row.student_id, `${row.first_name} ${row.last_name}`, row.major, row.academic_year ? `${row.academic_year} / ${row.semester}` : 'ไม่ระบุ', row.job_title, coopStatuses[row.status]]), 'คำร้องนักศึกษาที่เชื่อมกับบริษัท');
+          else table(body, ['รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สาขา', 'ปี/ภาคเรียน', 'ตำแหน่ง', 'สถานะ', 'สถานที่ปฏิบัติงาน'], result.items.map(row => {
+            const location = node('div'); renderWorkLocation(location, row.work_location);
+            return [row.student_id, `${row.first_name} ${row.last_name}`, row.major, row.academic_year ? `${row.academic_year} / ${row.semester}` : 'ไม่ระบุ', row.job_title, coopStatuses[row.status], location];
+          }), 'คำร้องนักศึกษาที่เชื่อมกับบริษัท');
           const pages = node('div', undefined, 'coop-workspace-pager'); body.append(pages); pager(pages, result, next => drawTab(which, next));
         } catch (error) { if (ticket === detailSerial && sub === subSerial) { body.replaceChildren(); failure(error, body); body.append(button('ลองโหลดอีกครั้ง', () => drawTab(which, currentPage))); } }
       }
-      for (const [key, label] of [['info', 'ข้อมูลทั่วไป'], ['jobs', 'ประกาศงาน'], ['students', 'นักศึกษาสหกิจ']]) { const b = button(label, () => drawTab(key)); b.dataset.tab = key; nav.append(b); }
+      for (const [key, label] of [['info', 'ข้อมูลทั่วไป'], ['jobs', 'ประกาศงาน'], ['students', 'นักศึกษาสหกิจ'], ['recommendations','ความคิดเห็นที่เผยแพร่']]) { const b = button(label, () => drawTab(key)); b.dataset.tab = key; nav.append(b); }
       dialog.footer.append(button('ปิด', () => dialog.close())); if (canManage()) dialog.footer.append(button('แก้ไขข้อมูล', () => editCompany(value.company, opener), true));
       await drawTab(selected);
     } catch (error) { if (ticket === detailSerial) failure(error, dialog.message); }
@@ -161,10 +176,10 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
       if (!siblings.length) dialog.body.append(node('p', 'ไม่มีประกาศอื่นในชุดนี้'));
       for (const row of siblings) dialog.body.append(button(`${row.title} · ${jobStatuses[row.status]}`, () => openJob(row.id, opener)));
       dialog.body.append(node('h3', 'ประวัติการพิจารณา')); if (!value.reviews.length) dialog.body.append(node('p', 'ยังไม่มีประวัติการพิจารณา'));
-      for (const r of value.reviews) dialog.body.append(node('p', `${r.staff ? `${r.staff.first_name} ${r.staff.last_name}` : 'เจ้าหน้าที่'} · ${dateText(r.createdAt)} · ${r.decision === 'approve' ? 'อนุมัติ' : 'ไม่อนุมัติ'}${r.reason ? ` · ${r.reason}` : ''}`));
+      for (const r of value.reviews) dialog.body.append(node('p', `${r.actor_display_name || (r.staff ? `${r.staff.first_name} ${r.staff.last_name}` : 'เจ้าหน้าที่')} · ${r.actor_role === 'super_admin' ? 'ผู้ดูแลระบบ' : 'เจ้าหน้าที่'} · ${dateText(r.createdAt)} · ${r.decision === 'approve' ? 'อนุมัติ' : 'ไม่อนุมัติ'}${r.reason ? ` · ${r.reason}` : ''}`));
       if (value.review_notice) dialog.body.append(node('p', value.review_notice, 'coop-workspace-note'));
       dialog.footer.append(button('ปิด', () => dialog.close()));
-      if (value.can_review && role === 'department_staff') for (const [action, label] of [['reject', 'ไม่อนุมัติ'], ['publish', 'อนุมัติและเผยแพร่']]) {
+      if (value.can_review) for (const [action, label] of [['reject', 'ไม่อนุมัติ'], ['publish', 'อนุมัติและเผยแพร่']]) {
         const b = button(label, () => {
           if (dialog.busy || dirtyConfirmation) return;
           dirtyConfirmation = showConfirmModal({ title: label, message: `${label}ประกาศ ${j.title}`, parentModal: dialog.parent,
@@ -188,10 +203,10 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
   form.addEventListener('submit', event => { event.preventDefault(); apply(); });
   for (const control of [province, verified, status, category]) control.addEventListener('change', apply);
   target.addEventListener('beforeunload', event => { if (dialog.dirty || dialog.busy) { event.preventDefault(); event.returnValue = ''; } }, { signal: lifecycle.signal });
-  function reset() { ++serial; ++detailSerial; disposed = true; active = false; busy = false; data = null; lifecycle.abort(); dirtyConfirmation?.(); dirtyConfirmation = null; address?.dispose(); address = null; dialog.dispose(); actions.dispose(); root.replaceChildren(); }
+  function reset() { ++serial; ++detailSerial; disposed = true; active = false; busy = false; data = null; moderationView?.dispose();moderationView=null; lifecycle.abort(); dirtyConfirmation?.(); dirtyConfirmation = null; address?.dispose(); address = null; dialog.dispose(); actions.dispose(); root.replaceChildren(); }
   syncTabs(); controls();
   return { load, dispose: reset, canLeave: () => !dialog.isOpen && !dialog.busy,
-    setActive(value, jobs = false) { if (!live()) return; active = value; if (!value) { ++serial; busy = false; data = null; results.replaceChildren(); summary.replaceChildren(); pagination.replaceChildren(); actions.close(); return; }
+    setActive(value, jobs = false) { if (!live()) return; active = value; if (!value) { ++serial; busy = false; data = null; moderationView?.dispose();moderationView=null;results.replaceChildren(); summary.replaceChildren(); pagination.replaceChildren(); actions.close(); return; }
       if (jobs && tab !== 'jobs') { tab = 'jobs'; page = 1; syncTabs(); } load(); },
   };
 }

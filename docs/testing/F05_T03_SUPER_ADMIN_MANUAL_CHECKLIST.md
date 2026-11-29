@@ -1,14 +1,12 @@
-# F05 + T03 + Super Admin — Manual Acceptance
+# F05 + T03 + Super Admin — Final Activation Acceptance
 
-อัปเดต 29 พฤศจิกายน 2026 (Asia/Bangkok). ที่มา: MASTER TASK ของผู้ใช้รอบนี้.
+อัปเดต 29 พฤศจิกายน 2026 (Asia/Bangkok). MASTER TASK WEEK 2 FINAL ACTIVATION อนุญาต Testing/Migration รอบนี้ชัดเจน แทนข้อจำกัดเดิมเฉพาะงานนี้. **ห้ามถือ 78 Manual Cases เป็น PASS จาก Source/Fixtures.** ผลรายกรณีและ Dependencies อยู่ใน [Final Activation Report](WEEK2_FINAL_ACTIVATION_REPORT_2026-11-29.md).
 
-**Tests: NOT RUN — USER-OWNED TESTING.** ทุกกรณีด้านล่าง **NOT TESTED — PENDING USER RESULTS**. ไม่มีผลทดสอบจาก Codex.
+F05 Review Actor Schema ติดตั้งจริงแล้ว พร้อม Shared Staff/Admin Review, Genuine Actor/Audit และ Source UI. SA-07/08/09 ไม่ติดข้อจำกัด Schema เดิมแล้ว แต่ยังต้องใช้บัญชีที่ได้รับสิทธิ์และ Eligible Job สำหรับ Runtime Acceptance. ไม่ Auto Grant, ไม่ปลอม Actor, ไม่เปลี่ยน Production Guard.
 
-**ข้อจำกัด Implementation ที่ต้องแยกจากผลทดสอบ:** SA-07/SA-08 และส่วน Super Admin Actor ของ SA-09 ยังไม่เปิดใช้งาน เพราะรออนุมัติ Review Actor Schema/Source Integration. การอนุมัติ/ปฏิเสธโดย Staff ใช้ Transaction/Row Lock/JobPostingReview เดิม. ห้ามนับส่วนนี้เป็น Super Admin Integration ที่เสร็จสมบูรณ์.
+Permissions: companies.read สำหรับ F05 Read, companies.manage สำหรับ Company Create/Edit และ S19 Moderation, job-postings.review สำหรับ Admin Job Review, coop-search.read สำหรับ T03. Staff ใช้ Active Account/Scope เดิม. บัญชี/ข้อมูลจริงและ Browser Acceptance ที่ยังไม่มีหลักฐานให้คง NOT RUN หรือ BLOCKED ตาม Report.
 
-ก่อนตรวจ F05/T03 ของ Super Admin ให้ใช้บัญชี Development ที่ Active และได้รับ Permission ผ่าน Workflow เดิมโดยผู้มีสิทธิ์: companies.read, companies.manage และ coop-search.read ตามงานที่จะตรวจ. job-postings.review ไม่เปิด Review จนแก้ Blocker; ไม่ Auto Grant ให้บัญชีจริง. เก็บ Development-only Guard เดิม.
-
-ตรวจเพิ่มเติมร่วมกับรายการที่ได้รับมอบหมาย: Legacy #staffJobs เปิด Tab ประกาศ, O02/F05 แก้บริษัทพร้อมกันต้องได้ Conflict โดยไม่ทับข้อมูล, Summary แยกนักศึกษาไม่ซ้ำจากจำนวนคำร้อง/รอบในผลค้นหา, Historical Snapshot ไม่รวมด้วยชื่อ, Address เก่าที่ไม่ตรง Dataset ต้องไม่ถูกล้าง, Stale Response/Workspace Switch/Logout/BFCache ไม่แสดงข้อมูล Scope เดิม และ Responsive 1280/390/320 px.
+78 Cases เดิมคงไว้; เพิ่ม 20 Activation Cases ใน Checklist S16/S20/S19 ชุดแยก รวม Manual Cases 203. รายการด้านล่างไม่ใช่ผลของ Automated Tests. ประวัติการพัก Phase 1 และห้ามทดสอบเดิมอยู่ใน Previous Handoff และถูกแทนที่เฉพาะ Task นี้.
 
 ---
 # PART F — MANUAL ACCEPTANCE CHECKLIST
@@ -109,7 +107,7 @@ Acceptance Status ทั้งหมด:
 
 NOT TESTED — PENDING USER RESULTS
 
-ห้าม Codex ระบุ PASS/FAIL เอง
+ผลตรวจจริงต้องแยกประเภทหลักฐานและบันทึกใน Final Activation Report; ห้ามสร้างผลจากสิ่งที่ยังไม่รัน
 
 ---
 

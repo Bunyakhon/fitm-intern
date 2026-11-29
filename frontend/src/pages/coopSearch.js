@@ -1,7 +1,9 @@
 import { workspaceUi, coopStatuses } from './coopWorkspaceUi.js';
 import { mountTeacherSearchToolbar } from './teacherSearchToolbar.js';
 import { mountTeacherListView } from './teacherListView.js';
-import { academicPeriodText, studentIdentity } from './teacherListPresentation.js';
+import { academicPeriodText, studentIdentity } from './teacherListView.js';
+import { renderWorkLocation } from './workLocationView.js';
+import {renderRecommendationSummary,mountPublishedRecommendations} from './recommendationView.js';
 
 let instance = 0;
 export function mountCoopSearch({ root, request, getToken, onUnauthorized = () => {} }) {
@@ -80,8 +82,8 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
       const sections = { general: [['รหัสนักศึกษา', s.student_id], ['ชื่อ-นามสกุล', `${s.first_name} ${s.last_name}`], ['สาขา', s.major], ['ที่ปรึกษาชั้นเรียน', s.class_advisor], ['ที่ปรึกษาโครงการ/นิเทศ', s.project_advisor]],
         company: [['ชื่อบริษัทปัจจุบัน', s.company_name], ['ชื่อบริษัทตามคำร้อง', s.snapshot_company_name], ['จังหวัด', s.province], ['โทรศัพท์', s.company_phone], ['อีเมล', s.company_email], ['ที่อยู่', s.company_address], ['ตำแหน่ง', s.job_title]],
         placement: [['ปี/ภาคเรียน', period(s)], ['สถานะ', coopStatuses[s.status]], ['ช่วงปฏิบัติงาน', s.work_start_date && s.work_end_date ? `${s.work_start_date} – ${s.work_end_date}` : null]] };
-      function show(which) { body.replaceChildren(); grid(body, sections[which]); for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which)); }
-      for (const [key, label] of [['general', 'ข้อมูลทั่วไป'], ['company', 'สถานประกอบการ'], ['placement', 'ข้อมูลการฝึกงาน']]) { const b = button(label, () => show(key)); b.dataset.tab = key; nav.append(b); }
+      function show(which) { body.replaceChildren(); if (which === 'location') renderWorkLocation(body, result.work_location); else grid(body, sections[which]); for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which)); }
+      for (const [key, label] of [['general', 'ข้อมูลทั่วไป'], ['company', 'สถานประกอบการ'], ['placement', 'ข้อมูลการฝึกงาน'], ['location', 'สถานที่ปฏิบัติงาน']]) { const b = button(label, () => show(key)); b.dataset.tab = key; nav.append(b); }
       show('general'); dialog.body.append(node('p', result.notice, 'coop-workspace-note'));
       if (s.company_key) dialog.footer.append(button('ดูข้อมูลสถานประกอบการ', () => openCompany(s.company_key, opener)));
       dialog.footer.append(button('ปิด', () => dialog.close()));
@@ -98,6 +100,8 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
         dialog.body.replaceChildren(dialog.message); dialog.message.textContent = ''; dialog.footer.replaceChildren();
         const c = result.company; grid(dialog.body, [['สถานประกอบการ', c.company_name], ['จังหวัด', c.province], ['โทรศัพท์', c.company_phone], ['อีเมล', c.company_email], ['ที่อยู่', c.company_address]]);
         dialog.body.append(node('p', result.notice, 'coop-workspace-note'));
+        if (result.recommendations) {const summary=node('section');renderRecommendationSummary(summary,result.recommendations);dialog.body.append(summary);
+          if(c.company_id)dialog.body.append(button('อ่านความคิดเห็นที่เผยแพร่',()=>{dialog.body.replaceChildren();const published=node('section');dialog.body.append(published);mountPublishedRecommendations({root:published,request:api,path:`/companies/${encodeURIComponent(key)}/recommendations`,live:()=>live()&&ticket===detailSerial&&dialog.isOpen});}));}
         table(dialog.body, ['รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'ปี/ภาคเรียน', 'ตำแหน่ง', 'ช่วงปฏิบัติงาน', 'สถานะ', 'รายละเอียด'], result.items.map(s => [s.student_id, `${s.first_name} ${s.last_name}`, period(s), s.job_title, s.work_start_date ? `${s.work_start_date} – ${s.work_end_date}` : null, coopStatuses[s.status], button('ดูรายละเอียด', () => openStudent(s, opener))]), 'นักศึกษาตามขอบเขตสิทธิ์');
         const p = node('div', undefined, 'coop-workspace-pager'); dialog.body.append(p); pager(p, result, next => roster(next)); dialog.footer.append(button('ปิด', () => dialog.close()));
       } catch (error) { if (ticket === detailSerial && sub === subSerial) { failure(error, dialog.message); dialog.footer.replaceChildren(button('ลองโหลดอีกครั้ง', () => roster(currentPage))); } }

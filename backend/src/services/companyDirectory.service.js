@@ -68,10 +68,12 @@ function createCompanyDirectoryService(m) {
     if (!row) throw new WorkflowError('ไม่พบสถานประกอบการ', 404);
     return row;
   }
-  function detail(context, id) {
-    return read(context, async tx => ({ company: companyView(await company(tx, id)),
+  async function detail(context, id) {
+    const result = await read(context, async tx => ({ company: companyView(await company(tx, id)),
       job_count: await m.JobPosting.count({ where: { company_id: id }, transaction: tx }),
       relation_notice: 'แสดงนักศึกษาเฉพาะคำร้องที่มี Company ID จริง ข้อมูลตามคำร้องเป็นประวัติและไม่ถูกแก้ไขย้อนหลัง' }));
+    result.recommendations = await require('./companyRecommendation.service').recommendationAvailability(m, id);
+    await authorizeWorkspace(m, context, 'companies.read'); return result;
   }
   async function write(context, id, input) {
     object(input, id ? ['company', 'version'] : ['company']);
@@ -122,24 +124,28 @@ function createCompanyDirectoryService(m) {
       if (!job) throw new WorkflowError('ไม่พบประกาศ', 404);
       const submission = await m.JobSubmission.findByPk(job.submission_id, { attributes: ['verification_status', 'verified_at', 'submitted_at'], transaction: tx });
       const workModes = await m.JobPostingWorkMode.findAll({ where: { job_posting_id: id }, attributes: ['mode'], transaction: tx });
-      const reviews = await m.JobPostingReview.findAll({ where: { job_posting_id: id }, attributes: ['department_staff_id', 'decision', 'reason', 'from_status', 'to_status', 'createdAt'],
-        include: [{ model: m.DepartmentStaff, as: 'staff', attributes: ['first_name', 'last_name'] }], order: [['created_at', 'ASC'], ['id', 'ASC']], transaction: tx });
+      const reviews = await require('./jobReview.service').reviewHistory(m, id, tx);
       const jobs = await m.JobPosting.findAll({ where: { submission_id: job.submission_id }, attributes: ['id', 'title', 'status'], order: [['id', 'ASC']], transaction: tx });
       return { job, jobs, company: companyView(await company(tx, job.company_id)), submission, workModes, reviews,
-        can_review: context.role === 'department_staff' && submission?.verification_status === 'verified' && job.status === 'pending_review' && (!job.expires_at || new Date(job.expires_at) > new Date()),
-        review_notice: context.role === 'super_admin' ? 'การพิจารณาประกาศด้วยบัญชีผู้ดูแลยังไม่เปิดใช้งาน กรุณาให้เจ้าหน้าที่พิจารณาตามขั้นตอนเดิม' : null };
+        can_review: await require('./jobReview.service').jobReviewReady(m, tx) && (context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'job-postings.review')) && submission?.verification_status === 'verified' && job.status === 'pending_review' && (!job.expires_at || new Date(job.expires_at) > new Date()),
+        review_notice: null };
     });
   }
-  function students(context, id, query = {}) {
+  async function students(context, id, query = {}) {
     object(query, ['page'], { empty: true });
     const f = directoryQuery(query);
-    return read(context, async tx => {
+    const result = await read(context, async tx => {
       await company(tx, id);
       return paged(`SELECT r.id,r.company_name,r.company_province,r.status,r.work_start_date,r.work_end_date,r.submitted_at created_at,
         s.student_id,s.first_name,s.last_name,s.major,p.academic_year,p.semester,j.title job_title
         FROM coop_requests r JOIN students s ON s.id=r.student_id LEFT JOIN coop_academic_periods p ON p.id=r.academic_period_id
         LEFT JOIN job_postings j ON j.id=r.job_posting_id WHERE r.company_id=$id AND s.track='co_op'`, { id: uuid(id) }, f.page, tx);
     });
+    const { optionalWorkLocations, workLocationProjection } = require('./workLocation.service');
+    const batch = await optionalWorkLocations(m, result.items.map(row => row.id));
+    result.items = result.items.map(row => ({ ...row, work_location: workLocationProjection(batch, row.id) }));
+    await authorizeWorkspace(m, context, 'companies.read');
+    return result;
   }
   return { list, summary, detail, create: (c, b) => write(c, null, b), update: write, jobs, jobDetail, students };
 }

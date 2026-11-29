@@ -1,4 +1,16 @@
-# F05 Review Actor — Design Proposal — 29 November 2026
+# F05 Review Actor — Final Activation — 29 November 2026
+
+**Current: explicitly authorized / SQL APPLIED / Active Source integrated.** Week 2 Final Activation replaces the prior paused/proposal-only status below for this task. Actual target PostgreSQL **16.15 / intern_system / public**, reached through the existing Compose loopback mapping, with no environment-file change. No db:init/reset/sync was run.
+
+Executed [preflight](F05_REVIEW_ACTOR_PREFLIGHT_2026-11-29.sql), [forward](F05_REVIEW_ACTOR_FORWARD_PROPOSAL_2026-11-29.sql) and [postflight](F05_REVIEW_ACTOR_POSTFLIGHT_2026-11-29.sql) in order. Forward COMMIT succeeded. Actual nullable UUID staff/admin fields, validated XOR/Admin FK, retained Staff/Job FKs/reason/transition checks and original indexes plus partial Admin index. Before/after review count **0/0**; invalid actors/orphans **0**. Original students/companies/jobs/requests counts **1/6/13/0** stayed unchanged through deployment and rolled-back TEMP tests. No real actor or review was seeded.
+
+`jobReview.service.js` is the single Staff/Admin transition transaction. Authenticated context resolves and locks the active genuine principal with live permissions before the job lock; status/expiry/verified submission checks remain. Job update + exactly-one JobPostingReview actor + mandatory AdminAuditLog commit or roll back together. Teacher-backed Admin membership uses the resolved SuperAdmin grant ID, never the Teacher ID. Staff controller now supplies claims; Workspace routers share the same service. Review History includes permitted actor role/display projection; O02 receives generic role labels without Admin account identity. Current development-only availability and permissions are preserved, with no grants.
+
+Active model/associations/schemaIntegrity/postgresIntegrity now include the expanded contract. Readiness checks column type/nullability, validated structural FKs/PK and canonical XOR before enabling review. Staff/Admin UI uses server `can_review`; `ADMIN_REVIEW_ACTOR_PENDING` is retired by implementation. Missing schema remains a feature-specific 503.
+
+Fixtures verify both actors, state guards, permission rejection, repeat review conflict and audit rollback. This is not real-account end-to-end acceptance; credentials/eligible job and browser validation remain dependencies. Docker API denied access, so explicit restart/container logs could not be inspected. Actual backend/frontend HTTP are reachable. [Final Report](../testing/WEEK2_FINAL_ACTIVATION_REPORT_2026-11-29.md) records evidence and limits. [Rollback](F05_REVIEW_ACTOR_ROLLBACK_PROPOSAL_2026-11-29.sql) was **not executed** and still refuses when Admin history exists. Production policy remains pending.
+
+## Previous proposal record (superseded status; retained history)
 
 Asia/Bangkok. **NOT APPROVED / NOT APPLIED. Tests: NOT RUN — USER-OWNED TESTING.**
 

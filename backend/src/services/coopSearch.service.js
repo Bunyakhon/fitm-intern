@@ -80,10 +80,10 @@ function createCoopSearchService(m) {
       (company_id IS NULL) historical_snapshot FROM placements WHERE company_key IS NOT NULL AND ${predicates}
       GROUP BY company_key,company_id,company_name,province`, bindings(context, f), tx, 'company_name,company_key'));
   }
-  function studentDetail(context, id, query = {}) {
+  async function studentDetail(context, id, query = {}) {
     uuid(id); object(query, ['request_id'], { empty: true });
     const request = query.request_id === undefined ? null : uuid(query.request_id);
-    return read(context, async tx => {
+    const result = await read(context, async tx => {
       const rows = await select(`${cte(context)} SELECT * FROM placements WHERE student_uuid=$student::uuid
         AND ($request::uuid IS NULL OR request_id=$request::uuid)
         ORDER BY academic_year DESC NULLS LAST,semester DESC NULLS LAST,submitted_at DESC NULLS LAST,request_id LIMIT 1`,
@@ -91,12 +91,16 @@ function createCoopSearchService(m) {
       if (!rows.length) throw new WorkflowError('ไม่พบข้อมูลในขอบเขตสิทธิ์', 404);
       return { student: rows[0], notice: rows[0].company_id ? 'ข้อมูลปัจจุบันของบริษัทแยกจากชื่อบริษัทตามคำร้องเดิม' : 'ข้อมูลบริษัทเป็น Historical Snapshot ของคำร้อง ไม่มีการรวมกับทะเบียนจากชื่อบริษัท' };
     });
+    const { optionalWorkLocations, workLocationProjection } = require('./workLocation.service');
+    result.work_location = workLocationProjection(await optionalWorkLocations(m, [result.student.request_id]), result.student.request_id);
+    await authorizeWorkspace(m, context, 'coop-search.read');
+    return result;
   }
-  function companyDetail(context, key, query = {}) {
+  async function companyDetail(context, key, query = {}) {
     if (typeof key !== 'string') throw new WorkflowError('รหัสสถานประกอบการไม่ถูกต้อง');
     uuid(key.startsWith('snapshot-') ? key.slice(9) : key);
     const f = searchFilters(query), bind = { ...bindings(context, f), key };
-    return read(context, async tx => {
+    const result = await read(context, async tx => {
       // Both the contact projection and roster use exactly the same scoped rows.
       const [company] = await select(`${cte(context)} SELECT company_key,company_id,company_name,province,company_email,company_phone,company_address
         FROM placements WHERE company_key=$key AND ${predicates} ORDER BY student_uuid,request_id LIMIT 1`, bind, tx);
@@ -104,6 +108,8 @@ function createCoopSearchService(m) {
       return { company, ...await page(context, f, `SELECT * FROM placements WHERE company_key=$key AND ${predicates}`, bind, tx, order(f)),
         notice: company.company_id ? 'รายชื่อนักศึกษาเฉพาะในขอบเขตสิทธิ์และตัวกรองนี้' : 'Historical Snapshot แยกตามคำร้อง ไม่รวมบริษัทจากชื่อที่ตรงกัน' };
     });
+    result.recommendations = result.company.company_id ? await require('./companyRecommendation.service').recommendationAvailability(m, result.company.company_id) : { state: 'historical_identity_unavailable', summary: null };
+    await authorizeWorkspace(m, context, 'coop-search.read'); return result;
   }
   return { summary, students, companies, studentDetail, companyDetail };
 }

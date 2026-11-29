@@ -4,7 +4,76 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
-## F05 / T03 / Super Admin Integration — 29 พฤศจิกายน 2026
+## Week 2 Final Activation — 29 พฤศจิกายน 2026
+
+**F05/S20/S19 Schema: APPLIED · Active Models/Readiness: พร้อม · Automated Tests: 80 ผ่าน · Frontend Build: ผ่านด้วย Native Config Loader · Full Runtime Acceptance: ยังไม่ครบ.** Task Final Activation อนุญาต Local DB/Migration/Testing ใหม่ แทนการพัก Phase 1/ข้อจำกัด Testing/Policy Pending ของรอบก่อนเฉพาะงานนี้ ไม่ได้ปิด Week 2 หรือเปลี่ยนนโยบายถาวรใน AGENTS.md.
+
+- F05 Staff/Admin ใช้ Shared Review Service: Active Genuine Principal/Live Permission → Job Lock → Pending/Expiry/Verified Submission Checks → Job Update + Exactly-one Staff/Admin Review + Admin Audit ใน Transaction เดียว. Models/Associations/Integrity/History Consumers/O02/UI รองรับแล้ว. Admin ต้องมี `job-postings.review`; ไม่ Fake Staff หรือ Auto Grant. Development Guard เดิมคงไว้.
+- S20 Active `CoopWorkLocation` Model เก็บหนึ่งสถานที่ต่อ Single Accepted Placement; Owner Save/Edit/Version/Request ID/Draft/URL Guards พร้อมใช้เมื่อมีข้อมูลจริง. T03/Supervision/F05/Admin อ่านตาม Scope เดิม ไม่มี Write แทน Student.
+- S19 Owner/Review Models รองรับบันทึกส่วนตัว หรือยินยอมส่งตรวจเพื่อเผยแพร่. Development Eligibility: Live co_op Owner, Canonical Company, in_progress, started_at <= now และ Bangkok work_start_date <= today <= work_end_date. Required Plain Text Reason <=2,000 Unicode Characters; Reject Unicode White_Space/BOM-only/Controls. หนึ่งความคิดเห็นต่อ Placement; แก้แถวเดิมระหว่างเข้าเงื่อนไข.
+- Consent Checkbox ไม่เลือกไว้ก่อนและไม่บังคับยินยอม. Private → Pending Review เมื่อยินยอม; Staff/Admin Approve/Reject โดยไม่แก้ความคิดเห็น. Approval ผูก Current Version/Audit Revision; การแก้ข้อความ/Choice/Consent ล้าง Approval เดิม. ถอน Consent ได้แม้พ้น Edit Windowและกลับ Private. Company UUID เก็บตอนสร้าง ไม่ Relink ตาม Request/ชื่อ; Relationship เปลี่ยนจะหยุด Publication.
+- F05 เพิ่ม Tab **ความคิดเห็นนักศึกษา**: Search/Status/Page 12/Detail/History/Decision. ใช้ `companies.manage` เดิม (Workspace ต้องมี `companies.read`) ไม่มี Capability/Grant ใหม่. Teacher อ่าน Published Information ตาม T03 Scope ไม่มี Moderation/Student Impersonation.
+- Public Summary/Reasons ใช้ Consent + Approved Current Revision + Approval Audit + Matching Company Identity/Placement Scope และ **อย่างน้อย 5 Distinct Students**. ต่ำกว่าเกณฑ์ไม่คืน Hidden Counts/Reasons; Choice Filter ตรวจ Threshold ซ้ำ. API ไม่มี Author/Opinion/Request/Moderator IDs. Company Cards อ่าน Batch เฉพาะบริษัทในหน้า; Matching Score/S12 คงเดิม.
+
+API Final Additions ต่อจากตารางเดิม:
+
+| Endpoint | สิทธิ์ / Contract |
+|---|---|
+| PUT `/api/student-coop/company-recommendation` | Owner; request_id/version/recommendation/reason/**publication_consent boolean** |
+| PUT `/api/student-coop/company-recommendation/consent` | Owner withdrawal; request_id/version; ไม่ต้องยังอยู่ใน Edit Window |
+| GET `/api/staff/companies/recommendations` / `/api/admin/f05/recommendations` | companies.manage; q/status/page; consented records only; Page 12 |
+| GET `…/recommendations/:id` | Authorized Moderator; minimal detail/revision/history |
+| POST `…/recommendations/:id/approve` หรือ `/reject` | companies.manage; expected version + rejection reason; genuine audit |
+| GET `/api/staff/companies/:id/recommendations` / `/api/admin/f05/:id/recommendations` | Published Set หลัง F05 Read Scope |
+| GET `/api/teachers/coop-search/companies/:key/recommendations` / `/api/admin/t03/companies/:key/recommendations` | Published Set หลัง T03 Scope; Historical Company ไม่มี ID ไม่ Relink |
+
+Execute จริงบน Local PostgreSQL16.15/intern_system/public: F05 → S20 → S19 สาม Transaction แยกกัน พร้อม Pre/Postflight; ตามด้วย S19 Unicode U+0085 CHECK Forward Fix อีก Transaction. ดู [F05 Design](docs/database/F05_REVIEW_ACTOR_DESIGN_2026-11-29.md), [S20 Design](docs/database/S20_WORK_LOCATION_DESIGN_2026-11-29.md), [S19 Design](docs/database/S19_COMPANY_RECOMMENDATION_DESIGN_2026-11-29.md). ไม่รัน SQL ซ้ำ ไม่ใช้ db:init/reset/sync. Rollback ไม่ได้ Execute และห้ามทำลาย Saved Data/Audit. Models ถูก Discovery ตามปกติ; Candidate Helper Reuse Models ไม่ Register ซ้ำ. Startup ไม่เปลี่ยน Schema.
+
+Readiness ทั้งสาม true; Model Columns/Defaults ตรง; Existing Students/Companies/Jobs/Requests/Reviews **1/6/13/0/0** คงเดิม และตารางใหม่ว่าง. Tests ใช้ In-memory/TEMP Fixtures ที่ Rollback ไม่มีข้อมูลจำลองใน Public Tables. คำสั่งที่อนุญาตเฉพาะงานนี้: Backend `node --test --test-isolation=none test/week2Activation.test.js test/companyJobFixes.test.js` (66 ผ่าน), Frontend `node --test --test-isolation=none test/jobMatching.test.js` (14 ผ่าน), Frontend `npm run build -- --configLoader native` (ผ่าน). Default Build ติด Vite Config Bundling/Child-process Permission; Native Loader เป็น CLI Option ไม่แก้ Configuration/Dependencies.
+
+Backend Health/Frontend HTTP 200; Protected APIs ไม่มี Token ตอบ 401. Docker API Permission Denied จึง Restart/ตรวจ Container Logs ไม่ได้; Headless Browser ไม่เปิด Debug Endpoint จึงยังไม่ตรวจ Responsive/Browser Acceptance. ไม่มี Credentials/Eligible Placement จริงสำหรับ Full Workflow (Requests=0). ดู [Final Activation Report](docs/testing/WEEK2_FINAL_ACTIVATION_REPORT_2026-11-29.md), [F05/T03 78 Cases](docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md), [Student/Integration 125 Cases](docs/testing/S16_S20_S19_INTEGRATION_MANUAL_CHECKLIST.md) รวม **203 Cases**. Fixtures ไม่ใช่ Runtime Acceptance ทั้งชุด.
+
+Pending: Account/Placement-dependent Acceptance, Multi-connection Concurrency, Browser/Session UI, Explicit Restart/Logs และ Production Admin Policy เดิม. F05 Actor/S20 Schema/S19 Development Policy ไม่ติด Proposal เดิมแล้ว. ไม่มี Commit/Push/PR/Tracker/Backup/Reset/Volume Deletion/Email Side Effects; ไม่เริ่ม Week 3. NEXT TASK: Await User Review of Week 2 Final Activation Report.
+
+## Previous S16 / S20 / S19 Delivery — 29 พฤศจิกายน 2026
+
+ส่วนถัดไปเป็นประวัติก่อน Final Activation; สถานะ Pending/Not Applied ที่ขัดกันถูกแทนที่ด้วยส่วนปัจจุบันด้านบน.
+
+**Source ของ S16 และ Candidate S20/S19 เพิ่มแล้ว · Database Schema Modified: NO · SQL Applied: NO · Tests: NOT RUN — USER-OWNED TESTING.** ยังไม่ตรวจรับหรือปิด Week 2. สถานะส่วนนี้แทน NEXT TASK เก่าที่ขัดกัน: Phase 1 F05 Review Actor พักไว้ และรอผู้ใช้/ChatGPT ตรวจข้อเสนอทั้งสามแยกกัน.
+
+นักศึกษาสหกิจศึกษาใช้เมนูค้นหาสถานประกอบการเดิม `panel-job-matching` มี 3 Tabs: งานแนะนำสำหรับคุณ (Default เดิม), ค้นหาสถานประกอบการ และประกาศรับสมัครงาน. เก็บ Matching DOM/ผล/คะแนน/อันดับและปุ่มวิเคราะห์เดิม ไม่วิเคราะห์ซ้ำเมื่อเปลี่ยน Tab. Directory ใหม่แสดงหนึ่งรายการต่อ Company UUID ค้นชื่อ/จังหวัด/ชื่องาน กรองจังหวัด/หมวดหมู่/เปิดรับ และ Server Pagination 12 พร้อม Summary จริงแยก Filtered Count. Count/List ใช้ Visibility ของ Eligible Published Jobs ที่ยังไม่หมดอายุและ Development Guard เดิม; **all/open จึงใช้ขอบเขตเดียวกัน**. ไม่เผยแพร่ทะเบียนภายในหรือบริษัทไม่มีประกาศจนกว่าจะมีนโยบาย. จำนวนรับคือยอดตามประกาศ ไม่ใช่ตำแหน่งว่างคงเหลือ.
+
+Company Detail ใช้ Shared Modal มีข้อมูลทั่วไป/ประกาศ/ความคิดเห็นจากรุ่นพี่. Job Cards และการเตรียมคำร้องใช้ Flow เดิม; เปิด Job Browser เจาะ Company ID ได้และล้างกลับทุกบริษัทได้. S19 แยกจาก Match Score; ตอนนี้แสดงสถานะยังไม่เผยแพร่ ไม่มีคะแนน/จำนวนความคิดเห็นสมมติ. Matching/Directory/Jobs ไม่ต้องพึ่งตาราง S19/S20.
+
+เมนู **สถานที่ปฏิบัติงาน (S20)** แยกจากคำร้อง: ที่อยู่เพิ่มเติม Optional + HTTPS Google Maps Link Required, ดู/แก้ไข/ยกเลิก/เวลาแก้ไขล่าสุด. Resolver ใช้ Single Accepted Placement เดิม (`approved/document_issued/in_progress`); ถ้ามีหลายรอบไม่เลือกแถวล่าสุดแทนผู้ใช้. Backend พิสูจน์ Student Owner/Account Access ใหม่ ล็อก Parent Request และเทียบ expected request_id + version ก่อนบันทึก. ร่างไม่ถูกส่งไปอีกรอบเมื่อ Placement เปลี่ยน. ไม่แก้ Company Master/Snapshot/คำร้อง/เอกสารเดิม. URL Parser จำกัด Exact Google Maps Host/Path ปฏิเสธ Userinfo/Fake Host/HTTP/Protocol อื่น/Port พิเศษ/Control Characters/Redirect Parameters; ไม่ Fetch หรือขยาย Short Link ไม่ใช้ Maps SDK/API Key/Embed/Geocoding. ลิงก์ใหม่ใช้ noopener noreferrer และผู้ใช้ตรวจสถานที่จริงเอง.
+
+เมนู **แนะนำสถานประกอบการ (S19)** อยู่หลัง S12 เดิม: สามตัวเลือก `recommended/not_recommended/unsure`, เหตุผล Plain Text พร้อม Counter/Placeholder/Privacy Hint. Required ทุกตัวเลือก/ไม่เกิน 2,000 Unicode Characters/หนึ่งความคิดเห็นต่อ Placement/แก้แถวเดิมเป็น **Design Defaults ที่เสนอ**. Candidate ประสบการณ์จริงตรวจ Canonical Company ID + in_progress + started_at/วันเริ่มงานที่ผ่านแล้วตาม Asia/Bangkok แต่ยังไม่ใช่นโยบายมหาวิทยาลัยที่อนุมัติ. **Vote/Edit ปิดอยู่แม้ติดตั้ง Schema แล้ว**; Owner API แยกจาก Read API ของ Directory. Aggregate สูตร count/total และ Anonymous Comments Contract เตรียมใน Design; Query/Publication จริงยังไม่เปิดจนอนุมัติ Eligibility/Vote/Edit/Consent/Visibility/Sample Policy. ไม่มี Fake Moderation หรือ S12 Backfill.
+
+Read-only Work Location เชื่อมกับ Student Detail ใน T03, Supervision และ Student Roster ของ F05/Permitted Admin โดยอ่านเฉพาะ Request IDs ที่ผ่าน Scope เดิม. Student เป็นผู้เขียนเพียง Actor เดียว; Staff/Teacher/Admin ไม่ Vote หรือเขียนแทน. Existing Permission/Principal/RBAC เดิมคงไว้. Company Detail ภายในรับเพียง S19 Readiness/Publication State ไม่มีเหตุผลหรือข้อมูลผู้แนะนำที่เผยแพร่โดยอัตโนมัติ. Optional Storage ที่ขาด/ต่าง/อ่านไม่ได้แสดงสถานะเฉพาะส่วน ไม่ทำให้หน้าหลักล้ม.
+
+| API เพิ่ม | Contract / Guard |
+|---|---|
+| GET `/api/student-companies/summary` | Student co_op; Companies/Jobs/Normalized Province Count ตาม Visibility เดิม |
+| GET `/api/student-companies` | q/province/category/hiring=all/open/page; items + pagination 12 |
+| GET `/api/student-companies/:id` | Company UUID ในขอบเขต Student; Contact Projection เดิม |
+| GET `/api/student-companies/:id/jobs` | page; เฉพาะ Published/Non-expired Jobs, Job Card Contract เดิม |
+| GET `/api/student-companies/:id/recommendations` | page/recommendation; Company Visibility + แยก Schema/Publication Guard |
+| GET `/api/student-companies/:id/recommendations/summary` | ไม่มี Author IDs; ตอนนี้คืน 503 จน Schema/Publication พร้อม |
+| GET/PUT `/api/student-coop/work-location` | Owner; PUT request_id/version/address/google_maps_url; 409 Conflict |
+| GET/PUT `/api/student-coop/company-recommendation` | Owner; PUT request_id/version/recommendation/reason; Policy ยังปิด |
+
+New Student APIs คืน DTO โดยตรงตาม Student Contract; Error `{code,message}` และ private/no-store. Missing/Different Schema คืน 503 `WORK_LOCATION_SCHEMA_NOT_READY` หรือ `RECOMMENDATION_SCHEMA_NOT_READY`; S19 ที่ Schema พร้อมยังคืน `RECOMMENDATION_POLICY_PENDING` สำหรับ Valid Write และ `RECOMMENDATION_PUBLICATION_PENDING` สำหรับ Directory Reads. Existing Job Browser เพิ่ม optional `company_id` เท่านั้น Response/Filters เดิมคงไว้.
+
+Schema Candidates แยก `coop_work_locations` และ `company_recommendations`: UUID PK, UNIQUE coop_request_id, Request FK DELETE RESTRICT/UPDATE CASCADE, Positive Version, timestamps และ CHECK ตามแต่ละส่วน. ลด Student/Company FK ซ้ำโดย Derive จาก Request. Candidate Sequelize Models อยู่ `backend/src/candidates/placementModels.js` **ไม่ได้ Register/Sync/Init**; Active Models/Integrity/Startup เดิมไม่เปลี่ยน. Runtime อ่าน Catalog และตรวจ Columns/Types/Defaults/Validated Constraints ก่อน Query Candidate Data. Exact PostgreSQL CHECK Deparser ยังไม่ได้ตรวจจริง; ถ้าต่างให้คงปิดและทบทวน Definition.
+
+- [S20 Design / SQL ชุดแยก](docs/database/S20_WORK_LOCATION_DESIGN_2026-11-29.md): Verification, Migration, Post-verification, Empty-only Rollback. Source ใช้ก่อน Schema ได้โดยคืน 503; หลังผู้ใช้อนุมัติและ Apply Schema ที่ตรง Contract จึงเปิด S20 ได้. Permanent Model-driven Initialization/Integrity Integration ต้องทำในงาน Activation ที่อนุมัติแยก.
+- [S19 Design / SQL ชุดแยก](docs/database/S19_COMPANY_RECOMMENDATION_DESIGN_2026-11-29.md): Schema อย่างเดียวเปิดได้เฉพาะ Owner Read; Vote/Edit/Aggregate/Reasons ยังรอนโยบายและ Source Activation. ไม่มีคำสั่งเปิด Flag หรือใช้ db:init/reset/force-sync.
+- SQL ทั้งสองเป็น Proposal ที่ **ไม่ได้ Apply/ทดสอบ** แยกจาก F05; ตรวจ PostgreSQL16/intern_system/public, UUID Request PK/Source Field Types และปฏิเสธ Candidate Table เดิม. ไม่ Backfill/แก้ข้อมูลเดิม. SHARE Lock ของ Forward อาจบล็อก Request Writes ชั่วคราว (5s Lock Timeout/60s Statement Timeout). Rollback ปฏิเสธทันทีถ้ามีข้อมูลใหม่ ไม่ลบแถวหรือใช้ CASCADE.
+- [Manual Checklist ใหม่ 105 กรณี](docs/testing/S16_S20_S19_INTEGRATION_MANUAL_CHECKLIST.md): S16 24 / S20 24 / S19 29 / Integration 13 / Regression 15; **NOT TESTED — PENDING USER RESULTS** พร้อม Dependencies. [F05/T03 เดิม 78 กรณี](docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md) ไม่เปลี่ยน.
+
+Pending Decisions: S20 Placement Reference/Schema Approval/Activation; S19 Eligibility/Vote/Edit/Reason Required-Length/Privacy-Publication/Consent/Sample/Lifecycle/Schema Activation; S16 บริษัทไม่มีประกาศ; Super Admin Production Policy เดิม. **F05 Review Actor ยังพักและ Super Admin Review ยังปิดตาม Blocker เดิม**. ผู้ใช้ส่ง Report ให้ ChatGPT ตรวจ Source/SQL/นโยบายก่อน Approve/Apply SQL เอง แล้วมี Source Activation ตาม Dependencies/Restart ตาม Runtime เดิม/Manual Acceptance และ Commit-Push ด้วยตนเองภายหลัง. NEXT TASK: Review Pending F05/S20/S19 Proposals with User and ChatGPT — Await User Instruction.
+
+## Previous F05 / T03 / Super Admin Delivery — 29 พฤศจิกายน 2026
 
 **Source ของส่วนที่ไม่ติดข้อจำกัด Review Actor: IMPLEMENTED · Super Admin Review: ยังไม่เปิด · Runtime Acceptance: PENDING USER RESULTS. Tests: NOT RUN — USER-OWNED TESTING.**
 

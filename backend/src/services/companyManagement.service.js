@@ -89,8 +89,7 @@ function createCompanyManagementService(m, sessions) {
   function detail(raw, id) {
     return withSession(raw, async ({ company, tx }) => {
       const job = await ownedJob(company, id, tx);
-      const reviews = await m.JobPostingReview.findAll({ where: { job_posting_id: job.id },
-        attributes: ['from_status', 'to_status', 'decision', 'reason', 'createdAt'], order: [['created_at', 'ASC']], transaction: tx });
+      const reviews = await require('./jobReview.service').reviewHistory(m, job.id, tx, true);
       return { job: await jobView(job, tx), reviews };
     });
   }

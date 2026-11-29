@@ -28,6 +28,7 @@ function frontend({ match = async () => result(), source = async () => ({ matchi
     querySelector(selector) { return this.children.find(child => child.tagName === (selector.startsWith('button') ? 'BUTTON' : selector.toUpperCase())); }
   }
   const nodes = new Map([...block.matchAll(/getElementById\("([^"]+)"\)/g)].map(([, id]) => [id, new Element()]));
+  nodes.get('jobBrowserForm').elements = { namedItem: () => null };
   const document = { getElementById: id => nodes.get(id), createElement: tag => new Element(tag), createTextNode: text => Object.assign(new Element('#text'), { textContent: text }),
     events: {}, addEventListener(type, listener) { this.events[type] = listener; } };
   nodes.get('panel-job-matching').className = 'active';
@@ -36,7 +37,7 @@ function frontend({ match = async () => result(), source = async () => ({ matchi
   nodes.get('jobBrowserForm').filters = { q: '', category: '', province: '' };
   nodes.get('jobMatchingSkillsBtn').textContent = 'วิเคราะห์จากทักษะ'; nodes.get('jobMatchingResumeBtn').textContent = 'วิเคราะห์จาก Resume';
   let token = 'session-a'; const requested = [];
-  const context = { document, addressOptions, currentStudent: {}, canUseCoopFeatures: () => canWrite, getStudentToken: () => token,
+  const context = { document, addressOptions, currentStudent: {}, studentCompanyWorkspace: {openCompany(){}}, jobBrowserCompanyId: null, canUseCoopFeatures: () => canWrite, getStudentToken: () => token,
     getMyJobMatches: async options => { requested.push(options); return match(options); }, getMyJobMatchingSource: source, getPublishedJobs: browse,
     setText: (node, text) => { if (node) node.textContent = text; },
     clearMessage: node => { node.textContent = ''; node.messageType = null; }, showMessage: (node, text, type) => { node.textContent = text; node.messageType = type; },

@@ -45,7 +45,7 @@ function createSupervisionService(m, { now = () => new Date() } = {}) {
   }
   async function detail(studentId, teacherId) {
     await ready();
-    return sequelize.transaction(async transaction => {
+    const result = await sequelize.transaction(async transaction => {
       if (teacherId) await teacher(teacherId, transaction);
       const student = await owner(studentId, teacherId, transaction), ctx = await context(student, transaction);
       const appointments = await Appointment.findAll({ where: { student_id: studentId }, order: [["created_at", "ASC"], ["visit_number", "ASC"]], transaction });
@@ -59,6 +59,12 @@ function createSupervisionService(m, { now = () => new Date() } = {}) {
           ...(teacherId ? { academicPeriod: byPeriod.get(row.academic_period_id) || null } : {}) })),
         appointments: appointments.map(plain), history: events.map(plain) };
     });
+    const { optionalWorkLocations, workLocationProjection } = require('./workLocation.service');
+    const locations = await optionalWorkLocations(m, result.requests.map(row => row.id));
+    result.requests = result.requests.map(row => ({ ...row, work_location: workLocationProjection(locations, row.id) }));
+    if (teacherId) await teacher(teacherId);
+    await owner(studentId, teacherId);
+    return result;
   }
   async function issue(row, transaction) {
     await Token.update({ revoked_at: now() }, { where: { appointment_id: row.id, revoked_at: null, consumed_at: null }, transaction });
