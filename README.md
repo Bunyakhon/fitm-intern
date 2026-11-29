@@ -4,7 +4,51 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
-## Week 2 Final Activation — 29 พฤศจิกายน 2026
+## F05 Safe Delete / Withdraw — 29 พฤศจิกายน 2026
+
+W2-F05-013 ใช้ Shared Staff/Admin DELETE Company, DELETE Job และ POST Job Withdraw พร้อม Permissions/Live Authorization/Version/Reason/Request ID/Transaction/Audit เดิม. คำสั่งล่าสุดอนุญาตให้ Company DeleteจัดการJobs/OperationalChildren และให้Job DeleteรองรับทุกPublicationState: ไม่มีHistoryReferences→Hard Delete; มีRequests/Placements/Reviews/RetainedReferences→Archiveด้วย `archived_at` โดยเก็บHistory/FKsเดิมและซ่อนจากActiveLists/PublishedSelection. Auditเดิมไม่ใช่เหตุBlock. Credentialsของบริษัทเป้าหมายถูกRevoke/จัดการอย่างจำกัดScope; SharedActiveSiblingSubmission/Verificationคงเดิม.
+
+ผู้ใช้ยืนยัน29พฤศจิกายน2026ว่า **Original Preflight/Forward/Postflight/Readiness PASS และStaffสองบัญชีได้Permissionsครบ**; เป็นผลผู้ใช้ก่อนงานLifecycle ไม่ใช่ผลใหม่ของCodex. **SQL Lifecycleชุดใหม่ยังไม่Apply**: รัน `20261129_f05_013_delete_lifecycle_forward.sql` แล้ว `_postflight.sql` ตาม [คู่มือ Activation](docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md#activation--new-lifecycle-sql-only--windows-cmd) ก่อนใช้Sourceรุ่นนี้; ไม่แก้/ไม่รันMigrationเดิมที่Applyแล้ว และไม่ต้องAssignPermissionsใหม่. รักษา `a.attname::text` ที่ผู้ใช้แก้แล้ว. ไม่มีStartupSync/Reset/AutoGrant.
+
+ปุ่มลบ/ถอนยังแสดงครบ5จุดทั้งStaff/Admin พร้อมDisabledReason; Confirmationเดิมเพิ่มจำนวนประกาศและผลกระทบก่อนยืนยัน. SummaryCards/Layout/CSSเดิมคงไว้; CountsคำนวณเฉพาะActiveRows. Withdraw/CompanyOwner/StudentHistory/S19/S20/MatchingScore/LoginคงContractเดิม; ArchivedRowsไม่กลับมาReview/Verify/OwnerEditหรือเปิดรับคำร้องใหม่.
+
+**Tests: NOT RUN — USER-OWNED TESTING** สำหรับLifecycleรอบนี้; ไม่รันSyntax/Tests/Build/Browser/DB/SQL. ผลSyntax/SQLในประวัติเป็นรอบก่อน. รอผู้ใช้Activate SQLใหม่และManualRetest; Week2ยังไม่ปิด.
+
+## Previous: F05 Interactive Summary / Safe Delete Decision — 29 พฤศจิกายน 2026
+
+W2-F05-014: Summary Cards ทั้ง4ใบของ Staff/Admin เป็นปุ่ม Enter/Space พร้อม Hover/Focus/Active Border. คลิกเพื่อแสดงบริษัททั้งหมด/ประกาศทุกสถานะ/pending_review/published โดยล้างตัวกรองอื่นและกลับหน้า1ทันที. ยอดยังเป็น Global `/summary`; ใช้ Server Pagination เดิม, ยกเลิกคำขอรายการที่ถูกแทน, ไม่รับ Stale Response และใช้คำขอ Summary ร่วมกันระหว่างโหลด. Active State อิง Tab/Applied Filters จริง; ไม่เปลี่ยน Modal/Table Layout ที่ตรวจรับแล้ว.
+
+W2-F05-013: รอบนี้อนุญาตพัฒนา Endpoint แล้ว แต่ **ยังเปิด Delete/Withdraw ไม่ได้ภายใต้ Permission/Audit Contract เดิม**: Admin allowlist มีเพียง Create/Edit/Review; Staff Audit จำกัด Teacher Actions และ Job Review Constraint จำกัด Approve/Reject. ไม่ Auto Grant/ขยายสิทธิ์/เปลี่ยน Schema หรือปลอม Review. ข้อเสนอ Permission/Audit ขั้นต่ำสำหรับอนุมัติแยกและ Manual Retest อยู่ใน [Delete/Summary Report](docs/testing/WEEK2_F05_DELETE_SUMMARY_FILTER_REPORT.md). ยังไม่มี Staff/Admin Delete/Withdraw Endpoint หรือ Action ใหม่.
+
+ผู้ใช้รายงานผลรอบก่อนเมื่อ29พฤศจิกายน2026: **11 PASS / 0 FAIL / 3 NOT RUN** (F05-RT-06,12,13); ไม่ใช่ผลของ Summary Cards รอบนี้. **Tests: NOT RUN — USER-OWNED TESTING**; อนุญาตเฉพาะ Source/Static/Syntax และ `node --check` ไฟล์ที่แก้ไม่มี Parse Error. Week2 ยังไม่ปิด.
+
+## Previous: F05 Targeted Modal Fix — 29 พฤศจิกายน 2026
+
+W2-F05-008–012: ใช้ชื่อ “รายการประกาศรับสมัครนักศึกษาสหกิจศึกษา”, Company Detail แยก 4 Tabs/Active Indicator และความคิดเห็นแสดงเฉพาะ Tab ของตน. Job Detail แสดง Cards/จำนวนที่รับ/ค่าตอบแทนตามข้อความจริง/วันที่/รายละเอียดงาน Plain Text/ประกาศร่วมชุด/Review History. Company Modal Jobs Table เหลือ 5 คอลัมน์ (40/10/22/18/10%) ขั้นต่ำ 680px, Modal สูงสุด 1120px ภายใน Viewport; ไม่มี Pagination เมื่อไม่มีรายการ. Header/Footer คงอยู่ขณะเลื่อน Body; ใช้ Shared Staff/Admin UI/Review Guards เดิม.
+
+W2-F05-013: **ยังไม่มี Safe Delete หรือ Staff/Admin Withdraw Endpoint สำหรับบริษัท/ประกาศ**; Withdraw ที่มีอยู่ใช้เฉพาะ Company Session จึงไม่เพิ่มปุ่มลบ/ถอนที่ใช้สิทธิ์แทนกัน. ข้อเสนอ Backend/Retention/Audit ที่ต้องอนุมัติแยกและ Manual Retest อยู่ใน [Targeted Fix Report](docs/testing/WEEK2_F05_MODAL_TARGETED_FIX_REPORT.md). **Tests: NOT RUN — USER-OWNED TESTING**; Syntax-only 3 Files ไม่มี Parse Error. Week 2 ยังรอ Manual Acceptance.
+
+## Previous: W2-F05-UI-007 — Staff Company Management — 29 พฤศจิกายน 2026
+
+**Implemented / Manual Acceptance Pending.** หน้า F05 ของ Staff และ Super Admin Staff Workspace ใช้ Shared UI เดียวกัน: Breadcrumb/Header, Summary 4 Cards จาก `/summary` (Global Counts), White Content Card, Tabs 3 รายการ, Search/Filter Toolbar, Filtered Result Count, Table และ Server-side Pagination. Company/Job Page Size 5 และ Recommendation Page Size 12 เดิม; API/Permissions/Review/Moderation/Consent/Audit ไม่เปลี่ยน.
+
+ตารางใช้ F05 Classes/Colgroup เฉพาะโมดูลเพื่อแยกจาก Student Table Widths เดิม; ชื่อบริษัทตัดตามคำ, Contact แยกบรรทัด, Status Badges และปุ่มจัดการ 38px ใช้ Floating Menu เดิม. Mobile/Tablet เลื่อนตารางภายใน Container โดยไม่ซ่อนคอลัมน์. Job Compensation/Expiry/History ยังเข้าถึงได้ใน Detail Modal; Recommendation Reason ย่อในตารางและอ่านฉบับเต็มใน Detail (Plain Text ตาม Permission เดิม). วันที่ความคิดเห็นใช้ `updated_at` ที่ API มีจริง.
+
+Tab Default คือข้อมูลสถานประกอบการ; `#staffJobs` เดิมเปิด Tab ประกาศ และเลือก Tab แล้วเก็บใน Page Query `f05_tab=companies|jobs|recommendations` สำหรับ Refresh/Back/Forward (ไม่ส่งเป็น API Filter). Shared Modals/Focus/Draft/Session และ Staff/Admin Routers เดิมคงไว้; Dispose ล้าง F05 Scope ก่อน Super Admin ใช้ Root ร่วมกับ T03.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** Syntax-only `node --check` 3 JavaScript Files ไม่มี Parse Error; ไม่มี Browser/Build/Automated Tests รอบนี้. [Final Report](docs/testing/WEEK2_F05_UI_DATATABLE_REFINEMENT_REPORT.md) และ [Manual Acceptance 27 Cases](docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md#w2-f05-ui-007--manual-acceptance). งาน Refinement 6 รายการรอบก่อนยังคงอยู่; Week 2 ยังรอผู้ใช้ตรวจรับ.
+
+## Previous: Week 2 UX/UI & Business Logic Refinement — 29 พฤศจิกายน 2026
+
+Navigation ใหม่ตามคำสั่งผู้ใช้แทนเมนูแยกเดิม: **ประเมินสถานประกอบการ** มี Tabs ประเมินสถานประกอบการ (S12, Default) / แนะนำสถานประกอบการ (S19); **บันทึกการปฏิบัติงาน** มี Tabs บันทึกการปฏิบัติงาน (S11, Default) / สถานที่ปฏิบัติงาน (S20). S19/S20 ถูกนำออกเฉพาะ Sidebar Entry; Module/API/Eligibility/Persistence แยกเหมือนเดิม. Hash `#panel-company-recommendation` และ `#panel-work-location` เปิด Parent + Tab ที่ตรงกัน รองรับ Refresh/History; สลับ Tab ใช้ DOM เดิมและเก็บร่างในหน่วยความจำจน Refresh/Logout ตามเดิม. ไม่มีรอบที่เข้าเงื่อนไขจะแสดง Empty State พร้อมโหลดใหม่/ไปคำร้องแทน Company Card ว่างและ Form ใช้งานไม่ได้. Network/Auth/Conflict แยกจาก Empty State.
+
+Company Management ที่ผ่าน Session/Company Scope/Verified Mailbox จาก Server: ประกาศใหม่เข้า **pending_review** ทันที; JobSubmission เป็น verified อ้าง `Company.email_verified_at` จริง ไม่มี Recruitment Verification Token/Email ใหม่. ยังต้องผ่าน CAPTCHA/Validation/Idempotency และ Staff/Admin Review เดิมก่อนเผยแพร่. Public Recruitment/New Company ยังคงยืนยันอีเมล 24 ชั่วโมง; ไม่เปลี่ยนข้อมูลหรือ Token ของประกาศเก่า. API สร้างใหม่เพิ่ม `jobStatus: pending_review`, `emailSent: false`, `verificationRequired: false`; Submission Status ยังคงใช้ Verification Status ตาม Contract เดิม.
+
+Recruitment Verification Email (Initial/Resend) ใช้ Navy Header/Company Card/CTA/Security Notice/University Footer + Plain Text และ Sender Display Name **CWIE-IT CoopConnect** ตามแบบ Magic Link เดิม; Sender Address/SMTP/Verification URL/Hashed Single-use Token/24-hour TTL ไม่เปลี่ยน. จังหวัดใช้ข้อมูลเดิมเมื่อมี; HTML Dynamic Values Escape และ Link Context ตรวจด้วย URL Guard เดิม.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** รอบ Refinement อนุญาต Syntax/Static Validation เท่านั้น: `node --check` ตรวจ JavaScript 13 ไฟล์โดยไม่ Execute Module/Test; ไม่ใช้ผล Tests/Build ของ Final Activation เป็นผลรอบนี้. [รายงานและขั้นตอน Manual Retest](docs/testing/WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md). Week 2 ยังรอ Manual Acceptance/ผู้ใช้อนุมัติ; ไม่เริ่ม Week 3.
+
+## Previous: Week 2 Final Activation — 29 พฤศจิกายน 2026
 
 **F05/S20/S19 Schema: APPLIED · Active Models/Readiness: พร้อม · Automated Tests: 80 ผ่าน · Frontend Build: ผ่านด้วย Native Config Loader · Full Runtime Acceptance: ยังไม่ครบ.** Task Final Activation อนุญาต Local DB/Migration/Testing ใหม่ แทนการพัก Phase 1/ข้อจำกัด Testing/Policy Pending ของรอบก่อนเฉพาะงานนี้ ไม่ได้ปิด Week 2 หรือเปลี่ยนนโยบายถาวรใน AGENTS.md.
 

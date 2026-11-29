@@ -291,7 +291,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     if (!JOB_STATUSES.includes(status))
       throw new WorkflowError("Unsupported job status");
     return m.JobPosting.findAll({
-      where: { status },
+      where: { status, archived_at:null },
       include: [
         { model: m.Company, as: "company" },
         { model: m.JobSubmission, as: "submission" },
@@ -314,9 +314,9 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
         { model: m.JobPostingWorkMode, as: "workModes", attributes: ["mode"] },
       ],
     });
-    if (!job) throw new WorkflowError("Job posting was not found", 404);
+    if (!job || job.archived_at) throw new WorkflowError("Job posting was not found", 404);
     const jobs = await m.JobPosting.findAll({
-      where: { submission_id: job.submission_id },
+      where: { submission_id: job.submission_id, archived_at:null },
       include: [
         { model: m.JobPostingWorkMode, as: "workModes", attributes: ["mode"] },
       ],

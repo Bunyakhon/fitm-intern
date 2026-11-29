@@ -9,7 +9,7 @@ module.exports = (sequelize) => {
         onDelete: "RESTRICT",
         onUpdate: "CASCADE",
       });
-      Company.hasMany(models.CoopRequest, { foreignKey: "company_id", as: "coopRequests", onDelete: "SET NULL", onUpdate: "CASCADE" });
+      Company.hasMany(models.CoopRequest, { foreignKey: "company_id", as: "coopRequests", onDelete: "RESTRICT", onUpdate: "CASCADE" });
       Company.hasMany(models.JobPosting, {
         foreignKey: "company_id",
         as: "jobPostings",
@@ -89,6 +89,7 @@ module.exports = (sequelize) => {
         validate: { notEmpty: true, len: [1, 100] },
       },
       email_verified_at: { type: DataTypes.DATE, allowNull: true },
+      archived_at: { type: DataTypes.DATE, allowNull: true },
     },
     {
       sequelize,

@@ -21,7 +21,7 @@ module.exports = (sequelize) => {
         onDelete: "RESTRICT",
         onUpdate: "CASCADE",
       });
-      JobPosting.hasMany(models.CoopRequest, { foreignKey: "job_posting_id", as: "coopRequests", onDelete: "SET NULL", onUpdate: "CASCADE" });
+      JobPosting.hasMany(models.CoopRequest, { foreignKey: "job_posting_id", as: "coopRequests", onDelete: "RESTRICT", onUpdate: "CASCADE" });
       JobPosting.belongsTo(models.JobSubmission, {
         foreignKey: "submission_id",
         as: "submission",
@@ -90,6 +90,7 @@ module.exports = (sequelize) => {
       reviewed_at: { type: DataTypes.DATE, allowNull: true },
       published_at: { type: DataTypes.DATE, allowNull: true },
       withdrawn_at: { type: DataTypes.DATE, allowNull: true },
+      archived_at: { type: DataTypes.DATE, allowNull: true },
       expires_at: { type: DataTypes.DATE, allowNull: true },
       rejection_reason: {
         type: DataTypes.TEXT,

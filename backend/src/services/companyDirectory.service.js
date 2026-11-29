@@ -5,9 +5,9 @@ const { validateCompanyProfilePayload, JobSubmissionValidationError } = require(
 const { READABLE_JOB_CATEGORIES } = require('../constants/jobCategories');
 const { authorizeWorkspace } = require('./coopWorkspaceAccess');
 const JOB_STATUSES = ['pending_email_verification', 'pending_review', 'published', 'rejected', 'withdrawn', 'expired'];
-const COMPANY_ATTRIBUTES = ['id', 'name', 'email', 'phone', 'address_no', 'moo', 'subdistrict', 'district', 'province', 'email_verified_at', 'createdAt', 'updatedAt'];
+const COMPANY_ATTRIBUTES = ['id', 'name', 'email', 'phone', 'address_no', 'moo', 'subdistrict', 'district', 'province', 'email_verified_at', 'archived_at', 'createdAt', 'updatedAt'];
 const COMPANY_SELECT = 'c.id,c.name,c.email,c.phone,c.address_no,c.moo,c.subdistrict,c.district,c.province,c.email_verified_at,c.created_at,c.updated_at';
-const JOB_ATTRIBUTES = ['id', 'company_id', 'submission_id', 'title', 'category', 'description', 'quota', 'compensation_text', 'work_days_per_week', 'status', 'submitted_at', 'reviewed_at', 'published_at', 'expires_at', 'rejection_reason'];
+const JOB_ATTRIBUTES = ['id', 'company_id', 'submission_id', 'title', 'category', 'description', 'quota', 'compensation_text', 'work_days_per_week', 'status', 'submitted_at', 'reviewed_at', 'published_at', 'expires_at', 'rejection_reason', 'archived_at'];
 function string(query, key, max = 100) {
   if (query[key] === undefined) return '';
   if (typeof query[key] !== 'string' || query[key].length > max) throw new WorkflowError('ตัวกรองไม่ถูกต้อง');
@@ -48,29 +48,30 @@ function createCompanyDirectoryService(m) {
     const rows = await select(`${sql} ORDER BY created_at DESC,id ASC LIMIT 5 OFFSET $offset`, { ...bind, offset: (page - 1) * 5 }, tx);
     return { items: rows.map(project), pagination: { page, pageSize: 5, totalItems: total, totalPages } };
   }
-  const companySQL = `SELECT ${COMPANY_SELECT},(SELECT count(*)::int FROM job_postings j WHERE j.company_id=c.id) job_count FROM companies c`;
+  const companySQL = `SELECT ${COMPANY_SELECT},(SELECT count(*)::int FROM job_postings j WHERE j.company_id=c.id AND j.archived_at IS NULL) job_count FROM companies c`;
   function list(context, query) {
     const f = directoryQuery(query);
     return read(context, async tx => {
-      const result = await paged(`${companySQL} WHERE ($search::text IS NULL OR concat_ws(' ',c.name,c.email,c.phone,c.province) ILIKE $search ESCAPE '!')
+      const result = await paged(`${companySQL} WHERE c.archived_at IS NULL AND ($search::text IS NULL OR concat_ws(' ',c.name,c.email,c.phone,c.province) ILIKE $search ESCAPE '!')
         AND ($province::text IS NULL OR c.province=$province) AND ($verified::text IS NULL OR (c.email_verified_at IS NOT NULL)=($verified='yes'))`, f, f.page, tx,
       row => ({ ...companyView(row), job_count: row.job_count }));
-      result.provinces = (await select('SELECT DISTINCT province FROM companies ORDER BY province', {}, tx)).map(row => row.province);
+      result.provinces = (await select('SELECT DISTINCT province FROM companies WHERE archived_at IS NULL ORDER BY province', {}, tx)).map(row => row.province);
       return result;
     });
   }
   function summary(context) {
-    return read(context, async tx => (await select(`SELECT (SELECT count(*)::int FROM companies) companies,count(*)::int jobs,
-      count(*) FILTER(WHERE status='pending_review')::int pending_review,count(*) FILTER(WHERE status='published')::int published FROM job_postings`, {}, tx))[0]);
+    return read(context, async tx => (await select(`SELECT (SELECT count(*)::int FROM companies WHERE archived_at IS NULL) companies,count(*)::int jobs,
+      count(*) FILTER(WHERE j.status='pending_review')::int pending_review,count(*) FILTER(WHERE j.status='published')::int published
+      FROM job_postings j JOIN companies c ON c.id=j.company_id WHERE j.archived_at IS NULL AND c.archived_at IS NULL`, {}, tx))[0]);
   }
   async function company(tx, id, lock = false) {
     const row = await m.Company.findByPk(uuid(id), { attributes: COMPANY_ATTRIBUTES, transaction: tx, ...(lock ? { lock: tx.LOCK.UPDATE } : {}) });
-    if (!row) throw new WorkflowError('ไม่พบสถานประกอบการ', 404);
+    if (!row || row.archived_at) throw new WorkflowError('ไม่พบสถานประกอบการ', 404);
     return row;
   }
   async function detail(context, id) {
     const result = await read(context, async tx => ({ company: companyView(await company(tx, id)),
-      job_count: await m.JobPosting.count({ where: { company_id: id }, transaction: tx }),
+      job_count: await m.JobPosting.count({ where: { company_id: id, archived_at:null }, transaction: tx }),
       relation_notice: 'แสดงนักศึกษาเฉพาะคำร้องที่มี Company ID จริง ข้อมูลตามคำร้องเป็นประวัติและไม่ถูกแก้ไขย้อนหลัง' }));
     result.recommendations = await require('./companyRecommendation.service').recommendationAvailability(m, id);
     await authorizeWorkspace(m, context, 'companies.read'); return result;
@@ -111,21 +112,21 @@ function createCompanyDirectoryService(m) {
       const result = await paged(`SELECT j.id,j.title,j.category,j.quota,j.compensation_text,j.work_days_per_week,j.status,j.submitted_at AS created_at,
         (SELECT string_agg(w.mode,', ' ORDER BY w.mode) FROM job_posting_work_modes w WHERE w.job_posting_id=j.id) work_modes,
         j.expires_at,c.name company_name,c.province FROM job_postings j JOIN companies c ON c.id=j.company_id
-        WHERE ($search::text IS NULL OR concat_ws(' ',c.name,j.title,j.category) ILIKE $search ESCAPE '!')
+        WHERE j.archived_at IS NULL AND c.archived_at IS NULL AND ($search::text IS NULL OR concat_ws(' ',c.name,j.title,j.category) ILIKE $search ESCAPE '!')
         AND ($province::text IS NULL OR c.province=$province) AND ($category::text IS NULL OR j.category=$category)
         AND ($status::text IS NULL OR j.status=$status) AND ($company::uuid IS NULL OR j.company_id=$company::uuid)`, f, f.page, tx);
-      result.provinces = (await select('SELECT DISTINCT c.province FROM companies c JOIN job_postings j ON j.company_id=c.id ORDER BY c.province', {}, tx)).map(row => row.province);
+      result.provinces = (await select('SELECT DISTINCT c.province FROM companies c JOIN job_postings j ON j.company_id=c.id WHERE c.archived_at IS NULL AND j.archived_at IS NULL ORDER BY c.province', {}, tx)).map(row => row.province);
       return result;
     });
   }
   function jobDetail(context, id) {
     return read(context, async tx => {
       const job = await m.JobPosting.findByPk(uuid(id), { attributes: JOB_ATTRIBUTES, transaction: tx });
-      if (!job) throw new WorkflowError('ไม่พบประกาศ', 404);
+      if (!job || job.archived_at) throw new WorkflowError('ไม่พบประกาศ', 404);
       const submission = await m.JobSubmission.findByPk(job.submission_id, { attributes: ['verification_status', 'verified_at', 'submitted_at'], transaction: tx });
       const workModes = await m.JobPostingWorkMode.findAll({ where: { job_posting_id: id }, attributes: ['mode'], transaction: tx });
       const reviews = await require('./jobReview.service').reviewHistory(m, id, tx);
-      const jobs = await m.JobPosting.findAll({ where: { submission_id: job.submission_id }, attributes: ['id', 'title', 'status'], order: [['id', 'ASC']], transaction: tx });
+      const jobs = await m.JobPosting.findAll({ where: { submission_id: job.submission_id, archived_at:null }, attributes: ['id', 'title', 'status'], order: [['id', 'ASC']], transaction: tx });
       return { job, jobs, company: companyView(await company(tx, job.company_id)), submission, workModes, reviews,
         can_review: await require('./jobReview.service').jobReviewReady(m, tx) && (context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'job-postings.review')) && submission?.verification_status === 'verified' && job.status === 'pending_review' && (!job.expires_at || new Date(job.expires_at) > new Date()),
         review_notice: null };

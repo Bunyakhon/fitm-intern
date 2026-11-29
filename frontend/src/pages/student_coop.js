@@ -23,6 +23,7 @@ import { getMyJobMatches, getMyJobMatchingSource, getPublishedJobs } from "../ap
 import { createJobCard, renderMatchingAnalysis } from "./studentJobRecommendations.js";
 import { mountStudentCompanyDirectory } from './studentCompanyDirectory.js';
 import { mountStudentPlacementWorkspace } from './studentPlacementWorkspaces.js';
+import { mountStudentPlacementTabs } from './studentPlacementTabs.js';
 import { studentPlacementRequest } from '../api/studentPlacement.api.js';
 import { addressOptions } from "./studentProfileAddress.js";
 import {
@@ -68,16 +69,17 @@ const studentOverview = mountStudentOverview({ document, list: getMyCoopRequests
 let jobBrowserCompanyId = null;
 const placementUnauthorized = () => { clearAuthentication(); redirectToLogin(); };
 const placementWorkspaces = {
-  'panel-work-location': mountStudentPlacementWorkspace({ root: document.getElementById('panel-work-location'), kind: 'work-location', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized }),
-  'panel-company-recommendation': mountStudentPlacementWorkspace({ root: document.getElementById('panel-company-recommendation'), kind: 'company-recommendation', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized }),
+  'panel-work-location': mountStudentPlacementWorkspace({ root: document.getElementById('panel-work-location'), kind: 'work-location', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized, onOpenRequest: () => navigateDashboardPanel('panel-request') }),
+  'panel-company-recommendation': mountStudentPlacementWorkspace({ root: document.getElementById('panel-company-recommendation'), kind: 'company-recommendation', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized, onOpenRequest: () => navigateDashboardPanel('panel-request') }),
 };
+const placementTabs = mountStudentPlacementTabs({ document, onNavigate: id => navigateDashboardPanel(id) });
 const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request: studentPlacementRequest, getToken: getStudentToken,
   canWrite: () => canUseCoopFeatures(currentStudent), onUnauthorized: placementUnauthorized,
   onBrowse: company => { if (company !== undefined) jobBrowserCompanyId = company?.id || null; resetJobBrowser(); return loadJobBrowser(1); },
   onJobRequest: button => handleJobRequestClick({ target: button }, { fallbackFocus: document.querySelector('#panel-job-matching h2') }),
 });
 function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()); }
-function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); }
+function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); }
 
 // ==============================
 // Elements
@@ -2075,19 +2077,32 @@ const contentPanels =
     ".content-panel"
   );
 
-function activateDashboardPanel(targetId) {
+let dashboardRoute = 'panel-overview', evaluationTabVisited = false;
+function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false } = {}) {
   if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนเปลี่ยนหน้า', 'warning'); return Promise.resolve(false); }
   if (targetId !== 'panel-job-matching' && !studentCompanyWorkspace.canLeave()) return Promise.resolve(false);
   // The former upload destination now opens the combined project panel.
   if (targetId === "panel-report-upload") targetId = "panel-coop";
+  const requestedId = targetId;
+  targetId = placementTabs.resolve(targetId);
   if (!canOpenStudentPanel(currentStudent, targetId)) return Promise.resolve(false);
+  const samePanel = document.getElementById(targetId)?.classList.contains('active');
+  placementTabs.select(requestedId);
   sidebarItems.forEach((item) => item.classList.toggle("active", item.dataset.target === targetId));
   revealNavigationItem(document.querySelector('.sidebar-menu'), [...sidebarItems].find(item => item.dataset.target === targetId));
   contentPanels.forEach((panel) => panel.classList.toggle("active", panel.id === targetId));
+  dashboardRoute = requestedId;
+  const routeUrl = window.location.pathname + window.location.search + `#${requestedId}`;
+  if (window.location.hash !== `#${requestedId}`) window.history[recordHistory ? 'pushState' : 'replaceState'](window.history.state, '', routeUrl);
   mentorStatusSync.setActive(targetId === "panel-mentor");
   studentCompanyWorkspace.setActive(targetId === 'panel-job-matching');
-  if (placementWorkspaces[targetId]) return placementWorkspaces[targetId].load();
-  if (targetId === "panel-evaluate") return companyEvaluation.load();
+  if (targetId === "panel-evaluate") {
+    const recommendation = placementWorkspaces['panel-company-recommendation'].load();
+    if ((preserveEvaluation || requestedId === 'panel-company-recommendation') && samePanel && evaluationTabVisited) return recommendation.then(() => true);
+    evaluationTabVisited = true;
+    return Promise.all([companyEvaluation.load(), recommendation]).then(([result]) => { if (result !== true) evaluationTabVisited = false; return result; });
+  }
+  if (placementWorkspaces[requestedId]) return placementWorkspaces[requestedId].load();
   if (targetId === "panel-request") return loadCoopRequests();
   if (targetId === "panel-coop") loadProjectAdvisorRequest();
   if (targetId === "panel-job-matching") refreshJobMatchingSource();
@@ -2096,14 +2111,40 @@ function activateDashboardPanel(targetId) {
   return Promise.resolve(true);
 }
 
+function navigateDashboardPanel(targetId, options = {}) {
+  if (!currentStudent || studentLogoutCompleted || !getStudentToken()) return;
+  const activePlacement = Object.entries(placementWorkspaces).find(([id]) => placementTabs.isActive(id));
+  const proceed = () => activateDashboardPanel(targetId, { preserveEvaluation: true, ...options });
+  if (activePlacement && targetId !== activePlacement[0] && !(activePlacement[0] === 'panel-company-recommendation' && placementTabs.resolve(targetId) === 'panel-evaluate') && activePlacement[1].hasChanges()) {
+    showConfirmModal({ title: 'ออกจากข้อมูลที่ยังไม่บันทึก?', message: 'ร่างยังอยู่เมื่อกลับมาในแท็บนี้ แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังแท็บที่เลือก', onConfirm: proceed }); return;
+  }
+  if (targetId !== 'panel-profile' && document.getElementById('panel-profile')?.classList.contains('active') && hasUnsavedStudentProfile()) {
+    showConfirmModal({ title: 'ออกจากหน้าประวัติ?', message: 'Draft ยังอยู่เมื่อกลับมา แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', onConfirm: proceed }); return;
+  }
+  if (targetId !== 'panel-coop' && document.getElementById('panel-coop')?.classList.contains('active') && hasUnsavedProjectWork()) {
+    const context = projectContext();
+    showConfirmModal({ title: 'ออกจากหน้าโครงการ?', message: 'ร่างยังอยู่เมื่อกลับมา แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', onConfirm: () => context && acceptProjectResponse(context) && proceed() }); return;
+  }
+  return proceed();
+}
+
+window.addEventListener('hashchange', () => {
+  if (!currentStudent || !getStudentToken()) return;
+  const requested = window.location.hash.slice(1) || 'panel-overview';
+  if (!document.getElementById(placementTabs.resolve(requested))?.classList.contains('content-panel')) return;
+  // Keep URL and visible state consistent while an unsaved-draft dialog is open.
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + `#${dashboardRoute}`);
+  navigateDashboardPanel(requested, { recordHistory: false });
+});
+
 window.addEventListener('resize', () => revealNavigationItem(document.querySelector('.sidebar-menu'), document.querySelector('.sidebar-item.active')));
 
 sidebarItems.forEach(
   (item) => {
     item.addEventListener("click", event => {
       const targetId = item.dataset.target;
-      const activePlacement = Object.entries(placementWorkspaces).find(([id]) => document.getElementById(id)?.classList.contains('active'));
-      if (activePlacement && targetId !== activePlacement[0] && activePlacement[1].hasChanges()) {
+      const activePlacement = Object.entries(placementWorkspaces).find(([id]) => placementTabs.isActive(id));
+      if (activePlacement && targetId !== activePlacement[0] && !(activePlacement[0] === 'panel-company-recommendation' && placementTabs.resolve(targetId) === 'panel-evaluate') && activePlacement[1].hasChanges()) {
         event.preventDefault(); event.stopImmediatePropagation();
         showConfirmModal({ title: 'ออกจากหน้าข้อมูลที่ยังไม่บันทึก?', message: 'ร่างยังอยู่เมื่อกลับมาในหน้านี้ แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังเมนูที่เลือก', onConfirm: () => activateDashboardPanel(targetId) }); return;
       }
@@ -4865,10 +4906,10 @@ function clearMessage(
 
 function openRequestedJobSearch(authenticated) {
   // Opening the panel waits for the existing live account/session checks.
-  if (authenticated !== true || studentLogoutCompleted || !getStudentToken()
-    || window.location.hash !== "#panel-job-matching") return;
-  document.querySelector('.sidebar-item[data-target="panel-job-matching"]')?.click();
-  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  if (authenticated !== true || studentLogoutCompleted || !getStudentToken()) return;
+  const requested = window.location.hash.slice(1);
+  if (document.getElementById(placementTabs.resolve(requested))?.classList.contains('content-panel'))
+    activateDashboardPanel(requested, { recordHistory: false });
 }
 
 document.addEventListener(
@@ -4891,6 +4932,6 @@ window.addEventListener("pageshow", event => { if (event.persisted) checkAuthent
   openRequestedJobSearch(result);
   if (result === true) {
     studentCompanyWorkspace.setActive(document.getElementById('panel-job-matching')?.classList.contains('active'));
-    for (const [id, workspace] of Object.entries(placementWorkspaces)) if (document.getElementById(id)?.classList.contains('active')) workspace.load();
+    for (const [id, workspace] of Object.entries(placementWorkspaces)) if (placementTabs.isActive(id)) workspace.load();
   }
 }); });

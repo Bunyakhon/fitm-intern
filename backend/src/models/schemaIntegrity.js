@@ -37,8 +37,8 @@ const definitions = {
     {"table": "student_profiles", "field": "student_id", "target": "students", "key": "id", "onUpdate": "CASCADE", "onDelete": "CASCADE"},
     {"table": "coop_request_reviews", "field": "student_id", "target": "students", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
     {"table": "google_identities", "field": "teacher_id", "target": "teachers", "key": "id", "onUpdate": "CASCADE", "onDelete": "CASCADE"},
-    {"table": "coop_requests", "field": "company_id", "target": "companies", "key": "id", "onUpdate": "CASCADE", "onDelete": "SET NULL"},
-    {"table": "coop_requests", "field": "job_posting_id", "target": "job_postings", "key": "id", "onUpdate": "CASCADE", "onDelete": "SET NULL"},
+    {"table": "coop_requests", "field": "company_id", "target": "companies", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
+    {"table": "coop_requests", "field": "job_posting_id", "target": "job_postings", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
     {"table": "coop_request_reviews", "field": "coop_request_id", "target": "coop_requests", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
     {"table": "coop_request_reviews", "field": "teacher_id", "target": "teachers", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
     {"table": "coop_request_reviews", "field": "department_staff_id", "target": "department_staffs", "key": "id", "onUpdate": "CASCADE", "onDelete": "RESTRICT"},
@@ -229,6 +229,8 @@ const definitions = {
 };
 definitions.foreignKeys.push(...require('./placement.schema').references);
 definitions.indexes.push(...require('./placement.schema').indexes);
+definitions.foreignKeys.push(...require('./f05Mutation.schema').references);
+definitions.indexes.push(...require('./f05Mutation.schema').indexes);
 function registerSchemaIntegrity(sequelize) {
   const byTable = Object.fromEntries(Object.values(sequelize.models).map(model => [model.tableName, model]));
   const attribute = (table, field) => Object.values(byTable[table].rawAttributes).find(item => item.field === field);

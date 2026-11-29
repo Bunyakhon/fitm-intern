@@ -12,8 +12,8 @@ module.exports = (sequelize) => {
         onDelete: "CASCADE",
         onUpdate: "CASCADE",
       });
-      CoopRequest.belongsTo(models.Company, { foreignKey: "company_id", as: "company", onDelete: "SET NULL", onUpdate: "CASCADE" });
-      CoopRequest.belongsTo(models.JobPosting, { foreignKey: "job_posting_id", as: "jobPosting", onDelete: "SET NULL", onUpdate: "CASCADE" });
+      CoopRequest.belongsTo(models.Company, { foreignKey: "company_id", as: "company", onDelete: "RESTRICT", onUpdate: "CASCADE" });
+      CoopRequest.belongsTo(models.JobPosting, { foreignKey: "job_posting_id", as: "jobPosting", onDelete: "RESTRICT", onUpdate: "CASCADE" });
 
       CoopRequest.hasMany(models.CoopRequestDeliveryMethod, {
         foreignKey: "coop_request_id",

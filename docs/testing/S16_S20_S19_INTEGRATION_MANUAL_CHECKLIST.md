@@ -1,5 +1,11 @@
 # S16 / S20 / S19 / Integration — Final Activation Acceptance
 
+## Current navigation amendment — UX/UI Refinement, 29 พฤศจิกายน 2026
+
+คำสั่ง Refinement ใหม่แทนเฉพาะ Navigation: S19 อยู่ Tab **แนะนำสถานประกอบการ** ภายใน **ประเมินสถานประกอบการ** (S12 Default); S20 อยู่ Tab **สถานที่ปฏิบัติงาน** ภายใน **บันทึกการปฏิบัติงาน** (S11 Default). ไม่มี Sidebar Entry แยก S19/S20 แต่ Module/API/Eligibility/Consent/Moderation/Privacy/Schema เดิมคงไว้. Header ของ Final Activation ด้านล่างเป็นบริบทและสิทธิ์จากงานก่อน ไม่ใช่สิทธิ์รัน Tests/Migration ของรอบนี้.
+
+**Tests: NOT RUN — USER-OWNED TESTING · PENDING USER RESULTS.** เพิ่มขั้นตอนตรวจรับทั้ง 6 งานและ Coverage Navigation/State/O01–O03/Regression ใน [Refinement Report ส่วน J](WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md#j-manual-retest-instructions). ไม่เปลี่ยนผลประวัติและจำนวน Case IDs เดิม; ผล Syntax Check แยกจาก Automated/Manual Acceptance.
+
 อัปเดต 29 พฤศจิกายน 2026 (Asia/Bangkok). Task นี้อนุญาต Tests/Migration ชัดเจน. Schema F05/S20/S19 Apply แล้วและ Active Models/Readiness ตรงกัน. S19 ใช้ Development Policy ที่อนุมัติ: เริ่มงานจริง/อยู่ในช่วงฝึกงาน, Required Reason 2,000 Unicode Characters, หนึ่งความคิดเห็นต่อ Placement, Consent Optional, Moderation ผูก Revision และ Threshold อย่างน้อย 5 Distinct Students. ไม่ใช่นโยบายมหาวิทยาลัยอย่างเป็นทางการ.
 
 คง S16 24 + S20 24 + S19 29 + INT 13 + RG 15 = 105 Cases เดิม และเพิ่ม ACT 20 = **125 Manual Cases**. รวม Checklist F05/T03 78 เป็น **203 Manual Cases**. Automated/SQL Fixtures ไม่ใช่ผลรับรอง Manual Acceptance ทั้งชุด. ผล/Dependencies รายกรณีอยู่ใน [Final Activation Report](WEEK2_FINAL_ACTIVATION_REPORT_2026-11-29.md).
@@ -40,7 +46,7 @@ S16 ใช้เฉพาะบริษัทที่มี Eligible Published
 
 ## 46. S20 ACCEPTANCE
 
-- S20-01: มีเมนูสถานที่ปฏิบัติงานแยกจากคำร้อง
+- S20-01: เปิด Tab สถานที่ปฏิบัติงานภายในเมนูบันทึกการปฏิบัติงานได้; ไม่มี Sidebar Entry แยก และยังแยก Workflow จากคำร้อง
 - S20-02: แสดงบริษัทตามรอบฝึกงานจริง
 - S20-03: นักศึกษาที่ไม่เข้าเงื่อนไขไม่สามารถบันทึกได้
 - S20-04: บันทึก HTTPS Google Maps Link ได้
@@ -67,7 +73,7 @@ S16 ใช้เฉพาะบริษัทที่มี Eligible Published
 
 ## 47. S19 ACCEPTANCE
 
-- S19-01: มีเมนูแนะนำสถานประกอบการ
+- S19-01: เปิด Tab แนะนำสถานประกอบการภายในเมนูประเมินสถานประกอบการได้; ไม่มี Sidebar Entry แยก
 - S19-02: แยกจากระบบประเมิน S12
 - S19-03: แสดงตัวเลือกทั้ง 3 รูปแบบ
 - S19-04: เลือกแนะนำได้

@@ -36,7 +36,7 @@ function createJobReviewService(m) {
       const principal = await authorizeWorkspace(m, context, context.role === 'super_admin' ? 'job-postings.review' : 'companies.manage', transaction, true);
       if (!await jobReviewReady(m, transaction)) throw Object.assign(new WorkflowError('รอ Schema ผู้พิจารณาที่เข้ากันได้', 503), { code: 'JOB_REVIEW_SCHEMA_NOT_READY' });
       const job = await m.JobPosting.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
-      if (!job) throw new WorkflowError('Job posting was not found', 404);
+      if (!job || job.archived_at) throw new WorkflowError('Job posting was not found', 404);
       if (job.status !== 'pending_review' || (job.expires_at && job.expires_at <= new Date())) throw new WorkflowError('Job is no longer eligible for review', 409);
       const submission = await m.JobSubmission.findByPk(job.submission_id, { transaction });
       if (!submission || submission.verification_status !== 'verified') throw new WorkflowError('Submission email must be verified before review', 409);

@@ -22,7 +22,7 @@ function emailHarness() {
   const service = isolated('services/email.service.js', { nodemailer: { createTransport(options) {
     assert.equal(options.host, 'smtp.example.invalid');
     const stream = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
-    return { async sendMail(message) { mails.push(message); if (failure) throw failure; const result = await stream.sendMail(message); mime.push(result.message.toString('utf8')); return result; } };
+    return { async sendMail(message) { mails.push(message); if (failure) throw failure; const result = await stream.sendMail(message); mime.push(result.message.toString('utf8')); return { ...result, accepted: [message.to] }; } };
   } } }, { console: logger, process: { env: { SMTP_HOST: 'smtp.example.invalid', SMTP_PORT: '587', SMTP_USER: 'fixture', SMTP_PASS: 'fixture-only', SMTP_FROM: 'system@example.invalid', SMTP_FROM_NAME: 'FITM Internship System', FRONTEND_URL: 'https://portal.example.invalid' } } });
   return { service, mails, mime, logs, logger, fail(error) { failure = error; } };
 }
@@ -168,6 +168,6 @@ test('verification URL encoding is unchanged and company verification template k
   assertMail(h.mails[0], { mentor: 'พี่เลี้ยง ทดสอบ', name: 'สมชาย ใจดี', major: 'ยังไม่ระบุ', faculty: 'ยังไม่ระบุ' }, token);
   await assert.rejects(() => h.service.sendMentorVerificationEmail({ to: 'mentor@example.invalid', token }));
   await h.service.sendCompanyVerificationEmail({ to: 'company@example.invalid', companyName: '<Company & Co>', token });
-  assert.equal(h.mails[1].subject, 'ยืนยันอีเมลสำหรับประกาศรับนักศึกษาสหกิจศึกษา'); assert.ok(h.mails[1].html.includes('&lt;Company &amp; Co&gt;'));
+  assert.equal(h.mails[1].subject, 'ยืนยันอีเมลสำหรับลงประกาศรับสมัครนักศึกษาสหกิจศึกษา | CWIE-IT CoopConnect'); assert.ok(h.mails[1].html.includes('&lt;Company &amp; Co&gt;'));
   assert.equal(new URL(h.service.buildCompanyVerificationUrl(token)).searchParams.get('token'), token);
 });

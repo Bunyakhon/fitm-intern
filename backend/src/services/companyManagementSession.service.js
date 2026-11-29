@@ -37,7 +37,7 @@ function createCompanyManagementSessions(m) {
     return { raw, expiresAt };
   }
   function usable(record, raw, company, kind) {
-    return record && company?.email_verified_at && record.company_id === company.id
+    return record && company?.email_verified_at && !company.archived_at && record.company_id === company.id
       && record.purpose === PURPOSE && record.job_submission_id == null && !record.revoked_at
       && new Date(record.expires_at).getTime() > Date.now()
       && (kind === 'link' ? !record.used_at : !!record.used_at) && equal(record.token_hash, digest(kind, raw, company));
@@ -56,7 +56,7 @@ function createCompanyManagementSessions(m) {
     const links = await m.sequelize.transaction(async tx => {
       // Never choose one Company on behalf of a shared mailbox. Send separate,
       // explicitly labelled Company links only inside that verified mailbox.
-      const companies = await m.Company.findAll({ where: { email, email_verified_at: { [Op.ne]: null } },
+      const companies = await m.Company.findAll({ where: { email, email_verified_at: { [Op.ne]: null }, archived_at:null },
         order: [['id', 'ASC']], transaction: tx, lock: tx.LOCK.UPDATE });
       const issued = [];
       for (const company of companies) issued.push({

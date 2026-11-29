@@ -40,7 +40,7 @@ function createCompanyManagementService(m, sessions) {
       can_withdraw: !['withdrawn', 'expired'].includes(data.status), time_expired: expired };
   }
   async function ownedJob(company, id, tx, lock = false) {
-    const job = await m.JobPosting.findOne({ where: { id: uuid(id), company_id: company.id }, transaction: tx,
+    const job = await m.JobPosting.findOne({ where: { id: uuid(id), company_id: company.id, archived_at:null }, transaction: tx,
       ...(lock ? { lock: tx.LOCK.UPDATE } : {}) });
     if (!job) fail(404, 'COMPANY_JOB_UNAVAILABLE', 'ไม่พบประกาศในบริษัทนี้');
     return job;
@@ -58,7 +58,7 @@ function createCompanyManagementService(m, sessions) {
   }
   function summary(raw) {
     return withSession(raw, async ({ company, tx }) => {
-      const rows = await m.JobPosting.findAll({ where: { company_id: company.id }, attributes: ['status', [m.sequelize.fn('COUNT', m.sequelize.col('id')), 'count']],
+      const rows = await m.JobPosting.findAll({ where: { company_id: company.id, archived_at:null }, attributes: ['status', [m.sequelize.fn('COUNT', m.sequelize.col('id')), 'count']],
         group: ['status'], raw: true, transaction: tx });
       const counts = Object.fromEntries(STATUSES.map(status => [status, 0]));
       for (const row of rows) counts[row.status] = Number(row.count);
@@ -75,7 +75,7 @@ function createCompanyManagementService(m, sessions) {
     if (query.status && !STATUSES.includes(query.status)) fail(400, 'COMPANY_STATUS_INVALID', 'สถานะไม่ถูกต้อง');
     if (query.status !== undefined && typeof query.status !== 'string') fail(400, 'COMPANY_STATUS_INVALID', 'สถานะไม่ถูกต้อง');
     return withSession(raw, async ({ company, tx }) => {
-      const where = { company_id: company.id };
+      const where = { company_id: company.id, archived_at:null };
       if (query.status) where.status = query.status;
       if (query.q?.trim()) where.title = { [Op.iLike]: `%${query.q.trim().replace(/[\\%_]/g, '\\$&')}%` };
       const total = await m.JobPosting.count({ where, transaction: tx });
@@ -105,8 +105,10 @@ function createCompanyManagementService(m, sessions) {
       const previous = await m.JobSubmission.findOne({ where: { id: submissionKey, company_id: company.id }, transaction: tx });
       if (previous) return { company, submission: previous, alreadyRecorded: true,
         jobCount: await m.JobPosting.count({ where: { submission_id: previous.id, company_id: company.id }, transaction: tx }),
-        recoveryCapability: issueRecoveryCapability(previous.id) };
-      return createCompanyJobSubmission(company, jobs, m, tx, submissionKey);
+        recoveryCapability: previous.verification_status === 'verified' ? null : issueRecoveryCapability(previous.id) };
+      // withSession rechecks and locks Company + active mailbox-bound credential
+      // after CAPTCHA. Never derive verification/ownership/status from input.
+      return createCompanyJobSubmission(company, jobs, m, tx, submissionKey, { verifiedEmailAt: company.email_verified_at });
     });
   }
   function updateJob(raw, id, input) {

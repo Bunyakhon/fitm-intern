@@ -461,10 +461,10 @@ function addSubmission(event) {
   addCard();
   const captchaRoot = node('div'), captchaMessage = node('p'); captchaMessage.setAttribute('role', 'status');
   dialogCaptchaReady = false;
-  const submit = node('button', 'ส่งชุดประกาศเพื่อยืนยันอีเมล', 'company-button company-button--primary'); submit.type = 'submit';
+  const submit = node('button', 'ส่งประกาศให้เจ้าหน้าที่พิจารณา', 'company-button company-button--primary'); submit.type = 'submit';
   submit.dataset.captchaSubmit = ''; syncCaptchaButton(submit, false, false);
   add.prepend(organizationIcon(document, 'plus'));
-  form.append(node('p', `บริษัท: ${current.company.name} · เพิ่มได้ 1–10 ตำแหน่งต่อชุด ใช้บริษัทเดิมและต้องยืนยันอีเมลแต่ละชุดก่อนเจ้าหน้าที่พิจารณา`), cards, add, captchaRoot, captchaMessage); editorActions(form, submit, summary);
+  form.append(node('p', `บริษัท: ${current.company.name} · เพิ่มได้ 1–10 ตำแหน่งต่อชุด ประกาศจากพื้นที่จัดการที่ยืนยันสิทธิ์แล้วจะส่งให้เจ้าหน้าที่พิจารณา`), cards, add, captchaRoot, captchaMessage); editorActions(form, submit, summary);
   form.addEventListener('submit', event => {
     event.preventDefault(); if (!validTicket(ticket) || mutationBusy || confirmOpen || !form.reportValidity()) return;
     for (const card of cards.children) if (cardError(card)) return;
@@ -478,16 +478,18 @@ function addSubmission(event) {
           const result = await companyRequest('/submissions', { method: 'POST', body: { ...payload, captchaToken } });
           if (!validTicket(ticket)) return;
           lastSubmission = result.submission.id;
+          const awaitingReview = result.verificationRequired === false && result.jobStatus === 'pending_review';
+          const successMessage = 'เพิ่มประกาศรับสมัครเรียบร้อยแล้ว ประกาศของท่านอยู่ระหว่างรอเจ้าหน้าที่พิจารณา';
           submissionNotice({
-            title: result.alreadyRecorded ? 'พบชุดประกาศเดิมในระบบ' : result.emailSent ? 'บันทึกชุดประกาศเรียบร้อยแล้ว' : 'บันทึกแล้ว แต่ยังส่งอีเมลยืนยันไม่ได้',
-            message: result.alreadyRecorded
+            title: awaitingReview ? 'รอเจ้าหน้าที่พิจารณา' : result.alreadyRecorded ? 'พบชุดประกาศเดิมในระบบ' : result.emailSent ? 'บันทึกชุดประกาศเรียบร้อยแล้ว' : 'บันทึกแล้ว แต่ยังส่งอีเมลยืนยันไม่ได้',
+            message: awaitingReview ? successMessage : result.alreadyRecorded
               ? result.verificationRequired ? 'ระบบไม่ได้สร้างชุดประกาศซ้ำ และยังไม่ยืนยันผลส่งอีเมลครั้งก่อน กรุณาตรวจอีเมลหรือส่งลิงก์ยืนยันอีกครั้ง' : 'ระบบไม่ได้สร้างชุดประกาศซ้ำ ชุดนี้ยืนยันอีเมลแล้ว กรุณาตรวจสอบสถานะประกาศ'
               : result.emailSent ? 'กรุณาตรวจสอบอีเมลและกดลิงก์ยืนยัน เพื่อส่งประกาศให้เจ้าหน้าที่พิจารณา' : 'ข้อมูลชุดประกาศถูกบันทึกแล้ว กรุณากดส่งอีเมลยืนยันอีกครั้ง ห้ามส่งชุดประกาศซ้ำ',
-            warning: !result.alreadyRecorded && !result.emailSent, canResend: result.verificationRequired,
+            warning: result.verificationRequired && !result.alreadyRecorded && !result.emailSent, canResend: result.verificationRequired,
             icon: result.alreadyRecorded ? 'info' : 'mailCheck',
           });
-          confirmOpen = false; closeSaved(); showToast(result.alreadyRecorded ? 'พบชุดประกาศเดิม ไม่ได้สร้างซ้ำ' : result.emailSent ? 'บันทึกชุดประกาศแล้ว' : 'บันทึกแล้ว แต่ยังส่งอีเมลไม่ได้', result.alreadyRecorded ? 'info' : result.emailSent ? 'success' : 'warning');
-          await Promise.allSettled([loadSummary(), loadJobs(1)]);
+          confirmOpen = false; closeSaved(); showToast(awaitingReview ? successMessage : result.alreadyRecorded ? 'พบชุดประกาศเดิม ไม่ได้สร้างซ้ำ' : result.emailSent ? 'บันทึกชุดประกาศแล้ว' : 'บันทึกแล้ว แต่ยังส่งอีเมลไม่ได้', awaitingReview || result.emailSent ? 'success' : result.alreadyRecorded ? 'info' : 'warning');
+          await Promise.allSettled([loadSummary(), loadJobs()]);
         } catch (error) {
           dialogCaptcha?.reset({ code: error.data?.code, reason: 'company-submission-request-failed' });
           reportMutationError(error); throw error;

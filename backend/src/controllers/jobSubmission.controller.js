@@ -81,6 +81,7 @@ function createJobSubmissionHandler(dependencies = {}) {
         await sendVerificationEmail({
           to: result.company.email,
           companyName: result.company.name,
+          province: result.company.province,
           token: result.verificationToken,
         });
       } catch (error) {
@@ -178,6 +179,7 @@ function createResendVerificationHandler(dependencies = {}) {
       await sendVerificationEmail({
         to: submission.submitted_email,
         companyName: company.name,
+        province: company.province,
         token: resendToken,
       });
       return res.status(200).json({

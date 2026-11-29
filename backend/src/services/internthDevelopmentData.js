@@ -57,7 +57,7 @@ function isDevelopmentDatabase(database) {
 }
 
 function companyVisibilityWhere(database) {
-  return isDevelopmentDatabase(database) ? {} : { id: { [Op.notIn]: COMPANY_IDS } };
+  return { archived_at:null, ...(!isDevelopmentDatabase(database) ? { id: { [Op.notIn]: COMPANY_IDS } } : {}) };
 }
 
 function decorateCompany(company) {

@@ -1,4 +1,287 @@
-## CURRENT HANDOFF — Week 2 Final Activation — 29 November 2026
+## CURRENT HANDOFF — S12 + S19 Single-page Recommendation UX — 29 November 2026
+
+Asia/Bangkok · Frontend implemented / Manual Acceptance pending. งานล่าสุดแทนUIแบบTabsของS12/S19เดิม: ย้ายDOM S19ไว้ท้ายS12บนหน้าเดียว รองรับHashเดิมและโหลดAPIทั้งสองแยกกัน; ไม่แตะS12 Evaluation5ข้อ/SaveActionหรือS20 Tabs.
+S19Formแสดงเสมอ พร้อม3SelectableCards/ThumbsUp-Down-HelpCircle, Selected/Hover/Focus, Textarea/UnicodeCounter0–2000และExampleCardเปลี่ยนตามChoice. ไม่Eligibleให้ลองกรอกในMemoryได้แต่DisableSave/กันSubmit; เหตุผลสั้นใกล้ปุ่มแทนEmptyState/ปุ่มโหลด-ไปคำร้องในสถานะปกติ. NetworkErrorยังแจ้งและRetryได้. Consent/Withdraw/Version/API/Eligibility/Session/DraftGuardเดิมคงไว้; ไม่มีAutoSave/สมมติรอบฝึกงาน.
+ไฟล์แก้5ไฟล์เดิม: `frontend/src/pages/studentPlacementTabs.js`, `studentPlacementWorkspaces.js`, `student_coop.js`, `frontend/src/styles/student_placements.css`, Handoffนี้. ไม่มีเพิ่ม/ลบไฟล์; Gitก่อน/หลังคง36Modified+20Untracked(นับDirectoryตามgit status) และรักษางานค้างทั้งหมด. ไม่แก้Backend/API/RBAC/Schema/F05/Readiness/หน้าหรือRequirementอื่น ไม่Commit/Push.
+Syntaxที่อนุญาต: `node --check` JavaScript3ไฟล์ข้างต้นExit0; หลังแก้NavigationGuardตรวจซ้ำเฉพาะstudent_coop.js. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รันBrowser/Build/AutomatedTests. Pending Decisions: ไม่มี; Remaining Issues: Visual/Runtime/Responsive/ActualSaveยังรอผู้ใช้ตรวจ.
+NEXT TASK: ผู้ใช้ตรวจS12/S19หน้าเดียว, Previewเมื่อไม่มีรอบ/SaveDisabled, Cards-Example-Counter/Consent/Saveแยก/LegacyHash/Drafts/Responsive; แก้เฉพาะผลที่ยืนยัน ไม่เริ่มงานอื่นเอง.
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-013 Delete / Archive Business Logic — 29 November 2026
+
+**Asia/Bangkok · Source Implemented · New Lifecycle SQL / Runtime Acceptance Pending.** ผู้ใช้ยืนยันOriginal Preflight/Forward/Postflight/RuntimeReadiness PASS, StaffสองบัญชีมีDelete/WithdrawPermissionsและUIแสดงแล้ว แต่DependencyGuardsBlockเกินRequirement. ผลนี้มาจากผู้ใช้29พฤศจิกายน2026 ไม่ใช่ผลตรวจCodexรอบนี้. อนุญาตเฉพาะDeleteLogic/Models/Schema/Triggers/ConfirmationImpact; แทนนโยบาย013เดิมที่ห้ามเมื่อมีJobs/Tokens/Audit/PublishedState. ใช้ProjectSkill/NoQuestions/PreserveUncommittedChanges และรักษาการแก้ `a.attname::text` ของผู้ใช้.
+
+- Shared Lifecycleใหม่: Companyไม่มีRetainedReferences→Hard Delete OwnTokens/Sessions/MagicLinks, Jobs/WorkModes, SubmissionsและCompanyในTransactionเดียว. CompanyมีRequests/Reviews/Recommendations/ประวัติอ้างอิง→ArchiveCompany+Jobsด้วย `archived_at`, RevokeOwnCredentials/CancelPendingSubmissions โดยคงHistory/FKsทั้งหมด. Auditอย่างเดียวไม่Blockและยังอยู่หลังResourceหาย.
+- JobทุกPublicationStateรองรับDelete; ไม่มีReference→Hard Delete, มีRequests/Review/History→Archive. SharedActiveSiblingSubmission/Verificationคงเดิม. ล้างEmptySubmission/OwnTokensเมื่อไม่มีReferenceอื่น; หากเหลือArchivedJobsเก็บRecord/HistoryและRevokeVerificationเฉพาะชุดนั้น/CancelPending. ไม่แตะบริษัทอื่น/CompanySessionของการลบJobเดี่ยว.
+- Impactก่อนยืนยัน+หลังLocksรวมMode/Job-Request-CredentialCounts/SharedSubmission; VersionรวมChildStateและImpact, เปลี่ยน→409เปิดDetailใหม่. AuditSnapshotเก็บAffectedJobIDs/Names/Mode/Countsพร้อมเหตุผลในTransactionเดียวกับMutation/FinalLiveAuthorization. UnknownReferencesเลือกArchiveแทนHardDelete.
+- ActiveManagement/Owner/LegacyStaffLists/Counts/Provinces/PublicSelection/PublishedMatchingไม่คืนArchivedRows. HistoricalRequest/T03/Placementอ่านRecordเดิมได้เพราะไม่ใช้GlobalDefaultScope. ArchivedCompanyไม่เข้าSession/ออกMagicLink/Verify; ArchivedJobไม่Review/OwnerEdit/Verifyกลับหรือรับคำร้องใหม่. MatchingScore/RBAC/Permissions/Assignmentsเดิมคงไว้.
+- Confirmationเดิมเพิ่มCounts/HardDelete-or-PreserveHistory/SharedImpact; คง5ActionLocations/Theme/CSS/SummaryCards/ModalLayout/RefreshFilters. NoRestoreEndpoint/NoNewPermission.
+
+SQLเพิ่ม2ไฟล์: `backend/src/db/migrations/20261129_f05_013_delete_lifecycle_forward.sql`, `_postflight.sql`; ForwardมีTarget/StatePreflightในTransaction เพิ่มNullableArchiveColumns2ตารางและแทนResourceGuardเท่านั้น. Original3SQLที่Applyแล้วไม่แก้/ไม่รันซ้ำ. Model-drivenContract/RuntimeReadinessตรงNewGuard/Columns; AuditImmutability/RequestFKRESTRICTคงไว้. SQLใหม่ยังไม่Execute. ผู้ใช้พักBackendเดิม→Forwardใหม่→Postflightใหม่→เปิดSourceรุ่นนี้/Refreshก่อนDelete; ไม่ต้องGrantใหม่. [คำสั่งWindowsCMD/Manifest/RetestในReportเดิม](docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md#activation--new-lifecycle-sql-only--windows-cmd).
+
+Filesรอบนี้22ไฟล์ (ManifestในReport): Models3; Lifecycle/Readiness/Directory/Availability/Session/Verification/Owner/LegacyStaffServices12; SQLใหม่2; ExistingPayloadTest1; SharedFrontend1; README/Report/Handoff3. **12BaselineDirtyแก้ต่อ +7NewlyModified +3NewFiles /0Deleted**. Gitก่อน **29Modified+21Untracked(50รายการ)** → หลัง **36Modified+22Untracked(58รายการ)** โดยmigrationsนับDirectoryเดียวในgit status; งานค้างอื่นรักษาไว้. ไม่มีCommit/Push/Restore/Reset/Stash/Clean/Secrets/DBMutationจริง.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** รอบนี้ไม่อนุญาตTesting/Syntax/DBInspectionใหม่ จึงอ่านSource/Diff/UTF-8/Scopeเท่านั้น ไม่รันUnit/Integration/E2E/API/Browser/Build/Lint/Syntax/Health/SQL/Restart. ปรับBoundaryCaseเดิมให้ไม่BlockPublicationStateแต่ยังไม่รัน. ManualRetestที่ผู้ใช้ควรทำ: Company+Jobs+Audit+Credentialsไม่มีHistory, Archiveเมื่อมีRequests/Reviews, SharedSiblingและLastJobCleanup, Cancel/Denied/409/Rollback/Concurrency, Counts/Pager/5Actions/OldCredentials/History/PublicSelection.
+
+Pending Decisions: ไม่มีนโยบายใหม่ค้าง. Remaining Issues/Limitations: SQLใหม่/Runtime/Visual/Concurrency/Atomicityยังไม่ยืนยัน; RetainedReview/UnknownFKใช้Archiveเพื่อเก็บHistory ไม่ลบทิ้ง. ไม่มีRestoreUIในขอบเขตนี้. **NEXT TASK: ผู้ใช้รันSQLใหม่และส่งManualRetestResults; แก้เฉพาะปัญหาที่ยืนยัน ไม่เริ่มงานอื่น/ApplySQLเอง.**
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-013 Delete Button Visibility — 29 November 2026
+
+**Asia/Bangkok · Shared Frontend Implemented · Visual/Runtime Acceptance Pending.** งานล่าสุดอนุญาต Frontend/Syntaxเฉพาะ F05 Visibility แทนข้อห้าม FrontendของงานSchemaรอบก่อน; ไม่ขยายสิทธิ์ Backend/Database/Testing อื่น. ใช้ Project Skill/No Questions/Preserve Uncommitted Changes.
+
+- Shared `mutationItems()` ไม่กรองด้วย permitted/ไม่ซ่อนเมื่อ Capabilityขาด. Staff/Super Admin ที่เข้าหน้าจัดการได้เห็น Company Delete และ Job Delete/Withdrawใน5จุด: Company Detail Footer, Job Detail Footer, Company Row Menu, Job Row Menu, Company Modal Job Tab Menu.
+- Enabled เฉพาะ Backend Schema Ready + permitted + eligible เป็น true ครบ. Schemaไม่พร้อมแสดงเหตุผลBackend; Schemaพร้อมแต่ไม่มีสิทธิ์แจ้ง Keyที่ขาด; Reference/สถานะไม่รองรับแสดงเหตุผลBackend; Capabilityขาด Disabledและแจ้งให้เปิดรายละเอียดใหม่. ไม่ใช้สิทธิ์เข้าหน้าจอแทนMutationPermission.
+- FooterจัดเฉพาะActionGroupไว้ซ้าย ปุ่มสีแดง/Trash Iconเดิม +Withdraw Iconเดิม พร้อมข้อความเหตุผล/Title/aria-describedbyใกล้ปุ่ม. Body/Tabs/Header/SummaryCards/TableLayout/Modalส่วนอื่นไม่แก้. Enabledใช้SharedConfirmation/API/Version/Reason/RequestID/Refreshเดิม; เพิ่มCapabilityGuardก่อนเปิดConfirmation.
+
+Files แก้รอบนี้4ไฟล์จากBaselineเดิม: `frontend/src/pages/companyDirectory.js`, `frontend/src/styles/company_directory.css`, `docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md`, `HANDOFF_fitm-intern.md`. ไม่มีเพิ่ม/ลบไฟล์. Gitก่อน/หลังคง **29 Modified +21 Untracked /0 Deleted (50รายการ)**; งานค้างSchema/Backend/Frontendอื่นคงเดิม. อ่านDiff/UTF-8/Scopeก่อนจบ.
+
+Workflow/ข้อห้ามที่รักษา: Backend Role/RBAC/Integrity/Readiness/Retention/ExplicitAssignment/API/Confirmation/LiveSession/RefreshFilters; ThemeและSharedStaff/Adminเดิม. ไม่แก้Backend/Schema/Migration/README/Secrets/บัญชีจริง ไม่QueryหรือApplyDB/Commit/Push.
+
+Syntaxที่อนุญาตรอบนี้: `node --check frontend/src/pages/companyDirectory.js` Exit0. Source/CSSทบทวนเฉพาะส่วนที่แก้; **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รันBrowser/Build/API/DB/AutomatedTests. ผู้ใช้ตรวจ5จุดทั้งStaff/Admin: Schemaไม่พร้อม/ไม่ได้Grant/มีReferences/Enabled→Confirmation/APIจริง รวมFooterMobileและRegressionSummary/Modalเดิม.
+
+Pending Decisions: ไม่มี. Remaining Issues/Limitations: Visual/Runtime/ManualAcceptanceยังรอผู้ใช้; SQLActivation/PreflightและDockerAccessข้อจำกัดรอบก่อนยังไม่เปลี่ยนและไม่ตรวจใหม่. **NEXT TASK: รอผู้ใช้ตรวจ Visibility/ส่งผล แล้วแก้เฉพาะปัญหาที่ยืนยัน; ไม่เริ่มงานอื่น/ApplySQLเอง.**
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-013 Permission Schema Drift Correction — 29 November 2026
+
+**Asia/Bangkok · SQL/Runtime Contract แก้แล้ว · Forward ไม่ได้ Execute · Preflight ยังไม่ยืนยัน · Week2 ยังไม่ Completed.** งาน: แก้ SQL ที่ยังไม่ Apply สำเร็จให้ตรง `intern_system` จริง. คำสั่งล่าสุดอนุญาต Schema Contract/SQL Edits/Read-only Inspection/Execute Preflight เฉพาะงานนี้ แทนข้อห้าม Query Database ของรอบก่อน; ยังห้าม Forward/Reset/Drop/Truncate/Account Auto Assignment/Frontend/Commit/Push. ใช้ Project Skill/No Questions/Preserve Uncommitted Work.
+
+- ตรวจ Policy/Permission History เฉพาะส่วน: CO-09 Preview มี8Keys; HEAD Policy มี12Keys; Working Policy มี15Keys. Model-driven `superAdminIntegrity.js` อิง Policyครบอยู่แล้ว ไม่ต้องเปลี่ยน Policy/Models/Init/Startup.
+- Read-only Inspection จริงรอบนี้: Container `intern_postgres`, `intern_system`, PostgreSQL16.15, ไม่ใช่ Standby; Validated `super_admin_permissions_check` มี8Keysพร้อม array/email trim-lower/session_version guards. `f05_mutation_audits` และ `f05_staff_permissions` ยังไม่มี. ไม่อ่าน/แสดง PII/Secrets.
+- Preflight/Forward รับเฉพาะ Known Allowlist8/12/15Keys ครบทุกตัว/ไม่สนลำดับ; ปฏิเสธ Unknown/Missing/Duplicate Keys/Full CHECK Shape Drift/Partial State และตรวจ Existing Account Compatibility แบบไม่คืนข้อมูลบัญชี. Forward ขยายครบ15Keysจาก Source Policy (8เดิม +4F05/T03 +3Delete/Withdraw) โดยแทนเฉพาะ AllowlistในCHECKเดิม รักษา email casts/validation/session_version และไม่แก้ Grants/Account Data. FK/Lock/Timeout/Transactional/Append-only Guards เดิมคงไว้.
+- Postflight/Runtime Readiness ตรวจ Full15Keys/Array/Email/Session CHECK Shape ตรงกัน; RuntimeอิงPolicyและปฏิเสธDuplicate Keys. Schemaไม่พร้อมยังคืน503/Disabled; ไม่มี DDL/Auto Sync จาก Readiness.
+- **Preflight execution attempted แต่ Docker API pipe ปฏิเสธสิทธิ์** (`permission denied ... dockerDesktopLinuxEngine`) ก่อน psql รันไฟล์; ไม่ยืนยัน Preflight/Forward/Postflight หรือ Runtime Acceptance และไม่ลองข้ามสิทธิ์. Inspectionก่อนหน้าสำเร็จเป็นคนละคำสั่ง ไม่ใช่ผล Preflight. คำสั่ง Windows CMD และรายละเอียดอยู่ใน [Final Report เดิม](docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md#activation--user-run-only--windows-cmd).
+
+Files แก้รอบนี้6ไฟล์จาก Baseline เดิม: `backend/src/db/migrations/20261129_f05_013_preflight.sql`, `_forward.sql`, `_postflight.sql`; `backend/src/services/f05MutationReadiness.js`; `docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md`; `HANDOFF_fitm-intern.md`. ไม่มีเพิ่ม/ลบไฟล์. Gitก่อน/หลัง: **29 Modified +21 Untracked /0 Deleted (50รายการ; migrationsรวมเป็น1Directory)**; งานค้างอื่นคงไว้. อ่านเนื้อหา/Diff/UTF-8/Scopeเท่านั้น ไม่รันAutomatedValidation.
+
+Workflow/ข้อห้ามที่รักษา: Live Role/RBAC/Development Gate/Explicit Permission Assignment/Session Revocation, Genuine Actor/Audit/Retention/Requests/Placements, Login/OAuth/Secrets/Frontend/Matching/S19/S20. ไม่มี DB Mutation/Forward/Reset/Drop/Truncate/Grant/Account Creation/Commit/Push.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** ยกเว้น Read-only Inspection ที่อนุญาตและทำจริง; Preflight attemptedแต่ไม่ถึงpsqlเพราะDockerสิทธิ์ไม่พอ. ไม่รันUnit/Integration/E2E/Browser/API/Build/Lint/Syntax/Health/MutationTests. หลักฐานSyntax/Static/ผลผู้ใช้ในประวัติเป็นรอบก่อน ไม่ใช่ผลใหม่.
+
+Pending Decisions: ไม่มีPolicyใหม่ค้าง; Explicit Assignmentเป็นขั้นตอนผู้ใช้หลังSchemaพร้อม. Remaining Issues/Limitations: PreflightและForward/Postflightยังไม่ยืนยันExecution; Runtime/Concurrency/Atomicity/ManualAcceptanceยังรอผู้ใช้; DockerAccessจำกัดSessionนี้. **NEXT TASK: ผู้ใช้รัน Preflight→Forward→PostflightตามReportก่อน Explicit Assignment/ManualAcceptance แล้วส่งผล; แก้เฉพาะปัญหาที่รายงาน ไม่เริ่มWeek3เอง.**
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-013 Complete Source / Activation Pending — 29 November 2026
+
+**Asia/Bangkok · Source implemented · User SQL Activation / Explicit Permission Assignment / Runtime Acceptance Pending · Week2 ยังไม่ Completed.** Task: Complete Safe Company Delete/Job Delete/Published Job Withdraw สำหรับ Genuine Staff/Admin. ใช้ Project Skill/No Questions/Preserve Uncommitted Work. Explicit Authorization รอบนี้แทน Blocker/ข้อห้าม Permission/RBAC เฉพาะF05/Audit/Models/Schema Design/New Forward Migration ของ013จากรอบก่อน; **ไม่อนุญาต Execute SQL/Database Mutation Tests จริง** และไม่เปลี่ยนข้อห้ามส่วนอื่น.
+
+### Delivered
+
+- Allowlist เพิ่ม3Keys `companies.delete`, `job-postings.delete`, `job-postings.withdraw`. Admin ใช้ Explicit Assignment เดิม/Not-self/Governance/Session Version. Staff ใช้ Model/Table `F05StaffPermission` ที่เริ่มไม่มี Grants/permissionsว่าง, Scope directory ตาม Shared F05 Read เดิม; ไม่มี Department Owner บน Company จึงไม่เดาขอบเขตจากชื่อภาควิชา. Live Active Staff/Account Control/Session + Explicit Grant ต่อ Action จึง Mutate ได้.
+- Admin UI ปุ่มจัดการสิทธิ์ใน Staff Account Detail กำหนดเฉพาะ3Keys ผ่าน PUT `/api/admin/accounts/department_staff/:id/f05-permissions` พร้อม permissions.write/Password/If-Match/Genuine Admin Audit. Lock Staff Row ประสาน Mutation/Revocation; ไม่ Auto Grant ทุกบัญชี/แก้บัญชีจริง. เพิ่มสิทธิ์เฉพาะ Active Target, Inactive ยังถอนทั้งหมดได้. New Admin Permissions ต้อง Schema Ready ก่อน Assign.
+- Shared `f05Mutation.service.js` กับ DELETE `/api/staff/companies/:id`, DELETE `/api/staff/companies/job-postings/:id`, POST `/api/staff/companies/job-postings/:id/withdraw`; Admin Prefix `/api/admin/f05` มี3Routesเดียวกัน. Bodyconfirmed/version/reason/request_id, ไม่รับActor/Permission. Detailเดิมเพิ่ม Mutations Capability/Eligibility/Reason/Version. Resource Scope/Principal มาจาก Server.
+- `F05MutationAudit` + New Table: Exactly-one Genuine Staff/Admin, Action/Target/Name Snapshot/Before-After/Reason/Time/Unique Request ID. Targetไม่มีResourceFKจึงอยู่หลัง Delete. DB Triggers ป้องกัน UPDATE/DELETE/TRUNCATE; Audit Create + Mutation + Final Authorization อยู่ Transaction เดียว Rollback พร้อมกัน. ไม่ใช้ Teacher Audit/Fake Admin หรือ Fake Review Decision.
+- READ COMMITTED + Company→Job Locks/Principal-Grant Locks/Version-State Recheck/Dynamic Incoming FK Guards/Audit-Verification Checks/Request ID Replay. CompanyมีJobs/Submissions/Tokens/Sessions/Requests/Recommendations/Audit Targetsปฏิเสธ; Jobต้องไม่เคยPublished/Reviewed/Withdrawn ไม่มีRetained ReferencesหรือOutstanding Verification. ลบเฉพาะJob+Work-mode Metadata โดยรักษาShared Submission/Tokens/Siblings. Companyที่มีCreate Admin Auditยังลบไม่ได้ตามRetention. Withdrawเฉพาะpublished→withdrawn+withdrawn_at ไม่แตะRequests/Placements/Review.
+- Row/Detail/Company Jobs Menu มี Danger ActionsตามLive Permission พร้อมDisabled Reason; Shared Confirmationแสดงชื่อ/เตือน/เหตุผล/Red Confirm/Busy/Cancel, Errorไม่ปิด, RefreshเฉพาะSuccess. คงTab/Search/Filters, RefreshGlobalSummary/FilteredCount/PageClamp, เปิดRelated Detailใหม่ตามความจำเป็น. W2-F05-014 Stable Buttons/Active State/Async Abort/Guardsเดิมคงไว้.
+
+### Schema / activation
+
+เพิ่ม `f05_mutation_audits`, `f05_staff_permissions` Models/Associations/Integrity/Indexes/Checks/Append-only/Delete Guards; เปลี่ยน CoopRequest Company/Job FK จากSET NULL→RESTRICTโดยรักษาชื่อเดิม และขยายAdminDBAllowlistให้3Keysใหม่ (ไม่เปลี่ยนGrants). Model-driven Initialization Contractปรับตรงกัน; ไม่แก้Migrationเก่าหรือStartup Sync.
+
+SQLใหม่3ไฟล์ `backend/src/db/migrations/20261129_f05_013_preflight.sql`, `_forward.sql`, `_postflight.sql` สำหรับผู้ใช้Review/รันเอง. ตรวจWritable PostgreSQL16/intern_system/ExistingFK/OldAllowlist/PartialState; ForwardTransactionเดียว/Locks/Timeout/StateRecheck/NoDataDelete/NoAutoGrant. PostflightตรวจCatalog. RuntimeReadinessอ่านTypes/Nullability/PK/FK/Checks/UniqueIndex/FunctionBodies/SearchPath/EnabledTriggers/RLS/Allowlistต่อTransaction; ไม่พร้อม→503/Disabled. รายละเอียด Windows CMD/Explicit Assignment/Rollback Strategy/Manual Checklist อยู่ [Final Report](docs/testing/WEEK2_F05_DELETE_FINAL_IMPLEMENTATION_REPORT.md). **Codex ไม่ Apply/Query Database จริง/Restart/Rebuild/Backup**. หลังCommitใช้RevokePermissions/ForwardFix ไม่DropAuditหรือคืนSET NULLทำลายประวัติ.
+
+### Files / Git / evidence
+
+Baseline main/HEAD `f64308d64cf49eb608cfa6c0c9086594c9d144b7`: **19 Modified +9 Untracked /0 Deleted (28)**. รอบนี้แก้14ไฟล์เดิม (4Baseline Dirty +10Newly Modified) และเพิ่ม12ไฟล์ (3Models/Schema, Integrity, 3SQL, 3Services, Unit Boundary Cases, FinalReport); ManifestครบในReport. หลังงาน **29 Modified +21 Untracked /0 Deleted (50)**; Baselineอื่น24ไฟล์คงเดิม. ไม่มีCommit/Push/Reset/Restore/Stash/Clean/ลบไฟล์.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** รันเฉพาะSource/Static/Syntaxที่Promptอนุญาต: node --check19 JS Files Exit0 ไม่มีParseError; หลังปรับ2JS Filesตรวจเฉพาะไฟล์ที่เปลี่ยนซ้ำExit0. Static CheckยืนยันSQL Functions/Checks/TriggersตรงSharedContractและAdminAllowlistตรงPolicyOrder ไม่มีDataMutationStatements. ทบทวนDiff/UTF-8/Scope; ไม่ExecuteModule/AutomatedTests/Build/Browser/API/DB/Health/SQL/Provider. เขียนUnit Boundary CasesและManualCases Staff/Admin/Delete/Withdraw/Unauthorized/Retention/Audit/Rollback/Concurrency/Confirm/Refresh/Regressionแล้ว **ยังไม่รัน**. ไม่สร้างPASS/FAIL/BLOCKEDแทนผู้ใช้. ผลผู้ใช้เดิม29พฤศจิกายน2026 11PASS/0FAIL/3NOT RUN(F05-RT-06,12,13)เป็นรอบก่อน ไม่ใช่013/014ปัจจุบัน.
+
+Preserved Workflow/ข้อห้าม: Login/OAuth/Secrets/Environment/SMTP/Verification/MagicLink/Company Owner Withdraw/Verified Session Create→pending_review/Genuine Staff-Admin Review/Request-Placement History/S19Consent-Moderation-Privacy/S20WorkLocation/Matching-NLP/Accepted Modal-Table Layout. ไม่มีDBDataDelete/บัญชีหรือGrantใหม่จริง/Tracker/Week3/GlobalRefactor.
+
+Pending Decisions: Permission/Audit Design Blockerเดิมได้รับอนุมัติและImplementแล้ว ไม่มีข้อเสนอเดิมค้าง. Remaining Issues/Limitations: SQL/Real Runtime/Visual/Concurrency/Atomicityยังไม่ถูกExecuteหรือยืนยัน; ระบบจะยังไม่เปิดMutationจนผู้ใช้ActivateSchemaและExplicitAssignGrants. RestrictiveRetentionอาจปฏิเสธบริษัท/ประกาศที่ดูเหมือนไม่มีรายการแต่ยังมีAudit/Submission/Token; เหตุผลแสดงตามBackend ไม่Cleanupแทนผู้ใช้.
+
+**NEXT TASK: ผู้ใช้Review/Apply Preflight→Forward→PostflightและExplicitPermissions แล้วทดสอบตามFinalReport/ส่งผลยืนยัน; แก้เฉพาะปัญหาที่รายงาน ไม่เริ่มWeek3หรือปิดWeek2เอง.**
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-013 Safe Delete / W2-F05-014 Interactive Summary — 29 November 2026
+
+**Asia/Bangkok · 014 Implemented / Pending User Acceptance · 013 Permission/Audit Contract Blockers · Week2 ยังไม่ Completed.** ใช้ Project Skill/No Questions/Preserve Uncommitted Changes. Assigned เฉพาะ Safe Delete/Withdraw และ Interactive Summary ไม่ Redesign Modal/Table ที่รับแล้ว.
+
+คำสั่งรอบนี้ **แทนข้อจำกัดเดิมที่ไม่อนุญาตเพิ่ม Backend Endpoint สำหรับ013**: อนุญาต Routes/Controllers/Services/Frontend ที่จำเป็นแล้ว. แต่ยังต้องเสนอ Permission/Schema/Security Policy Change แยกเมื่อ Contract เดิมไม่ครอบคลุม; การไม่มี Endpoint อย่างเดียวไม่ใช่ Blocker รอบนี้.
+
+### Delivered / actual blockers
+
+- 014: Cards เดิม4ใบเปลี่ยนเป็น Native Buttons (Enter/Space/aria-pressed/aria-controls), Hover/Pointer/Active Border/Visible Focus; คงสี/ไอคอน/ขนาด/Layout. บริษัททั้งหมด→Companies/ไม่มี Verified Filter; ประกาศทั้งหมด→Jobs/ทุกสถานะ; รอพิจารณา→Jobs/pending_review; เผยแพร่→Jobs/published. ทุกใบล้างq/province/verified/category/สถานะที่ไม่เกี่ยวและกลับหน้า1แล้ว Request ทันที.
+- Active Card อิง Tab + Applied Filters; Manual Search/Filter/Tab ที่ไม่ตรงยกเลิก Active. ใช้ Backend Paging5รายการ/Global Summary เดิม ไม่ Client Filter/Hardcode. Cards คง DOM ระหว่างโหลดเพื่อรักษา Focus; คลิกการ์ดอื่นขณะโหลดได้, Abort List เดิม+Serial Guard และไม่ส่ง Query เดิมซ้ำระหว่าง In-flight. Concurrent Filters ใช้ Summary Read เดียว; Company Save/Job Review เดิม Invalidate Summary ก่อน Refresh หลังสำเร็จ. Dispose/Deactivate ยกเลิก List/Ignore Old Reads. URL f05_tab/Hash Compatibility เดิม.
+- 013: ตรวจ Source แล้ว Admin `superAdmin.policy.js` ระบุ companies.manage = Create/Edit/Moderate, job-postings.review = Review ไม่มี Delete/Withdraw Permission. Staff `authorizeWorkspace` ตรวจ Active/Live Role แต่ไม่ใช่ Per-action Permission Store. ไม่ตีความ Existing Permission เป็นสิทธิ์ลบเอง ตามข้อ3.4ของคำสั่ง.
+- 013: `AdminAuditLog.actor_id` FK บังคับ SuperAdmin; `StaffAccountAuditLog` มี DB CHECK จำกัด Teacher Actions. Job Review DB Transition CHECK บังคับ pending_review→published/rejected เท่านั้น. จึงไม่บันทึก Staff Delete ลง Admin Audit/Teacher Audit หรือ Fake Approve/Reject สำหรับ Withdraw. Existing Company Withdraw ใช้ Company Session/Owner/Version ไม่ใช่ Principal ของ Staff/Admin. ยังไม่เพิ่ม Endpoint/Mutation/ปุ่มลบที่ทำงานไม่ได้.
+- Minimal Pending Decision: อนุมัติแยก `companies.delete`, `job-postings.delete`, `job-postings.withdraw` พร้อม Staff Scope/Live Enforcement/Explicit Admin Assignment (ไม่ Auto Grant), และ F05 Mutation Audit ที่รองรับ Exactly-one Genuine Staff/Admin และเก็บ Target Snapshot หลัง Delete ได้. หากต้อง Model/Integrity/Initialization Change ต้องอนุมัติ Schema แยกก่อนทำ. เก็บ Review แบบ Approve/Reject เดิม; Withdraw ใช้ status/withdrawn_at เดิมคู่ Audit ใหม่. รายละเอียด Retention/Locks/References/Planned Routes อยู่ใน Report; ยังไม่ Apply.
+
+### Files / baseline / checks
+
+Baseline main/HEAD `f64308d64cf49eb608cfa6c0c9086594c9d144b7`: **19 Modified + 8 Untracked / 0 Deleted (27 Files)**. รอบนี้แก้4ไฟล์ที่ค้างเดิม: `frontend/src/pages/companyDirectory.js`, `frontend/src/styles/company_directory.css` (Baseline Untracked), `README.md`, `HANDOFF_fitm-intern.md`; เพิ่ม1ไฟล์ `docs/testing/WEEK2_F05_DELETE_SUMMARY_FILTER_REPORT.md`. ไม่มีไฟล์ลบ; Baselineอื่น23ไฟล์ไม่แก้. หลังงาน **19 Modified + 9 Untracked / 0 Deleted (28 Files)**; HEADเดิม ไม่มี Commit/Push/Reset/Restore/Stash/Clean.
+
+ผู้ใช้รายงาน Acceptance รอบก่อนใน Prompt วันที่29พฤศจิกายน2026: **11/14 PASS, 0 FAIL; NOT RUN F05-RT-06, F05-RT-12, F05-RT-13**. แยกจากงาน014และไม่ยกเป็นผลใหม่. **Tests: NOT RUN — USER-OWNED TESTING**. Prompt อนุญาต Source/Static/Syntax: `node --check frontend/src/pages/companyDirectory.js` Exit0 ไม่มี Parse Error; ไม่ Execute Module/Automated Tests/Build/Browser/API/DB/Health. ทบทวน Diff/เนื้อหา UTF-8/Scope; ไม่ยืนยัน Runtime/Visual/Security Acceptance.
+
+Workflow/ข้อห้าม: คง Create/Edit/Staff-Admin Genuine Review/History/Live RBAC/Session/Draft/Email Verification/Magic Link/Verified Company Create→pending_review/S19 Consent-Moderation-Privacy/S20 Work Location/Student Directory Visibility/Matching. ไม่แก้ Backend/Models/Schema/Permissions/.env/Secrets/Login/OAuth/Tracker หรือเริ่มWeek3; ไม่มี DB Writes/Actual Delete/Backup/Restart/Rebuild.
+
+Remaining Issues/Limitations: 013 ยังไม่ได้ Implement จาก Permission/Audit Blocker จริง ไม่ใช่ Endpoint Absence. 014 ต้องผู้ใช้ทดสอบ Staff/Admin ทั้ง4Cards, Enter/Space/Focus, Manual Filters, Page Reset, Rapid Click/Delayed Response/Error/Session/Hash Regression. Proposed Delete Race/Integrity/Atomic Audit ยังไม่ถูก Implement/ทดสอบ; ต้องทำหลัง Contract อนุมัติ.
+
+**NEXT TASK: รับผล Manual Acceptance ของ014/กรณีเดิมที่ยัง NOT RUN; 013 รออนุมัติ Permission/Staff Scope/Audit Schema แยกตาม Report ก่อน Implement Mutations. ไม่เริ่มงานต่อเอง.**
+
+---
+
+## PREVIOUS HANDOFF — F05 Targeted Modal Fix W2-F05-008–013 — 29 November 2026
+
+**Asia/Bangkok · 008–012 Implemented / Manual Acceptance Pending · 013 Backend capability blocker · Week2 ยังไม่ Completed.** ใช้ Project Skill/No Questions/Targeted Source Fix และรักษา Uncommitted Work เดิมทั้งหมด.
+
+Assigned: Rename/Company Detail Tab Isolation/Job Cards/Modal Table-Pagination/Scoped CSS และตรวจ Safe Delete ตาม Actual Contract. งานนี้แทน NEXT TASK เดิมเฉพาะขอบเขตที่สั่ง; อนุญาต Delete เฉพาะ Existing Safe Authorized Contract แต่ไม่อนุญาตเพิ่ม Backend/Schema เองเมื่อยังไม่มี.
+
+Baseline Branch main/HEAD `f64308d64cf49eb608cfa6c0c9086594c9d144b7`: **18 Modified + 7 Untracked / 0 Deleted** (25 Files). อ่าน AGENTS/Skill/README/Current Handoff/007 Report/Relevant Diff และ Source เฉพาะ Modal/UI/Menu/Actual Routes/FK/References; ไม่ Audit Repository ใหม่.
+
+### Delivered / source evidence
+
+- 008: Section Title เป็น “รายการประกาศรับสมัครนักศึกษาสหกิจศึกษา”; Tab/Related Labels สอดคล้อง และ Job Modal เป็น “รายละเอียดประกาศรับสมัครนักศึกษาสหกิจศึกษา”. ไม่แก้ Identifiers/Routes/Hashes/API.
+- 009: Root Cause คือ Summary ถูก Append นอก Tab Content และ Recommendations Return ก่อนอัปเดต Active State. แก้ให้ Render Comments เฉพาะ Tab/Update Active ก่อน Branch พร้อม Dispose Published View/Subrequest Guards. Company Modal มี Icon/Title/Company Context/Close Icon และ4Tabs/Indicator/ARIA/Keyboard. Empty Students ใช้ข้อความเฉพาะขอบเขตสิทธิ์ที่เข้าใจง่าย ไม่โชว์ Pager ว่าง.
+- 010: Job Detail แยก Cards สำหรับ Title/Company/Category/Status, จำนวนรับ/Compensation Text จริง/วันต่อสัปดาห์/Work Modes, วันที่ส่ง/Expiry/Verification, Description Plain Text + Line Break, Siblings/Review History/Reject Reason. จำนวนรับไม่ใช่ที่ว่าง ไม่เติม Compensation Unit. Review Actions/Confirmation/can_review/Live Backend Guard/Genuine Actor/Audit เดิม.
+- 011/012: Company Jobs Table จาก9Columns/min960px เหลือ5Columns **40/10/22/18/10%**, min680px; Modal max1120px อยู่ใน Viewport, Fixed/Sticky Header/Footer และ Scroll Body. Pager ใน Modal มี Countซ้าย/Controlsขวา/Current Navy; Empty List Return ก่อนสร้าง Pager. Fields ที่ย้ายออกยังอยู่ Job Detail. Scoped CSS เท่านั้น.
+- Reuse Shared Modal Controller/Focus/Draft/Scroll/Body Lock เดิมผ่าน F05 Header Adapter. Floating Menu เพิ่ม optional portalRoot (Default document.body ไม่เปลี่ยน) เฉพาะ Company Modal ใช้ Dialog Panel เพื่ออยู่ใน Focus Trap/ไม่ถูก Inert; Close/Dispose ตาม Tab/Modal/Workspace Lifecycle. ไม่มี Framework ใหม่.
+
+### Delete blocker / pending decisions — 013
+
+F05 Factory ที่ใช้ Staff/Admin และ Legacy Staff Job Routes มี Read/Create/Patch/Review **ไม่มี Safe Delete/Archive/Withdraw** สำหรับสอง Actor; ไม่สร้างปุ่มที่ใช้งานไม่ได้. Withdraw มีเฉพาะ `/api/company-management/jobs/:id/withdraw` ที่ใช้ Company HttpOnly Session/Owner/Version ไม่ใช่ Staff/Admin จึงไม่ยืม Credential/ไม่ปลอม Actor. Admin Account Delete ไม่ใช่ Company/Job Delete.
+
+ตรวจ Company/Job/Submission/Access Token/Review/CoopRequest/Recommendation/Work Location References: RESTRICT ของ Records สำคัญ และ SET NULL ของ Request Company/Job ไม่ใช่สิทธิ์ทำลาย Canonical Links. Job ผูก Submission/Verification; ไม่มี Hard/Cascade Delete หรือ Data Mutation. Minimal Backend Proposal อยู่ใน Report: Live Permission ที่อนุมัติแยก + Genuine Principal, Transaction/Locks/Expected Version + Dependency Recheck, Retention/Withdrawal Policy, Atomic Staff/Admin Audit ไม่ปลอม Review Decision. Published Job ใช้ Withdraw ได้หลังมี Authorized Endpoint; Company Archive/Schema/Audit ที่ต้องเพิ่มต้องอนุมัติแยก. ไม่ Implement Backend ในงานนี้.
+
+### Files / Git / tests / preserved workflow
+
+แก้6ไฟล์เดิม: `frontend/src/pages/companyDirectory.js`, `frontend/src/pages/companyDirectoryUi.js` (Baseline Untracked), `frontend/src/styles/company_directory.css` (Baseline Untracked), `frontend/src/pages/staffTeacherActions.js` (เดิม Clean), `README.md`, `HANDOFF_fitm-intern.md`. เพิ่ม `docs/testing/WEEK2_F05_MODAL_TARGETED_FIX_REPORT.md` ตาม Prompt. ไม่มีไฟล์ลบ/รายงานหรือTestsเพิ่มอื่น; Report มี Manual Retest/Root Cause/Blocker.
+
+Gitหลังงาน **19 Modified + 8 Untracked / 0 Deleted** (27 Files): Baseline25 + Staff Menu Newly Modified1 + Report New1; Baselineอีก20ไฟล์ไม่แตะ. ไม่มี Commit/Push/PR/Reset/Restore/Revert/Stash/Clean และ HEAD คงเดิม. เก็บ Reports/Checklist/007/6 Refinements/Activation History เดิม.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** Prompt อนุญาต Source/Static/Syntax: `node --check` 3 JS Files Exit0 ไม่มี Parse Error; ไม่ Execute Modules/Tests/Build/Browser/API/DB/Health. ทบทวน Diff/UTF-8/Scope จากเนื้อหา/Git ไม่ยกผลเก่ามาเป็นผลใหม่. Remaining Risks: Modal/Menu Focus/Scroll/Responsive/Async Tab Races/Real Staff-Admin Review และ Regression ต้องผู้ใช้ตรวจจริง.
+
+คง Backend/API/Schema/Models/Secrets/Environment/SMTP/Login/RBAC/Permissions/Review Transaction/History/Genuine Actor/Audit/S19 Consent-Moderation-Privacy/S20 Read/Magic Link/Verified Company Create→pending_review/งาน Week2ก่อนหน้า. ไม่ลบข้อมูลจริง/Restart/Rebuild/Migrate/Backup/Update Dependencies/Tracker/เริ่มWeek3. Dev Mount/Reload เดิมแล้ว Refresh Browser; ไม่มี Runtime Command เพิ่มจำเป็น.
+
+**NEXT TASK: Await user Manual Acceptance for008–012; 013 awaits separately approved Backend Authorization/Retention/Audit Contract. Fix confirmed issues only; do not mark Week2 Completed or start Week3.**
+
+---
+
+## PREVIOUS HANDOFF — W2-F05-UI-007 Staff Company Management & Data Table — 29 November 2026
+
+**Asia/Bangkok · Requirements F05 / C03 / S19 · Implemented / Manual Acceptance Pending · Week 2 ยังไม่ Completed.** Source พร้อมตรวจรับทั้ง 3 Tabs ของ Staff และ Super Admin Staff Workspace โดยใช้ Shared UI เดียวกัน.
+
+**Tests: NOT RUN — USER-OWNED TESTING.** คำสั่งงานนี้อนุญาต Source/Diff/Static/Syntax และ Manual Cases เท่านั้น. รัน `node --check` 3 JavaScript Files, Exit 0 ไม่มี Parse Error; ไม่ Execute Module/Tests/Browser/Build/API/DB/Health/SMTP/Provider. ไม่ใช้ผลหรือสิทธิ์จาก Final Activation/Refinement รอบก่อนเป็นผลหรือสิทธิ์รอบนี้.
+
+### Assigned scope / baseline / source root cause
+
+ทำ W2-F05-UI-007: ปรับ Page Header/Summary/Tabs/Toolbar/3 Data Tables/Status/Menu/Pagination/Modal Presentation/Responsive/Loading-Empty-Error ให้สอดคล้อง CWIE-IT CoopConnect โดยคง API/Permissions/Business Logic/งาน Refinement 6 รายการเดิม. คำสั่งนี้แทน NEXT TASK ที่รอผลรอบก่อนเฉพาะงาน UI ที่มอบหมายใหม่ ไม่เปิด Week 3.
+
+Branch main, HEAD `f64308d64cf49eb608cfa6c0c9086594c9d144b7`. Preflight **16 Modified + 4 Untracked / 0 Deleted** จากงานรอบก่อน ไม่ใช่ Clean. อ่าน AGENTS/Project Skill/README/Current Handoff/Final Activation + Refinement Reports/Relevant Diff/Shared Components/Actual API Read Contracts ก่อนต่อยอด. รักษางานเดิมทุกไฟล์; Documentation เดิม 3 ไฟล์ต่อเติมไม่ลบประวัติ.
+
+Root Cause จาก Source: Company Directory ใช้ `workspaceUi.table()` → `createTeacherTable()` ซึ่งใส่ `.teacher-data-table`; `teacher_list_view.css` กำหนด First Column 18% และ Second Column 6% สำหรับ Student Table ทำให้ Row Number ใหญ่/ชื่อบริษัทแคบ. `overflow-wrap:anywhere` ของ Shared Teacher/Coop Cells ทำให้ชื่อแตกกลางคำ และ `.teacher-page .teacher-data-table .teacher-button {width:100%}` ทำให้ปุ่มจัดการยืด. Company Directory ไม่มี Colgroup เฉพาะ; Contact เดิมต่อ Email/Phone เป็น String เดียว. ข้อสรุปนี้เป็น Source Evidence ไม่ใช่ Browser Computed-style/Visual Test.
+
+### Functions delivered
+
+- Shared `mountCompanyDirectory()` ของ Staff/Admin มี Breadcrumb/Header/Building Icon/Description ตาม Prompt, Summary 4 Cards จาก Global `/summary` พร้อม Icon/Tone/Hierarchy/Loading Placeholder/Retry, White Main Card และ Tabs มี Navy Text/Bottom Indicator/ARIA/Roving Focus/Arrow/Home/End.
+- Summary ไม่หายเมื่อเข้า Moderation, ไม่คำนวณจาก Page และไม่ Fake Zero. Filtered Total/Page Size/Page Range แยกจาก Global Count. Summary Fetch/Error แยกจาก List. Query/Filters/Apply/Clear และ Server Pagination เดิม: Company5/Jobs5/Recommendation12.
+- `companyDirectoryUi.js` Reuse Existing workspaceUi/Teacher Table Constructors/Icon Renderer แต่เปลี่ยน Table/Scroll Classes เฉพาะ F05 และเพิ่ม Colgroup. Company **5/28/24/15/8/14/6%**, Jobs **5/35/22/10/20/8%**, Recommendation **5/28/17/20/10/14/6%**. Main Tables fixed/width100%/min960px/Internal Scroll; Modal Tables auto/Internal Scroll. ไม่แก้ Teacher/Coop Shared Table CSS/Student Presets.
+- Company Name ตัดตามคำ ไม่มี Ellipsis, กดเปิด Existing Detail ได้; Contact แยก Email/Phone พร้อม Outline Icons; Verification Badge จาก email_verified_at จริง. Row Number จาก Page/PageSize; Count ตรง Backend; Action Trigger38px/Accessible Name/Focus. ใช้ Existing Portal/Floating Menu/Outside/Escape/Return Focus/Scroll-close/Resize Clamp เดิม; ไม่เพิ่ม Delete/Backend Actions.
+- Jobs รวม Title/Company/วันที่ส่งใน Cell; Status Values/Labels เดิมพร้อม Tones; Quota/Category จริง. Compensation/Expiry/Siblings/History/Review Actions ยังอยู่ Detail เดิม และ can_review/Live Staff-Admin Guard/Confirmation/Reject Reason/Genuine Actor/Audit เดิมไม่เปลี่ยน.
+- Moderation มี Header/Toolbar/Search/Clear/Count/7-column Table, Choice Green-Red-Amber, Reason Preview 180 Unicode Code Points แบบ Plain Text พร้อมอ่านฉบับเต็มใน Detail/History, Moderation Badge และ Compact Menu. API q/status/Page12/Consented Rows/Revision/Consent/Owner/Genuine Moderator/Audit เดิม. ไม่มี Filter Choice/Submitted Date ใน Contract จึงไม่เพิ่ม Backend; แสดง updated_at เป็น “แก้ไขล่าสุด” ตามจริง. ไม่มี Fake Aggregate หรือ Private Query.
+- Loading แยก Empty ก่อน API จบ; Empty Directory/Search/Jobs/Pending Moderation/Other Filter มี Context/Action ตามสิทธิ์. Network/Error/Retry ไม่ใช่ Empty; Unauthorized ส่งผ่าน Guard เดิม. Scoped Modal Header/Grid/Fields/Table/Long Text ไม่เปลี่ยน Focus Trap/Escape/Draft/Validation/Saving/Body Lock/Scroll.
+- Tab Default Companies; #staffJobs เปิด Jobs ตามเดิม. Page Query `f05_tab=companies|jobs|recommendations` เก็บ Tab เพื่อ Refresh/Back/Forward โดยไม่ส่งเป็น API Filter. Existing Staff/Admin Routers คงเดิม; Local Popstate มี Modal/Busy Guard, Same-route/Selected-tab Guards ป้องกัน Duplicate Loads; Abort Listener เมื่อ Dispose.
+- Responsive4/2/1–2 Summary Columns, Toolbar/Tabs Wrap, Table Scroll เฉพาะ Container/ไม่ซ่อนคอลัมน์, Visible Focus/Reduced Motion. `.f05-workspace`/`.f05-modal`/F05 Portal Styles ชุดเดียว; Dispose ล้าง F05 Scope จาก Shared Root ก่อน Admin เปิด T03 ป้องกัน CSS ค้างข้ามโมดูล.
+
+### UPDATED FILES / Git before-after / baseline preservation
+
+Initial16M+4Untracked → **Final18 Modified + 7 Untracked / 0 Deleted** (25 Files รวม Baseline). งานรอบนี้ **5 Modified + 3 Added**; ไม่ Commit/Push/PR/Reset/Restore/Revert/Stash/Clean. HEAD ไม่เปลี่ยน. ตรวจ Relevant Diff/UTF-8/Status จากเนื้อหาและ Git; งาน Baseline อีก17ไฟล์ไม่แตะ.
+
+Modified รอบนี้ (5):
+
+- `frontend/src/pages/companyDirectory.js`, `frontend/src/pages/recommendationModeration.js` — เดิม Clean; Shared F05 UI/State/History/Presentation.
+- `README.md`, `HANDOFF_fitm-intern.md`, `docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md` — เดิมอยู่ใน Baseline; ต่อเติมงานนี้และรักษา Refinement/Activation History.
+
+Added / Untracked รอบนี้ (3):
+
+- `frontend/src/pages/companyDirectoryUi.js` — Scoped Adapter ใช้ Shared Primitives เดิม.
+- `frontend/src/styles/company_directory.css` — F05-only Styles; ไม่แก้ Global Table/Button Rules.
+- `docs/testing/WEEK2_F05_UI_DATATABLE_REFINEMENT_REPORT.md` — Final Report A–L/Root Cause/Widths/Manual Retest ตาม Prompt.
+
+Baseline เดิมที่ไม่แตะ17ไฟล์: Backend Controllers/Company Management/Job Submission/Email/Test ทั้ง6, `docs/testing/S16_S20_S19_INTEGRATION_MANUAL_CHECKLIST.md`, Frontend O02/Student Access/Placement Workspace/Student Dashboard/HTML/Placement Styles ทั้ง6, และ4Untrackedเดิม (`backend/test/week2Refinement.test.js`, `frontend/test/studentPlacementTabs.test.js`, `frontend/src/pages/studentPlacementTabs.js`, `docs/testing/WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md`). รายละเอียด baseline20ไฟล์อยู่ใน Previous Handoff ถัดไป.
+
+### RULES APPLIED / NOT MODIFIED / preserved workflow
+
+Project Skill/No Questions/Scoped Frontend Implementation/User-Owned Testing/Preserve Uncommitted Data/No Secrets. Company CRUD/Field Validation/Version/Canonical Relations เดิม; Server Pagination/Filters/Global Summary Semantics เดิม. Existing Shared Modal/Confirmation/Floating Portal reused ไม่สร้างระบบใหม่.
+
+รักษา W2-UI-001–005/W2-LOGIC-006: Recruitment Email/Verification/Authorized Company Create→pending_review ไม่ยืนยันซ้ำ/Student S12-S19/S11-S20 Tabs/States/Drafts ทั้งหมด. คง Staff/Admin Genuine Principal/Live Permission/Audit/Review Transaction, S19 Consent/Revision/Moderation/Threshold5DistinctStudents/Privacy/Plain Text, S20 Authorized Read, Teacher/T03 Scope/Matching/NLP/Login/OAuth/JWT/Logout/Cross-tab เดิม.
+
+ไม่แก้ Backend/API/DB/Schema/Models/SQL/Environment/Secrets/SMTP/Dependencies/Real Accounts/Grants/Feature Flags/Historical Data/Tracker/AGENTS/Skill/Header/Sidebar/หน้าอื่น. ไม่ Restart/Rebuild/Deploy/Backup/Reset/Init/ลบ Docker Volume/ส่ง Email/เชื่อม DB หรือ Provider.
+
+### Pending Decisions / Remaining Issues / limitations / NEXT TASK
+
+ไม่มี Policy Decision ใหม่หรือ Backend/Schema Blocker ที่จำเป็นจาก Source Inspection. ปรับ Date/Filters ตาม Actual Contract แทนการเพิ่ม Backend. [F05 Report](docs/testing/WEEK2_F05_UI_DATATABLE_REFINEMENT_REPORT.md) ระบุ Widths/Root Cause/8-file Delivery/Runtime Instructions และ Steps/Evidence. เพิ่ม **F05-UI-01–27: NOT RUN / PENDING USER RESULTS** ใน Checklist เดิม แยกจาก78Cases/ACT/StudentCases/ผลประวัติ.
+
+Syntax Check3Files Exit0 ไม่ใช่ Browser/Build/Behavior/Security Acceptance. ยังไม่ตรวจ Visual1920/1440/1366/1024/768/390, Thai-English Names/Long Email/Reason, Table/Menu/Touch/Keyboard/Focus/History/Modals/Live Permissions/Staff-Admin Audit/Regression จริง. ไม่มี Runtime Command เพิ่มสำหรับ Dev Compose/Vite ที่กำลัง Mount Source; Refresh Browser หลัง Source Reload. Optional User Build Command อยู่ใน Report ไม่ได้ Execute โดย Codex.
+
+**NEXT TASK: Await user-reported results for F05-UI-01–27 and fix confirmed issues only. Keep previous six-task refinement acceptance pending; do not start Week 3 or mark Week 2 Completed.**
+
+---
+
+## PREVIOUS HANDOFF — Week 2 UX/UI & Business Logic Refinement — 29 November 2026
+
+**Asia/Bangkok · Source แก้ครบ 6 งานตาม Prompt · Syntax-only Check ไม่มี Parse Error · Automated Tests/Build/Browser/SMTP/Runtime Acceptance ยังไม่ได้รันรอบนี้ · Week 2 ยังไม่ Completed.**
+
+**Tests: NOT RUN — USER-OWNED TESTING.** Prompt Refinement อนุญาต Source/Diff Review และ Safe Static/Syntax Validation เท่านั้น จึงรัน `node --check` 13 JavaScript Files (10 Source + 3 Test Files), Exit 0; ไม่ Execute Module/Tests/Assertions. ไม่ใช้สิทธิ์ Tests/Migration/Restart จาก Final Activation ต่อในงานนี้. ผล 80 Tests/Build/SQL ด้านล่างเป็นประวัติของงานก่อน ไม่ใช่ผลตรวจใหม่.
+
+### Assigned work / baseline / current source
+
+W2-UI-001 Recruitment Verification Email; W2-UI-002 S12/S19 Tabs; W2-UI-003 S11/S20 Tabs; W2-UI-004 Scoped UX/UI; W2-UI-005 Feedback/Empty States; W2-LOGIC-006 Authorized Company Creation ไม่ยืนยันอีเมลซ้ำ. คำสั่งนี้แทน NEXT TASK เดิมที่รอ Review Final Activation และแทน Navigation เมนูแยก S19/S20 เท่านั้น; ไม่เริ่ม Week 3.
+
+Branch main, HEAD `f64308d64cf49eb608cfa6c0c9086594c9d144b7`. Preflight Status/Diff/Stat **Clean / 0 Modified / 0 Untracked / 0 Deleted**. ไม่ใช้ยอด Uncommitted ในประวัติเป็น Baseline. อ่าน AGENTS/Project Skill/README/Current Handoff/Final Activation Report และ Source/Relevant Tests/Routes/Models/Integrity/CSS/Callers ก่อนต่อยอด. Source ปัจจุบัน S19/S20/F05 Active แล้วตาม Final Activation; ไม่ใช้ Candidate/Policy Pending ในประวัติเก่าเป็นสถานะปัจจุบัน.
+
+### Implementation actually delivered
+
+- **W2-LOGIC-006:** Root Cause คือ Management Create เรียก Shared Helper ที่ตั้งทุกชุดเป็น pending_email_verification/ออก Token แล้ว Controller ส่ง Email ทุกครั้ง. ตอนนี้ Locked `withSession` ส่ง Server-only Company.email_verified_at เป็น Ownership Evidence; Helper สร้าง verified Submission โดยอ้าง Timestamp จริง + pending_review Jobs ไม่สร้าง Verification Token/Recovery Capability ใหม่และ Controller ไม่ส่ง Email. Body Allowlist/CAPTCHA/Live Company Scope/Mailbox-bound Session/Expiry/Revocation/Transaction/Idempotency คงเดิม. Default Helper/Public/New Company ยังใช้ Verification เดิม. Replay Pending เก่าไม่ถูกเปลี่ยนสถานะ/Token; ไม่มี Bulk Update/Auto Merge/Fake Verification Date. Staff/Admin Shared Review Guard เดิมไม่เปลี่ยนและยังบังคับ Verified Submission/Pending/Expiry/Permission/Genuine Actor/Audit ก่อน Publish.
+- API Create ใหม่คง Submission Verification Status และเพิ่ม jobStatus=pending_review, emailSent=false, verificationRequired=false. O02 แสดงข้อความเพิ่มประกาศสำเร็จ/รอเจ้าหน้าที่ตาม Response ไม่แนะนำให้ยืนยันอีเมล/Resend ซ้ำ และ Reload Summary/List/Pagination พร้อมคง Search/Status Filter/Page เดิม. ชุดเก่า Replay/Resend คง Contract.
+- **W2-UI-001:** Recruitment Initial/Resend ใช้ Function เดียวกัน: Sender Display Name/Subject ใหม่, Email-safe Inline Table Layout ตาม Magic Link Reference, Navy Header/Company + Province เมื่อมี/Status/Blue CTA/Notice 24h Single-use/University Footer/Plain Text. Escape Dynamic HTML และใช้ URL Context Guard เดิม; HTML ไม่แสดง Raw Credential Field. Plain Text มี Verification URL ตาม Fallback ปกติแต่ไม่แยก Raw Token/UUID เป็นข้อความ. ไม่เปลี่ยน Sender Address/SMTP Config/Global Email Defaults/Magic Link Email/Verification URL/Hashed Token/TTL/Consumption/Resend.
+- **W2-UI-002/003:** เอาออกเฉพาะ Sidebar Entries S19/S20; เมนู S12 มี Tabs S12 Default/S19, เมนู S11 มี Tabs S11 Default/S20. `studentPlacementTabs.js` ย้าย DOM เดิมครั้งเดียว ไม่ Clone/Remount; API/Workflow/Eligibility/Persistence แยกกันทั้งหมด. S11 Source ไม่เปลี่ยน; S12 5 หัวข้อ/1–10/Comment/สูตร/Validation/Save เดิม. ระหว่าง S12↔S19 ไม่โหลด S12 ทับร่าง; S19/S20 โหลดแบบเดิมมี Loaded/Busy Guards.
+- Compatibility Hash #panel-company-recommendation/#panel-work-location เปิด Parent + Tab ถูกต้อง; Parent Hash ใช้ Default. Sidebar Active/History/Refresh/Hashchange เชื่อมหลัง Live Authentication. Shared Draft Confirmation เมื่อออกจาก S19/S20, ร่างคง Memory จน Refresh/Logout; Session/Serial/Pagehide/BFCache Cleanup เดิมใช้ Root เดิม. Parent รับผิดชอบ Access Visibility เพื่อไม่ให้การ Auth Refresh เปลี่ยน Child Tab hidden.
+- **W2-UI-004/005:** Company Cards ตาม Actual Placement, S19 Native Radio + Green/Red/Amber Selected States/Reason Counter/Required Unicode/Privacy Card/Consent เดิม; S20 Address Label/Placeholder/Maps Actions แยก Search/Format/Open/Instructions. Scoped Cards/Tabs/Wrap/Max Width/Focus/Roving Tabindex/ARIA/Keyboard/Reduced Motion; ไม่แก้ Header/Branding/เมนูนอกขอบเขต. Loading ก่อน API จบ; No Eligible ไม่มี Card ว่าง/Form Disabled พร้อม Retry/ไปคำร้อง. Network/Auth ไม่ใช่ Empty; Saved/Saving/Validation/409 แยก; Conflict ไม่ทับร่างและ Reload ต้องยืนยัน. S19/S20 ไม่ทำให้ S12/S11 ถูกปิดตามกัน.
+
+### UPDATED FILES / Git after work
+
+จาก Clean Baseline → **16 Modified + 4 Added/Untracked / 0 Deleted** (20 Files); ทุกไฟล์เป็นงานรอบนี้. HEAD ไม่เปลี่ยน; ไม่มี Commit/Push/PR/Reset/Restore/Revert/Stash/Clean. ทบทวน Relevant Diff/Content UTF-8/Status; ไม่พิมพ์ Secret/PII ลงเอกสาร.
+
+Modified (16):
+
+- `backend/src/controllers/companyManagement.controller.js`, `backend/src/controllers/jobSubmission.controller.js`.
+- `backend/src/services/companyManagement.service.js`, `backend/src/services/jobSubmission.service.js`, `backend/src/services/email.service.js`.
+- `backend/test/mentorVerificationEmail.test.js` (Expected Recruitment Subject/Accepted SMTP Stub).
+- `frontend/src/pages/companyManagement.js`, `frontend/src/pages/studentDashboardAccess.js`, `frontend/src/pages/studentPlacementWorkspaces.js`, `frontend/src/pages/student_coop.js`.
+- `frontend/src/student_coop/student_coop.html`, `frontend/src/styles/student_placements.css`.
+- `README.md`, `HANDOFF_fitm-intern.md`, `docs/testing/S16_S20_S19_INTEGRATION_MANUAL_CHECKLIST.md`, `docs/testing/F05_T03_SUPER_ADMIN_MANUAL_CHECKLIST.md`.
+
+Added / Untracked (4):
+
+- `frontend/src/pages/studentPlacementTabs.js` — Presentation-only Integration.
+- `backend/test/week2Refinement.test.js` — 5 กลุ่ม Isolated Service/Session/Controller/Email Regression Cases, **NOT RUN**.
+- `frontend/test/studentPlacementTabs.test.js` — 3 กลุ่ม In-memory DOM/State/Draft/Listener/ARIA/Keyboard Cases, **NOT RUN**.
+- `docs/testing/WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md` — Final Report A–M/28 Manual Retest Scenarios ตาม Prompt; **PENDING USER RESULTS**.
+
+### RULES APPLIED / NOT MODIFIED / workflow to preserve
+
+Scoped Implementation/No Questions/Preserve Existing Data/Project Skill/User-Owned Testing/No Secrets. รักษา Public O01/O03 Verification/CAPTCHA/Resend/Idempotency, O02 Explicit Magic Link Exchange/15 นาที/Single-use/HttpOnly/Origin/8-hour Session/Company Scope/Revocation, Staff/Admin Review Guards/Actor/Audit, S12/S11 Business Logic, S19 Development Eligibility/Values/Consent/Moderation/Revision/5 Distinct Students/Privacy/Unicode, S20 Placement/Ownership/Version/URL Guards/Read Integrations. คง Unified Login/Google/JWT/Remember Me/Logout/Cross-tab/RBAC/Teacher Scope/Matching/NLP/Company Master/Snapshots/Approval Workflow เดิม.
+
+ไม่แก้ `.env`/Secrets/SMTP Configuration/Models/Associations/Integrity/Initialization/SQL/Database Schema/ข้อมูลเก่า/บัญชีจริง/Permission Grants/Feature Flags/Dependencies/Tracker/AGENTS/Project Skill. ไม่เชื่อม DB/SMTP/CAPTCHA/Provider, ไม่ Apply Migration/Restart/Rebuild/Deploy/Backup/Reset/ลบ Volume.
+
+### Pending Decisions / Remaining Issues / limitations / NEXT TASK
+
+ไม่มี Policy/Schema Decision ใหม่ที่ต้องเดาหรือ Blocker จาก Source Inspection ภายใน 6 งาน. Development Policy เดิมยังไม่ใช่นโยบายมหาวิทยาลัยอย่างเป็นทางการ. Syntax Check ไม่ใช่ผล Behavior/Security/Visual Acceptance. Tests ใหม่/Existing Regression/Browser Responsive 1280/768/390/320/Keyboard/SMTP Gmail-Outlook-Mobile/Live Company Session/New Job → Staff/Admin Review/Concurrency/S19-S20 Legitimate Placement ยังต้องผู้ใช้ตรวจจริง. No Runtime Commands เพิ่มที่จำเป็น: Dev Compose Mount Source, Nodemon/Vite ตามเดิม; Refresh Browser เมื่อ Source Reload แล้ว ไม่ต้อง Restart PostgreSQL/Apply SQL.
+
+รายละเอียด Test Coverage/Commands ที่ผู้ใช้เลือก Execute/Preconditions/Steps/Expected Results/Evidence อยู่ใน [Refinement Report](docs/testing/WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md). Checklist Amendments เก็บ Case IDs/ประวัติเดิม ไม่ยก Acceptance เก่ามาเป็นผลใหม่.
+
+**NEXT TASK: Await user-reported Manual Retest results for the six refinement tasks and fix confirmed issues only. Week 2 remains pending acceptance; do not start Week 3.**
+
+---
+
+## PREVIOUS HANDOFF — Week 2 Final Activation — 29 November 2026
 
 **Asia/Bangkok · F05/S20/S19 SQL APPLIED · Active Source/Models/Readiness พร้อม · Automated Tests 80 PASS · Build PASS (Native Config Loader) · Full Week 2 Acceptance ยังไม่ครบ.** ไม่ประกาศ Week 2/C03 ทั้งระบบ Completed.
 

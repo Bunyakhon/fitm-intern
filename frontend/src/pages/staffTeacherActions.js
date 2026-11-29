@@ -1,11 +1,11 @@
 import { staffIcon } from './staffIcons.js';
 
 // A single portal owns all Staff row menus and its document listeners.
-export function mountStaffTeacherActions({ document, target, getToken, available, onError, id = 'staffTeacherActionMenu', className = 'staff-teacher-action-menu' }) {
+export function mountStaffTeacherActions({ document, target, getToken, available, onError, id = 'staffTeacherActionMenu', className = 'staff-teacher-action-menu', portalRoot = document.body }) {
   const listeners = new AbortController();
   const menu = document.createElement('div');
   menu.id = id; menu.className = className; menu.setAttribute('role', 'menu'); menu.hidden = true;
-  document.body.append(menu);
+  portalRoot.append(menu);
   let anchor = null, generation = 0;
   const buttons = () => [...menu.querySelectorAll('button:not(:disabled)')];
   function close(restore = false) {

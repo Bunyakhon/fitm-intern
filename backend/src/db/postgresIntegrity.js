@@ -878,3 +878,4 @@ for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopProjectLinksIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopAcademicIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./staffTeacherAuditIntegrity')[key]);
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./f05MutationIntegrity')[key]);

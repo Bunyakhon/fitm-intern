@@ -1,5 +1,47 @@
 # F05 + T03 + Super Admin — Final Activation Acceptance
 
+## W2-F05-UI-007 — Manual Acceptance
+
+29 พฤศจิกายน 2026 (Asia/Bangkok) · Requirements F05/C03/S19 · **Implemented / Manual Acceptance Pending**.
+
+**Tests: NOT RUN — USER-OWNED TESTING · PENDING USER RESULTS.** Source/Diff/Syntax เท่านั้นสำหรับงานนี้; ไม่ใช้สิทธิ์ Testing/Migration หรือผลเก่าด้านล่างแทนผลใหม่. เพิ่ม F05-UI 27 Cases แยกจาก 78 Cases เดิมและ ACT/Student Checklists; ไม่เปลี่ยนผลประวัติ. [Preconditions/Steps/Evidence/Report](WEEK2_F05_UI_DATATABLE_REFINEMENT_REPORT.md#i-manual-retest).
+
+ใช้ Staff Account และ Genuine Super Admin ที่มีสิทธิ์เดิม พร้อม Company/Jobs/Consented Recommendations ตาม Workflow จริง. ไม่ Seed/Fake Actor/เพิ่มสิทธิ์/แก้ข้อมูลเพื่อให้ผ่าน; หลักฐานต้องปิด PII/Email จริง/Cookie/Token/Private Reason ตามความเหมาะสม.
+
+| ID | Expected Result | Status |
+| --- | --- | --- |
+| F05-UI-01 | Summary Cards แสดงยอด Global จาก Backend ไม่ใช่จำนวนแถวในหน้า | NOT RUN |
+| F05-UI-02 | Active Tab มี Navy Text/Bottom Indicator; Default/Refresh/Back/Forward/#staffJobs ถูกต้อง | NOT RUN |
+| F05-UI-03 | Company Column 28% และ Row Number 5% ไม่บีบชื่อผิดปกติ | NOT RUN |
+| F05-UI-04 | CYBER PAY TECHNOLOGY/ชื่อภาษาอังกฤษยาวตัดตามคำในความกว้างที่เหมาะสม | NOT RUN |
+| F05-UI-05 | อีเมล/โทรศัพท์แยกบรรทัดและอ่านข้อมูลเต็มได้ | NOT RUN |
+| F05-UI-06 | ปุ่มจัดการขนาด 38px มีชื่อที่เข้าถึงได้/Focus State | NOT RUN |
+| F05-UI-07 | Floating Menu ไม่ถูกตัดในแถวแรก/สุดท้าย; Outside/Escape/Focus/Scroll/Resize ตามเดิม | NOT RUN |
+| F05-UI-08 | Search Parameters/ผลค้นหาตาม Contract เดิม | NOT RUN |
+| F05-UI-09 | Province/Verified/Job Category/Status และ Moderation q/status ทำงานตามเดิม | NOT RUN |
+| F05-UI-10 | Server Pagination 5/5/12; ลำดับข้ามหน้า/First/Last/Zero/Clamp/Refresh ถูกต้อง | NOT RUN |
+| F05-UI-11 | Create/Edit/Detail/Student Roster Modals คง Validation/Draft/Focus/Scroll/Cancel | NOT RUN |
+| F05-UI-12 | Job Table อ่าน Title/Company/Category/Quota/Submitted Date และเปิด Compensation/Expiry/History ได้ | NOT RUN |
+| F05-UI-13 | Job Status Badges ทั้ง 6 ค่าตรง Backend | NOT RUN |
+| F05-UI-14 | Approve/Reject ยังคง Live Guard/Confirmation/Reason/Transaction และ W2-LOGIC-006 | NOT RUN |
+| F05-UI-15 | Recommendation Table อ่าน Choice/Plain Text Preview/Updated Date/Status/Detail ได้ | NOT RUN |
+| F05-UI-16 | ไม่เผย Private Opinion; Consent/Revision/Moderation/5 Distinct Students เดิม | NOT RUN |
+| F05-UI-17 | Empty Directory/Search/Job/Pending Moderation/Other Filter มีข้อความตาม Context และ Action ที่อนุญาต | NOT RUN |
+| F05-UI-18 | Loading ก่อนผล; Network Error/Retry/Summary Error/Auth แยกจาก Empty | NOT RUN |
+| F05-UI-19 | Desktop 1920/1440/1366 ใช้พื้นที่ Content และ Summary 4 Columns เหมาะสม | NOT RUN |
+| F05-UI-20 | Tablet 1024/768 Summary 2 Columns/Toolbar Wrap/Internal Table Scroll ถูกต้อง | NOT RUN |
+| F05-UI-21 | Mobile 390 ไม่มี Page-level Horizontal Overflow; Modal อยู่ในจอ | NOT RUN |
+| F05-UI-22 | ชื่อบริษัทภาษาไทย/อังกฤษและอีเมลยาวไม่ทำ Layout แตก/ข้อมูลสูญหาย | NOT RUN |
+| F05-UI-23 | Tab/Arrow/Home/End/Enter/Space/Menu/Modal Keyboard และ Visible Focus ใช้ได้ | NOT RUN |
+| F05-UI-24 | Super Admin Staff Workspace ใช้ Shared F05 UI เดียวกับ Staff | NOT RUN |
+| F05-UI-25 | Permissions/Genuine Actor/Admin Audit/No Auto Grant คงเดิม | NOT RUN |
+| F05-UI-26 | F07/O02/T03/S16/Student/Staff/Admin ส่วนอื่นไม่รับ CSS Regression; F05 Scope ถูกล้างเมื่อ Dispose | NOT RUN |
+| F05-UI-27 | งาน Week 2 Refinement ทั้ง 6 รายการรอบก่อนยังคงอยู่ | NOT RUN |
+
+---
+
+Current amendment — 29 พฤศจิกายน 2026 (Asia/Bangkok): หลัง UX/UI & Logic Refinement ให้ Retest F05/Staff/Super Admin Approve และ Reject **ประกาศใหม่ที่เพิ่มผ่าน Authorized Company Management Session**: Job ต้อง pending_review, Submission verified โดยอ้าง Company.email_verified_at จริง, ไม่มี Recruitment Email/Token ใหม่ และยังผ่าน Shared Review Guards/Live Permission/Audit เดิม. Public/ประกาศเก่าที่ยัง pending_email_verification ต้องไม่ข้าม Guard. T03/Teacher Scope/Super Admin Parity เดิมต้องคงอยู่. [ขั้นตอนและหลักฐาน](WEEK2_UX_UI_LOGIC_REFINEMENT_REPORT.md#j-manual-retest-instructions). **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER RESULTS.** สิทธิ์ Tests/Migration ในประวัติด้านล่างไม่ใช่สิทธิ์รอบ Refinement.
+
 อัปเดต 29 พฤศจิกายน 2026 (Asia/Bangkok). MASTER TASK WEEK 2 FINAL ACTIVATION อนุญาต Testing/Migration รอบนี้ชัดเจน แทนข้อจำกัดเดิมเฉพาะงานนี้. **ห้ามถือ 78 Manual Cases เป็น PASS จาก Source/Fixtures.** ผลรายกรณีและ Dependencies อยู่ใน [Final Activation Report](WEEK2_FINAL_ACTIVATION_REPORT_2026-11-29.md).
 
 F05 Review Actor Schema ติดตั้งจริงแล้ว พร้อม Shared Staff/Admin Review, Genuine Actor/Audit และ Source UI. SA-07/08/09 ไม่ติดข้อจำกัด Schema เดิมแล้ว แต่ยังต้องใช้บัญชีที่ได้รับสิทธิ์และ Eligible Job สำหรับ Runtime Acceptance. ไม่ Auto Grant, ไม่ปลอม Actor, ไม่เปลี่ยน Production Guard.

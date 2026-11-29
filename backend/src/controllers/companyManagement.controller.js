@@ -57,7 +57,7 @@ function createCompanyManagementController({ sessions, service, email = require(
     resendSubmission: handle(async (req, res, raw) => {
       await context(req, raw);
       const result = await service.resendSubmission(raw, req.params.id, req.body);
-      try { await email.sendCompanyVerificationEmail({ to: result.submission.submitted_email, companyName: result.company.name, token: result.token }); }
+      try { await email.sendCompanyVerificationEmail({ to: result.submission.submitted_email, companyName: result.company.name, province: result.company.province, token: result.token }); }
       catch { fail(503, 'COMPANY_EMAIL_UNAVAILABLE', 'ยังส่งอีเมลไม่ได้ กรุณารอแล้วลองส่งอีเมลอีกครั้ง ไม่ต้องส่งประกาศซ้ำ'); }
       res.json({ message: 'ส่งอีเมลยืนยันชุดประกาศแล้ว' });
     }),
@@ -69,13 +69,17 @@ function createCompanyManagementController({ sessions, service, email = require(
       await context(req, raw);
       await verifyTurnstileToken(req.body.captchaToken, { ip: req.ip });
       const result = await service.createSubmission(raw, req.body);
-      setRecoveryCookie(res, result.recoveryCapability);
+      if (result.recoveryCapability) setRecoveryCookie(res, result.recoveryCapability);
       if (result.alreadyRecorded) {
         return res.json({ submission: { id: result.submission.id, status: result.submission.verification_status, jobCount: result.jobCount },
           alreadyRecorded: true, emailSent: false, verificationRequired: result.submission.verification_status !== 'verified' });
       }
+      if (result.submission.verification_status === 'verified') {
+        return res.status(201).json({ submission: { id: result.submission.id, status: 'verified', jobCount: result.jobPostings.length },
+          jobStatus: 'pending_review', emailSent: false, verificationRequired: false });
+      }
       let emailSent = true;
-      try { await email.sendCompanyVerificationEmail({ to: result.company.email, companyName: result.company.name, token: result.verificationToken }); }
+      try { await email.sendCompanyVerificationEmail({ to: result.company.email, companyName: result.company.name, province: result.company.province, token: result.verificationToken }); }
       catch { emailSent = false; console.error('Company submission verification delivery unavailable'); }
       res.status(emailSent ? 201 : 202).json({ submission: { id: result.submission.id, status: result.submission.verification_status, jobCount: result.jobPostings.length }, emailSent, verificationRequired: true });
     }),

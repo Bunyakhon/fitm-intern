@@ -134,7 +134,7 @@ async function verifyCompanyEmail(
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!company || company.id !== submission.company_id)
+    if (!company || company.archived_at || company.id !== submission.company_id)
       throw new CompanyVerificationError("Verification token is invalid", 404);
 
     const now = new Date();
@@ -149,6 +149,7 @@ async function verifyCompanyEmail(
         where: {
           submission_id: submission.id,
           status: "pending_email_verification",
+          archived_at: null,
         },
         transaction,
       },
@@ -182,7 +183,7 @@ async function getResendableCompanyVerification(
     );
   }
   const company = await Company.findByPk(verification.company_id);
-  if (!company)
+  if (!company || company.archived_at)
     throw new CompanyVerificationError("Verification token is invalid", 404);
   return { token, company, submission };
 }
@@ -197,8 +198,8 @@ async function recoverCompanyVerification(submissionId, modelRegistry = models, 
     if (!submission || submission.verification_status !== "pending_email_verification") {
       throw new CompanyVerificationError("Submission is no longer awaiting verification", 410);
     }
-    const company = await Company.findByPk(submission.company_id, { transaction });
-    if (!company) throw new CompanyVerificationError("Submission is unavailable", 404);
+    const company = await Company.findByPk(submission.company_id, { transaction, lock:transaction.LOCK.UPDATE });
+    if (!company || company.archived_at) throw new CompanyVerificationError("Submission is unavailable", 404);
     const { token } = await issueEmailVerificationToken({ companyId: company.id, submissionId: submission.id }, { transaction, modelRegistry });
     return { company, submission, token };
   });

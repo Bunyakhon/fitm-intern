@@ -49,7 +49,7 @@ async function createPublicJobSubmission(
       storedJobs.push(comparableJob(job, modes.map(row => row.mode)));
     }
     const requestedJobs = validatedPayload.jobPostings.map(job => comparableJob(job, job.workModes));
-    if (!company || submission.submitted_email !== validatedPayload.company.email
+    if (!company || company.archived_at || submission.verification_status === 'cancelled' || submission.submitted_email !== validatedPayload.company.email
       || JSON.stringify(comparableCompany(company)) !== JSON.stringify(comparableCompany(validatedPayload.company))
       || JSON.stringify(storedJobs.sort()) !== JSON.stringify(requestedJobs.sort())) throw new SubmissionKeyConflictError();
     return { company, submission, jobPostings, alreadyRecorded: true, recoveryCapability: issueRecoveryCapability(submission.id) };
@@ -91,9 +91,15 @@ async function createPublicJobSubmission(
 }
 
 // The caller supplies a server-resolved Company within its ownership transaction.
-// Keep per-submission email verification for both new and existing companies.
-async function createCompanyJobSubmission(company, jobs, modelRegistry, transaction, submissionId) {
+// Only management's locked, authenticated session may supply existing ownership
+// evidence. Public submissions always use the default verification workflow.
+async function createCompanyJobSubmission(company, jobs, modelRegistry, transaction, submissionId, ownership = null) {
     if (!transaction || !company?.id) throw new Error("Company transaction is required");
+    const verifiedAt = ownership?.verifiedEmailAt;
+    const verified = verifiedAt != null && company.email_verified_at != null
+      && Number.isFinite(new Date(verifiedAt).getTime())
+      && new Date(verifiedAt).getTime() === new Date(company.email_verified_at).getTime();
+    if (ownership && !verified) throw new Error('Verified company ownership is required');
     const { JobSubmission, JobPosting, JobPostingWorkMode } = modelRegistry;
     const submission = await JobSubmission.create(
       {
@@ -101,7 +107,9 @@ async function createCompanyJobSubmission(company, jobs, modelRegistry, transact
         company_id: company.id,
         submitted_email: company.email,
         normalized_submitted_email: company.email.toLowerCase().trim(),
-        verification_status: "pending_email_verification",
+        verification_status: verified ? "verified" : "pending_email_verification",
+        // Reuse actual mailbox verification evidence; do not invent a new event.
+        ...(verified ? { verified_at: verifiedAt } : {}),
       },
       { transaction },
     );
@@ -118,7 +126,7 @@ async function createCompanyJobSubmission(company, jobs, modelRegistry, transact
           quota: job.quota,
           compensation_text: job.compensation,
           work_days_per_week: job.workDaysPerWeek,
-          status: "pending_email_verification",
+          status: verified ? "pending_review" : "pending_email_verification",
         },
         { transaction },
       );
@@ -129,7 +137,7 @@ async function createCompanyJobSubmission(company, jobs, modelRegistry, transact
       jobPostings.push(jobPosting);
     }
 
-    const { token: verificationToken, record: verificationTokenRecord } =
+    const { token: verificationToken, record: verificationTokenRecord } = verified ? {} :
       await issueEmailVerificationToken(
         { companyId: company.id, submissionId: submission.id },
         { transaction, modelRegistry },
@@ -141,7 +149,7 @@ async function createCompanyJobSubmission(company, jobs, modelRegistry, transact
       jobPostings,
       verificationToken,
       verificationTokenRecord,
-      recoveryCapability: issueRecoveryCapability(submission.id),
+      recoveryCapability: verified ? null : issueRecoveryCapability(submission.id),
     };
 }
 

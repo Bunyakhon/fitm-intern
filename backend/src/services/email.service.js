@@ -5,7 +5,7 @@ const EMAIL_SUBJECT = "ยืนยันข้อมูลพี่เลี้
 const COMPANY_VERIFICATION_PAGE_PATH =
   "/src/recruit_student/recruit_verify_email.html";
 const COMPANY_VERIFICATION_SUBJECT =
-  "ยืนยันอีเมลสำหรับประกาศรับนักศึกษาสหกิจศึกษา";
+  "ยืนยันอีเมลสำหรับลงประกาศรับสมัครนักศึกษาสหกิจศึกษา | CWIE-IT CoopConnect";
 
 function getRequiredSmtpConfig() {
   const {
@@ -155,31 +155,61 @@ function buildCompanyVerificationUrl(token) {
   return url.toString();
 }
 
-async function sendCompanyVerificationEmail({ to, companyName, token }) {
+async function sendCompanyVerificationEmail({ to, companyName, province, token }) {
   if (!to || !token) {
     throw new Error("Recipient email and verification token are required.");
   }
   const verificationUrl = buildCompanyVerificationUrl(token);
   const safeCompanyName = escapeHtml(companyName || "สถานประกอบการ");
   const safeVerificationUrl = escapeHtml(verificationUrl);
-  const text = `เรียน ${companyName || "สถานประกอบการ"}
-
-กรุณายืนยันอีเมลสำหรับประกาศรับนักศึกษาสหกิจศึกษาผ่านลิงก์นี้:
-${verificationUrl}
-
-ลิงก์มีอายุจำกัดและใช้ได้เพียงครั้งเดียว
-FITM Internship System`;
-  const html = `
-    <p>เรียน ${safeCompanyName}</p>
-    <p>กรุณายืนยันอีเมลสำหรับประกาศรับนักศึกษาสหกิจศึกษาผ่านลิงก์ด้านล่าง</p>
-    <p><a href="${safeVerificationUrl}">ยืนยันอีเมล</a></p>
-    <p>ลิงก์มีอายุจำกัดและใช้ได้เพียงครั้งเดียว</p>
-    <p>FITM Internship System</p>
-  `;
-  const { from, fromName } = getRequiredSmtpConfig();
+  const heading = 'ยืนยันอีเมลสำหรับลงประกาศรับสมัครนักศึกษาสหกิจศึกษา';
+  const introduction = 'ระบบได้รับข้อมูลการลงประกาศรับสมัครนักศึกษาสหกิจศึกษาของท่านเรียบร้อยแล้ว';
+  const instruction = 'กรุณายืนยันอีเมลของสถานประกอบการผ่านปุ่มด้านล่าง เพื่อส่งประกาศเข้าสู่กระบวนการตรวจสอบโดยเจ้าหน้าที่ภาควิชา';
+  const notices = ['ลิงก์ยืนยันอีเมลมีอายุ 24 ชั่วโมง', 'ลิงก์สามารถใช้งานได้เพียงครั้งเดียว',
+    'โปรดเก็บลิงก์เป็นความลับและไม่ส่งต่อให้บุคคลอื่น', 'หากลิงก์หมดอายุ กรุณาขอส่งอีเมลยืนยันใหม่ผ่านระบบ'];
+  const footer = ['CWIE-IT CoopConnect', 'ระบบจัดการสหกิจศึกษา', 'ภาควิชาเทคโนโลยีสารสนเทศ',
+    'คณะเทคโนโลยีและการจัดการอุตสาหกรรม', 'มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ',
+    'อีเมลฉบับนี้ส่งจากระบบอัตโนมัติ กรุณาอย่าตอบกลับ'];
+  // A labelled plain-text link preserves the fallback without printing a raw
+  // credential as a separate visible field. HTML exposes only the CTA label.
+  const text = `CWIE-IT CoopConnect\nระบบจัดการสหกิจศึกษา\n\n${heading}\n\nเรียน ${companyName || 'สถานประกอบการ'}\n\n${introduction}\n\n${instruction}\n\nชื่อสถานประกอบการ: ${companyName || 'สถานประกอบการ'}${province ? `\nจังหวัด: ${province}` : ''}\nสถานะ: รอยืนยันอีเมล\n\nยืนยันอีเมลสถานประกอบการ:\n${verificationUrl}\n\nข้อมูลความปลอดภัย\n${notices.map(item => `- ${item}`).join('\n')}\n\nหากท่านไม่ได้ดำเนินการลงประกาศรับสมัคร สามารถละเว้นอีเมลฉบับนี้ได้\n\n${footer.join('\n')}`;
+  const html = `<!doctype html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading} | CWIE-IT CoopConnect</title></head>
+<body style="margin:0;padding:0;background-color:#F4F6FA;color:#1E293B;font-family:Tahoma,'Leelawadee UI',Arial,sans-serif;font-size:16px;line-height:1.8;-webkit-text-size-adjust:100%;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F4F6FA" style="width:100%;background-color:#F4F6FA;border-spacing:0;">
+<tr><td align="center" style="padding:24px 12px;">
+<!--[if mso]><table role="presentation" width="600" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="width:100%;max-width:600px;table-layout:fixed;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;border-spacing:0;">
+<tr><td bgcolor="#123B70" style="padding:24px;background-color:#123B70;border-radius:12px 12px 0 0;overflow-wrap:anywhere;word-wrap:break-word;">
+<p style="margin:0;color:#FFFFFF;font-size:24px;font-weight:700;line-height:1.5;">CWIE-IT CoopConnect</p>
+<p style="margin:6px 0 0;color:#DCE6F2;font-size:14px;">ระบบจัดการสหกิจศึกษา</p></td></tr>
+<tr><td style="padding:24px;overflow-wrap:anywhere;word-wrap:break-word;">
+<h1 style="margin:0 0 16px;font-size:22px;line-height:1.6;">${heading}</h1>
+<p style="margin:0 0 12px;">เรียน ${safeCompanyName}</p><p style="margin:0 0 12px;">${introduction}</p><p style="margin:0;">${instruction}</p></td></tr>
+<tr><td style="padding:0 24px 24px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border:1px solid #E2E8F0;border-radius:12px;border-spacing:0;">
+<tr><td style="padding:20px;overflow-wrap:anywhere;word-wrap:break-word;">
+<h2 style="margin:0 0 8px;font-size:18px;line-height:1.6;">ข้อมูลสถานประกอบการ</h2>
+<p style="margin:0 0 8px;">ชื่อสถานประกอบการ: ${safeCompanyName}</p>
+${province ? `<p style="margin:0 0 8px;color:#64748B;">จังหวัด: ${escapeHtml(province)}</p>` : ''}
+<p style="margin:0;color:#64748B;">สถานะ: รอยืนยันอีเมล</p></td></tr></table></td></tr>
+<tr><td style="padding:0 24px 24px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border-spacing:0;">
+<tr><td align="center" bgcolor="#174B89" style="background-color:#174B89;border-radius:8px;mso-padding-alt:12px 16px;">
+<a href="${safeVerificationUrl}" style="display:block;padding:12px 16px;color:#FFFFFF;font-size:16px;font-weight:700;text-decoration:none;line-height:24px;">ยืนยันอีเมลสถานประกอบการ</a></td></tr></table></td></tr>
+<tr><td style="padding:0 24px 24px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F4F6FA" style="width:100%;table-layout:fixed;background-color:#F4F6FA;border:1px solid #E2E8F0;border-radius:10px;border-spacing:0;">
+<tr><td style="padding:18px;overflow-wrap:anywhere;word-wrap:break-word;">
+<h2 style="margin:0 0 10px;color:#123B70;font-size:16px;">ข้อมูลความปลอดภัย</h2>
+<ul style="margin:0;padding-left:20px;color:#64748B;font-size:14px;line-height:1.9;">${notices.map(item => `<li>${item}</li>`).join('')}</ul>
+<p style="margin:12px 0 0;color:#64748B;font-size:14px;">หากท่านไม่ได้ดำเนินการลงประกาศรับสมัคร สามารถละเว้นอีเมลฉบับนี้ได้</p></td></tr></table></td></tr>
+<tr><td align="center" style="padding:20px 24px;border-top:1px solid #E2E8F0;color:#64748B;font-size:12px;line-height:1.9;overflow-wrap:anywhere;word-wrap:break-word;">${footer.map(escapeHtml).join('<br>')}</td></tr>
+</table><!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table></body></html>`;
+  const { from } = getRequiredSmtpConfig();
   const transporter = createTransporter({ connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 10000 });
   const delivery = await transporter.sendMail({
-    from: `"${fromName}" <${from}>`,
+    from: { name: 'CWIE-IT CoopConnect', address: from },
     to,
     subject: COMPANY_VERIFICATION_SUBJECT,
     text,

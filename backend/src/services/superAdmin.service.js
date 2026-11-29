@@ -76,6 +76,11 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     const nativeActive = type === 'teacher' ? row.status === 'active' : type === 'student' ? true : row.is_active;
     const result = { ...data, actor_type: type, role: type === 'teacher' && row.is_department_head ? 'department_head' : type, active: !!nativeActive && control?.enabled !== false };
     if (grant) Object.assign(result, { teacher_id: row.id, admin_grant_id: grant.id, admin_enabled: grant.is_active, permissions: grant.permissions });
+    if (type === 'department_staff') {
+      const readiness = await require('./f05MutationReadiness').f05MutationReady(models,transaction);
+      const f05 = readiness.ready ? await models.F05StaffPermission.findByPk(id,{transaction}) : null;
+      Object.assign(result,{ f05_schema_ready:readiness.ready, f05_permissions:f05?.permissions || [], f05_scope:f05?.scope || 'directory', f05_version:f05?.version || 0 });
+    }
     const version = '"' + createHash('sha256').update(JSON.stringify({ data: result, updatedAt: row.updatedAt, ...(type === 'student' ? { profile_revision: row.profile_data_revision } : {}), grant_version: grant?.session_version, control: control ? { version: control.version, enabled: control.enabled, revoked_before: control.revoked_before } : null })).digest('hex') + '"';
     return { data: result, version, row, control, grant };
   }
@@ -242,6 +247,10 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     return privileged(claims, 'permissions.write', body, ['permissions'], async (admin, transaction) => {
       management.notSelf(admin, type, id);
       const value = p.permissions(body.permissions), current = await detail(type, id, transaction); expected(current.version, version);
+      if (value.some(key => require('./f05MutationAccess').PERMISSIONS.includes(key))) {
+        const readiness = await require('./f05MutationReadiness').f05MutationReady(models,transaction);
+        if (!readiness.ready) p.fail(readiness.reason,503);
+      }
       const grant = current.grant || (type === 'super_admin' ? current.row : null);
       if (!grant) p.fail('ไม่พบ Admin membership', 404);
       const before = grant.permissions;
@@ -249,6 +258,22 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
       await protectGovernance(transaction);
       await audit(admin, 'account.permissions', type, id, { permissions: { before, after: value } }, transaction);
       return publicDetail(await detail(type, id, transaction));
+    });
+  }
+  async function changeF05StaffPermissions(claims,id,body,version) {
+    return privileged(claims,'permissions.write',body,['permissions'],async (admin,transaction) => {
+      const readiness = await require('./f05MutationReadiness').f05MutationReady(models,transaction);
+      if (!readiness.ready) p.fail(readiness.reason,503);
+      const value = p.permissions(body.permissions), allowed = require('./f05MutationAccess').PERMISSIONS;
+      if (value.some(key => !allowed.includes(key))) p.fail('กำหนดได้เฉพาะสิทธิ์ลบ/ถอน F05 ของเจ้าหน้าที่');
+      const current = await detail('department_staff',id,transaction); expected(current.version,version);
+      if (!current.data.active && value.length) p.fail('ต้องเปิดใช้งานบัญชีเจ้าหน้าที่ก่อนเพิ่มสิทธิ์ F05; ยังยกเลิกสิทธิ์ทั้งหมดได้',409);
+      const row = await models.F05StaffPermission.findByPk(id,{transaction,lock:transaction.LOCK.UPDATE});
+      const before = row?.permissions || [];
+      if (row) await row.update({permissions:value,scope:'directory',version:row.version+1,granted_by:admin.id},{transaction});
+      else await models.F05StaffPermission.create({department_staff_id:id,permissions:value,scope:'directory',version:1,granted_by:admin.id},{transaction});
+      await audit(admin,'f05.staff_permissions','department_staff',id,{scope:'directory',permissions:{before,after:value}},transaction);
+      return publicDetail(await detail('department_staff',id,transaction));
     });
   }
   async function settings() {
@@ -333,6 +358,6 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   const management = require('./superAdminManagement.service').createSuperAdminManagement({ models, privileged, detail, publicDetail, expected, audit, protectGovernance, revokeTeacher });
   const deletion = require('./superAdminDeletion.service').createSuperAdminDeletion({ models, privileged, detail, expected, audit, protectGovernance, notSelf: management.notSelf });
-  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, teacherRecoveryPlan, recoverTeacher, changePermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
+  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, teacherRecoveryPlan, recoverTeacher, changePermissions, changeF05StaffPermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
 }
 module.exports = { createSuperAdminService, ADMIN_LOCK };

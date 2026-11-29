@@ -89,7 +89,10 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
       if (teacherRecovery) get('adminToggleAccount').hidden = true;
       get('adminToggleAccount').classList.toggle('lifecycle-warning', type === 'teacher' && result.data.active);
       get('adminToggleAccount').classList.toggle('lifecycle-success', type === 'teacher' && !result.data.active);
-      get('adminEditPermissions').hidden = !(type === 'super_admin' || result.data.admin_grant_id) || !has('permissions.write'); get('adminEditPermissions').disabled = !catalogue;
+      get('adminEditPermissions').hidden = !(type === 'super_admin' || result.data.admin_grant_id || type === 'department_staff') || !has('permissions.write');
+      get('adminEditPermissions').disabled = !catalogue || type === 'department_staff' && !result.data.f05_schema_ready;
+      get('adminEditPermissions').textContent = type === 'department_staff' ? 'กำหนดสิทธิ์ลบ/ถอน F05' : 'แก้ไขสิทธิ์ผู้ดูแล';
+      get('adminEditPermissions').title = type === 'department_staff' && !result.data.f05_schema_ready ? 'เปิดใช้ F05 Schema ตามคู่มือก่อนกำหนดสิทธิ์' : '';
       get('adminToggleMembership').hidden = !result.data.admin_grant_id || !has('accounts.status'); get('adminToggleMembership').textContent = result.data.admin_enabled ? 'ระงับสิทธิ์ผู้ดูแล' : 'เปิดสิทธิ์ผู้ดูแล';
       const own = result.data.actor_type === me.data.actor_type && result.data.id === me.data.id;
       if (own) { get('adminEditPermissions').hidden = get('adminToggleMembership').hidden = get('adminToggleAccount').hidden = get('adminRecoverTeacher').hidden = true; }
@@ -253,7 +256,15 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
     } catch (error) { if (live()) { get('adminAccountNotice').textContent = error.message || 'ยังตรวจสถานะบัญชีไม่ได้ กรุณาโหลดใหม่'; if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') failure(error); } }
     finally { if (live()) button.disabled = false; }
   });
-  get('adminEditPermissions').addEventListener('click', () => { if (!catalogue || !selected || !(selected.data.actor_type === 'super_admin' || selected.data.admin_grant_id)) return; const current = selected; beginEdit('แก้ไขสิทธิ์ Super Admin', `เปลี่ยนสิทธิ์ ${current.data.email} · ต้องเข้าสู่ระบบใหม่หลังเปลี่ยน`, Object.entries(catalogue.permissions).map(([key, label]) => ({ key, label, type: 'checkbox', value: current.data.permissions.includes(key) })), (password, values) => request(`/accounts/${current.data.actor_type}/${current.data.id}/permissions`, { method: 'PUT', version: current.version, body: { password, confirmed: true, permissions: Object.keys(values).filter(key => values[key]) } })); });
+  get('adminEditPermissions').addEventListener('click', () => {
+    if (!catalogue || !selected) return;
+    const current = selected, staff = current.data.actor_type === 'department_staff';
+    if (staff ? !current.data.f05_schema_ready : !(current.data.actor_type === 'super_admin' || current.data.admin_grant_id)) return;
+    const entries = Object.entries(catalogue.permissions).filter(([key]) => !staff || ['companies.delete','job-postings.delete','job-postings.withdraw'].includes(key));
+    beginEdit(staff ? 'กำหนดสิทธิ์ลบ/ถอน F05' : 'แก้ไขสิทธิ์ Super Admin', staff ? 'สิทธิ์รายบัญชีสำหรับทะเบียนสถานประกอบการ F05 ทั้งระบบตามขอบเขตการอ่านเดิม · การยกเลิกมีผลกับคำขอใหม่ทันที' : `เปลี่ยนสิทธิ์ ${current.data.email} · ต้องเข้าสู่ระบบใหม่หลังเปลี่ยน`,
+      entries.map(([key,label]) => ({key,label,type:'checkbox',value:(staff ? current.data.f05_permissions : current.data.permissions).includes(key)})),
+      (password,values) => request(`/accounts/${current.data.actor_type}/${current.data.id}/${staff ? 'f05-permissions' : 'permissions'}`, {method:'PUT',version:current.version,body:{password,confirmed:true,permissions:Object.keys(values).filter(key => values[key])}}));
+  });
   get('adminToggleMembership').addEventListener('click', () => { if (!selected?.data.admin_grant_id) return; const current = selected; beginEdit('เปลี่ยนสิทธิ์ผู้ดูแล', `${current.data.admin_enabled ? 'ระงับ' : 'เปิด'}สิทธิ์ Super Admin ของ ${current.data.email} โดยคง Teacher identity เดิม`, [], password => request(`/memberships/teacher/${current.data.id}/status`, { method: 'POST', version: current.version, body: { password, confirmed: true, enabled: !current.data.admin_enabled } })); });
   get('adminChangePassword').addEventListener('click', () => { if (!me) return; const current = me; beginEdit('เปลี่ยนรหัสผ่านของฉัน', 'ใช้รหัสผ่านเฉพาะบัญชีอย่างน้อย 14 ตัวอักษร เปลี่ยนแล้วต้องเข้าสู่ระบบใหม่', [{ key: 'new_password', label: 'รหัสผ่านใหม่', type: 'password', required: true, max: 72 }, { key: 'confirm_password', label: 'ยืนยันรหัสผ่านใหม่', type: 'password', required: true, max: 72 }], (password, values) => request('/me/password', { method: 'POST', version: current.version, body: { password, confirmed: true, new_password: values.new_password } })); });
   get('adminSearch').addEventListener('submit', event => { event.preventDefault(); if (writing) return; page = 1; me && catalogue ? load() : boot(); });
