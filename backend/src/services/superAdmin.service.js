@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { QueryTypes, Op } = require('sequelize');
 const p = require('./superAdmin.policy');
+const { createAuditService } = require('./audit.service');
 const { accountControl } = require('./adminAccountAccess.service');
 const { toSafeTeacherProfile } = require('./teacherAuth.service');
 const { toSafeDepartmentStaffProfile } = require('./staffAuth.service');
@@ -17,6 +18,7 @@ const ACCOUNT_VIEW = `SELECT a.*,a.native_active AND COALESCE(c.enabled,true) AS
  COALESCE(g.is_active,false) AS admin_enabled, (a.actor_type='teacher' AND EXISTS(SELECT 1 FROM public.students s WHERE s.coop_advisor_teacher_id=a.id)) AS project_advisor FROM (${ACCOUNT_UNION}) a LEFT JOIN public.admin_account_controls c ON c.actor_type=a.actor_type AND c.actor_id=a.id
  LEFT JOIN public.super_admins g ON a.actor_type='teacher' AND g.teacher_id=a.id`;
 function createSuperAdminService({ models = require('../models'), now = Date.now } = {}) {
+  const auditWriter = createAuditService(models);
   const db = models.sequelize;
   const lifecycleWriter = require('./teacherAccountLifecycle.service').createTeacherAccountLifecycle(models, now);
   const types = { student: models.Student, teacher: models.Teacher, department_staff: models.DepartmentStaff, super_admin: models.SuperAdmin };
@@ -87,7 +89,8 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   const publicDetail = ({ data, version }) => ({ data, version });
   function expected(actual, supplied) { if (!supplied) p.fail('ต้องส่ง If-Match ก่อนแก้ไข', 428); if (typeof supplied !== 'string' || supplied !== actual) p.fail('ข้อมูลเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่', 409); }
   async function audit(admin, action, type, id, changes, transaction) {
-    await models.AdminAuditLog.create({ actor_id: admin.id, action, target_type: type, target_id: id, changes }, { transaction });
+    await auditWriter.write('admin', { actor: { id: admin.id, role: 'super_admin' }, action,
+      resource: { type, id }, changes }, transaction);
   }
   async function privileged(claims, permission, body, extra, operation) {
     p.developmentOnly(); p.privilegedBody(body, extra);

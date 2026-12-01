@@ -1,11 +1,11 @@
 /* Head workspace only. Shared Teacher/Staff/Student presentation stays unchanged. */
 body[data-workflow-role="department_head"] #headDashboardRefresh[hidden] { display: none !important; }
 body[data-workflow-role="department_head"] {
-  --primary: #1d4ed8; --primary-dark: #1e40af; --primary-soft: #dbeafe;
+  --primary: var(--color-primary); --primary-dark: var(--color-primary-hover); --primary-soft: var(--color-primary-soft);
   --bg: #f8fafc; --white: #fff; --text: #0f172a; --muted: #475569; --border: #cbd5e1;
-  --danger: #b91c1c; --danger-light: #fee2e2;
-  --head-success: #166534; --head-success-bg: #dcfce7;
-  --head-warning: #92400e; --head-warning-bg: #fef3c7;
+  --danger: var(--color-danger); --danger-light: var(--color-danger-soft);
+  --head-success: var(--color-success); --head-success-bg: var(--color-success-soft);
+  --head-warning: var(--color-warning); --head-warning-bg: var(--color-warning-soft);
   background: var(--bg); color: var(--text);
 }
 body[data-workflow-role="department_head"] .dashboard-layout { grid-template-columns: 264px minmax(0, 1fr); }
@@ -68,9 +68,9 @@ body[data-workflow-role="department_head"] :is(.teacher-button, .btn-logout, .ap
   border: 1px solid var(--head-button-border); border-radius: 8px; background: var(--head-button-bg); color: var(--head-button-fg); font-weight: 600; text-decoration: none; white-space: normal; cursor: pointer;
   transition: background-color .12s ease, border-color .12s ease;
 }
-body[data-workflow-role="department_head"] :is(.teacher-button--primary, .teacher-list-state .teacher-button, .teacher-request-card > .teacher-button, .app-confirm-modal__confirm) { --head-button-bg: #1d4ed8; --head-button-fg: #fff; --head-button-border: #1d4ed8; --head-button-hover: #1e40af; --head-button-active: #1e3a8a; }
-body[data-workflow-role="department_head"] :is(.teacher-button--accept, [data-intent="success"] .app-confirm-modal__confirm) { --head-button-bg: #166534; --head-button-fg: #fff; --head-button-border: #166534; --head-button-hover: #14532d; --head-button-active: #052e16; }
-body[data-workflow-role="department_head"] :is(.teacher-button--reject, .btn-logout, [data-intent="danger"] .app-confirm-modal__confirm) { --head-button-bg: #b91c1c; --head-button-fg: #fff; --head-button-border: #b91c1c; --head-button-hover: #991b1b; --head-button-active: #7f1d1d; }
+body[data-workflow-role="department_head"] :is(.teacher-button--primary, .teacher-list-state .teacher-button, .teacher-request-card > .teacher-button, .app-confirm-modal__confirm) { --head-button-bg: var(--color-primary); --head-button-fg: #fff; --head-button-border: var(--color-primary); --head-button-hover: var(--color-primary-hover); --head-button-active: #1e3a8a; }
+body[data-workflow-role="department_head"] :is(.teacher-button--accept, [data-intent="success"] .app-confirm-modal__confirm) { --head-button-bg: var(--color-success); --head-button-fg: #fff; --head-button-border: var(--color-success); --head-button-hover: #14532d; --head-button-active: #052e16; }
+body[data-workflow-role="department_head"] :is(.teacher-button--reject, .btn-logout, [data-intent="danger"] .app-confirm-modal__confirm) { --head-button-bg: var(--color-danger); --head-button-fg: #fff; --head-button-border: var(--color-danger); --head-button-hover: var(--color-danger-hover); --head-button-active: #7f1d1d; }
 body[data-workflow-role="department_head"] :is(.teacher-button, .btn-logout, .app-confirm-modal__actions button):hover:not(:disabled) { background: var(--head-button-hover); color: var(--head-button-fg); border-color: var(--head-button-border); }
 body[data-workflow-role="department_head"] :is(.teacher-button, .btn-logout, .app-confirm-modal__actions button):active:not(:disabled) { background: var(--head-button-active); }
 body[data-workflow-role="department_head"] :is(a, button, input, textarea, select, [tabindex]):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
@@ -161,7 +161,7 @@ body[data-workflow-role="department_head"] #headTeacherReload { margin-top: 16px
 
 /* H04/H01 directory only. Other Head views retain their content layout. */
 body[data-workflow-role="department_head"] :is(#headTeachers, #headTeacherOverlay, #headSidebar, #headSidebarOverlay, .head-sidebar-mobile-toolbar) {
-  --primary: #1d4ed8; --primary-soft: #eff6ff; --bg: #f5f7fa; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --head-success: #15803d;
+  --primary: var(--color-primary); --primary-soft: #eff6ff; --bg: #f5f7fa; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --head-success: #15803d;
   --head-ui-body: #334155; --head-ui-active: #e8efff; --head-ui-hover: #f8fafc;
   color: var(--head-ui-body);
 }

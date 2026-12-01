@@ -4,6 +4,16 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## Project Development Standard — 30 พฤศจิกายน 2026
+
+ข้อตกลงใหม่แทนข้อจำกัดเดิมเฉพาะ Static/Syntax, Schema/Migration และลำดับพัฒนา: **Requirement → Design → Implementation → Activation → Manual Acceptance → Final Fix**. อ่าน [มาตรฐานกลาง DEV-01–DEV-11](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md) และ [Current Handoff](HANDOFF_fitm-intern.md) ก่อนใช้คำสั่งในประวัติ.
+
+Source รอบนี้ใช้ `permissionPolicy` ร่วมใน Super Admin/F05 และ `audit.service` adapters สำหรับ Admin management/Staff Teacher Account/F05 mutation โดยเก็บ Storage/Assignments/History เดิม. F05 readiness เทียบ FK/PK จาก catalog fields และใช้ positive cache 5 วินาทีเฉพาะการอ่าน; ทุก write/final authorization ตรวจสด. Shared Theme Tokens/Confirmation variants เชื่อมกับ Styles เดิมโดยคง Role Templates/Menu/Layout.
+
+Read-only PostgreSQL รอบนี้ยืนยัน **16.15 / intern_system / public: 65 tables, 723 columns, 65 PK, 110 FK, 351 constraints, 165 indexes**. Full Definition Inspection คำสั่งถัดมาถูก Docker API ปฏิเสธ; ตารางจัดกลุ่มและ Source mapping อยู่ในมาตรฐานกลาง ไม่อ้าง Model evidence เป็นผลยืนยัน Live Definitions. ไม่มี SQL ใหม่/DDL/DML หรือรวมตารางในรอบนี้.
+
+**Pending Activation:** Project Skill path ถูกเครื่องมือปฏิเสธการเขียน; เตรียมข้อความฉบับใหม่ไว้ท้ายมาตรฐานกลางแล้ว แต่ยังไม่ได้ติดตั้ง. AGENTS/README/Handoff ใช้คำสั่งผู้ใช้ใหม่ซึ่งมาก่อน Skill เดิม. JS syntax 9 files/CSS parse 6 files ตรวจแล้ว; **Tests: NOT RUN — USER-OWNED TESTING**. Runtime/Visual/Manual Acceptance ยังรอผู้ใช้.
+
 ## F05 Safe Delete / Withdraw — 29 พฤศจิกายน 2026
 
 W2-F05-013 ใช้ Shared Staff/Admin DELETE Company, DELETE Job และ POST Job Withdraw พร้อม Permissions/Live Authorization/Version/Reason/Request ID/Transaction/Audit เดิม. คำสั่งล่าสุดอนุญาตให้ Company DeleteจัดการJobs/OperationalChildren และให้Job DeleteรองรับทุกPublicationState: ไม่มีHistoryReferences→Hard Delete; มีRequests/Placements/Reviews/RetainedReferences→Archiveด้วย `archived_at` โดยเก็บHistory/FKsเดิมและซ่อนจากActiveLists/PublishedSelection. Auditเดิมไม่ใช่เหตุBlock. Credentialsของบริษัทเป้าหมายถูกRevoke/จัดการอย่างจำกัดScope; SharedActiveSiblingSubmission/Verificationคงเดิม.
@@ -895,16 +905,17 @@ Source ปรับส่วนจัดส่งหนังสือให้�
 
 ## Development Workflow & Testing Responsibility
 
-ข้อตกลงมีผล **8 พฤศจิกายน 2026 (Asia/Bangkok)** ตาม [AGENTS.md](AGENTS.md) และ [Project Codex Skill](.agents/skills/fitm-intern-workflow/SKILL.md). กฎนี้แทนคำแนะนำเดิมให้ Codex รัน tests/build/static validation/health เอง รวมคำสั่งในประวัติ README/Handoff; ไม่เปลี่ยน Application behavior.
+ข้อตกลงมีผล **30 พฤศจิกายน 2026 (Asia/Bangkok)** ตาม [AGENTS.md](AGENTS.md) และ [Project Development Standard](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md). แทนข้อตกลงวันที่ 8 พฤศจิกายนเฉพาะ Static/Syntax, Schema/Migration และ Implementation Workflow; ผลเดิมเป็นประวัติ ไม่ใช่ผลตรวจปัจจุบัน. Project Skill ฉบับใหม่ยัง Pending Activation เพราะเครื่องมือไม่อนุญาตเขียน path นั้น.
 
 - **Technology Stack:** Vite, HTML/CSS/JavaScript; Node.js/Express/Sequelize; PostgreSQL 16 (`intern_system`); Email/Password และ Google OAuth. Development ใช้ Windows/VS Code/Docker Desktop; Frontend `http://localhost:5173`, Backend `http://localhost:5000`.
-- **Testing Responsibility:** ผู้ใช้ทดสอบระบบและ Manual Acceptance ทั้งหมดเอง เริ่มวันที่ 8 พฤศจิกายน 2026. ใช้ [Manual Acceptance Checklist](docs/testing/COOP_REQUEST_MANUAL_TEST_CHECKLIST.md) **59 กรณี**: Student23/Teacher7/Head7/Staff14/UI-Session8 (S01-IT และ S01-INE แยกกัน). **Manual Acceptance Status: `PENDING USER RESULTS`**; ไม่ถือผล Developer/Automated ในประวัติเป็นการตรวจรับของผู้ใช้.
-- **Codex Implementation Policy:** ผู้ใช้ส่ง Bug Reports/Acceptance Results → ChatGPT เตรียมคำสั่งพัฒนาโดยละเอียด → Codex ทำเฉพาะขอบเขตที่อนุมัติ → ผู้ใช้ทดสอบซ้ำ. ไม่ Full Audit/refactor/เพิ่ม Feature/แก้ Workflow อื่นเอง; รักษา API Contract, Schema และ RBAC เว้นแต่จำเป็นตามคำสั่ง.
+- **Testing Responsibility:** ผู้ใช้รับผิดชอบ Manual Acceptance เอง. [Checklist เดิม 59 กรณี](docs/testing/COOP_REQUEST_MANUAL_TEST_CHECKLIST.md) ยัง `PENDING USER RESULTS`; แยก Static/Syntax Results จากผลทดสอบและผลผู้ใช้/ประวัติพร้อมวันที่ ไม่สร้างผลรับรองเอง.
+- **Codex Implementation Policy:** Requirement → Design → Implementation → Activation → Manual Acceptance → Final Fix. ทำ Source/Integration ให้ครบในขอบเขต ไม่ Full Audit/Rewrite/refactor นอกงาน. แก้ Models/Schema/API/Permission ที่จำเป็นต่อ Requirement ได้; ใช้ Architecture/Shared Services/Components เดิม.
+- **Schema Policy:** ตรวจ Live Schema แบบ Read-only ผ่าน Docker; หากปฏิเสธใช้ Models/Associations/SQL/Existing Evidence ต่อพร้อมข้อจำกัด. ออก Forward SQL ใหม่พร้อม Target/Preflight/Apply/Postflight เมื่อจำเป็น ไม่แก้ Migration ที่ Apply แล้ว. ผู้ใช้ Apply จริงเอง; ทำ Source ส่วนอิสระต่อระหว่างรอ ไม่ Reset/Drop/Truncate/ลบ Volumes/Startup sync/alter หรือเรียก Migration runner จากประวัติ.
 - **No Questions Policy:** ทำงานอัตโนมัติโดยไม่ถาม clarification/multiple choice/confirmation งานปกติ. อ่าน Source/ข้อตกลงเดิม เลือกวิธีรักษาพฤติกรรมระบบ; นโยบายที่ไม่ชัดบันทึก Pending Decision แล้วทำส่วนอิสระต่อ ไม่เดานโยบายมหาวิทยาลัยหรือข้าม Permission/Security Approval.
-- **No Automatic Tests Policy:** Codex ห้ามรัน Unit/Integration/E2E/API/Database tests, Browser Automation/Playwright/Puppeteer, build, lint/typecheck, syntax checks/automated validation และ health checks เว้นแต่ผู้ใช้อนุญาตชัดเจนในงานครั้งนั้น. อ่าน Checklist/ผลผู้ใช้ได้ แต่ห้ามสร้างผลทดสอบ PASS/FAIL/BLOCKED เอง; บันทึก `Tests: NOT RUN — USER-OWNED TESTING` เมื่อไม่ได้รับอนุญาต.
+- **Static / Syntax:** Codex ตรวจ Source/Static/Syntax เฉพาะไฟล์แก้ได้โดยไม่ขอซ้ำ. Tests/Browser Automation/build/whole-project lint-typecheck/health ต้องอนุญาตเฉพาะงาน; ไม่รัน Database Mutation Tests บนข้อมูลจริง. บันทึก `Tests: NOT RUN — USER-OWNED TESTING` เมื่อไม่รันทดสอบ.
 - **Documentation Update Policy:** หลังพัฒนาอัปเดต [Handoff](HANDOFF_fitm-intern.md) พร้อม Implementation/ไฟล์/Workflow/ข้อจำกัด/Tests/Pending Decisions/Remaining Issues/NEXT TASK. README แก้เฉพาะข้อมูลใช้งาน/สถาปัตยกรรมที่เปลี่ยนจริง; Skill แก้เมื่อข้อตกลงเปลี่ยน. รักษาประวัติและข้อมูลทั้งหมด ไม่ reset/clean/stash/ลบงานเดิม/แก้ Secrets/Commit/Push อัตโนมัติ และไม่บันทึก Credentials/Tokens ในเอกสาร.
 
-**NEXT TASK:** `Await user-reported results from the 59-case Manual Acceptance Checklist and fix confirmed issues only.`
+**NEXT TASK:** ติดตั้ง Project Skill เมื่อ path เขียนได้ และผู้ใช้ตรวจ Manual Acceptance ของ Shared Permission/Audit/Theme/F05 readiness; แก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Week 3.
 
 ## ประวัติ — เตรียม User Manual Acceptance — รายงานวันที่ 7 พฤศจิกายน 2026
 

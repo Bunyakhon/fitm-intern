@@ -1,4 +1,38 @@
-## CURRENT HANDOFF — S12 + S19 Single-page Recommendation UX — 29 November 2026
+## CURRENT HANDOFF — Project Development Improvement DEV-01–DEV-11 — 30 November 2026
+
+**Asia/Bangkok · Source Implemented / Reviewed · Project Skill Pending Activation · Manual Acceptance Pending.** งานตามไฟล์แนบ: ปรับ Development Agreement, Schema/CRUD/RBAC/Audit standards, Database table review, Shared Theme/Components และ Implementation-before-Acceptance. คำสั่งผู้ใช้ใหม่แทนข้อห้ามเดิมเฉพาะ Static/Syntax, Schema/Migration และลำดับพัฒนา; ไม่เปลี่ยน Login/OAuth/Identity/Business Policy หรือสิทธิ์เครื่องมือ.
+
+**ผลจริงแยก DEV-01–DEV-11 / Inventory / Skill replacement:** [Project Development Standard](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md); Manifest อยู่ด้านล่าง. DEV-01 ปรับ AGENTS/README/Handoff/Standard แล้ว แต่ Project Skill ยังเขียนไม่ได้. DEV-02 ปรับ F05 FK/PK catalog comparison และ positive read cache 5s; write/final authorization ตรวจสด. DEV-03 ใช้ CRUD/impact/transaction/refresh lifecycle เดิม. DEV-04 เพิ่ม assignment helpers เชื่อม Super Admin/F05 โดยคง Live Principal/Scope/Grants. DEV-05 เชื่อม Audit adapters กับ Admin management/Staff Teacher Account/F05 mutation โดยไม่เปลี่ยน 3 storage. DEV-06 นับ Live Catalog + Source Mapping ครบ 65 ตาราง แต่ Live Definition Inspection ยังไม่ครบ. DEV-07/09 ปรับ Shared Tokens/Confirmation variants และ role aliases. DEV-08 ทบทวน/รักษา Template เดิม. DEV-10/11 ปรับ Current-status workflow/เอกสารกลาง/ตรวจ Static-Syntax โดย Manual Acceptance ยังเป็นหน้าที่ผู้ใช้.
+
+### Database evidence / limitations
+
+Read-only query สำเร็จรอบนี้: Docker `intern_postgres` → `intern_system`, PostgreSQL **16.15**, public **65 tables /723 columns /65 PK /110 FK /351 constraints /165 indexes**. อ่าน Catalog counts เท่านั้น ไม่ดึง Business Rows/PII/Secrets. คำสั่งถัดมาเพื่ออ่าน Column Types/Defaults/Constraint/Index Definitions ถูก Docker API ปฏิเสธก่อน psql; ไม่ retry/ยกระดับ/เปลี่ยนช่องทางข้ามสิทธิ์. ใช้ Model/Association/SQL/Audit เดิมต่อและแยกจาก Live Evidence. ไม่รับรอง Full Definition Equivalence/Readiness/SQL Activation จาก counts. ไม่มี DDL/DML/SQL ใหม่หรือแก้ Migration ที่ Apply แล้ว.
+
+Inventory ใน Standard แบ่ง 9 กลุ่มพร้อม Model/Source References ครบ 65 ชื่อ. Audit 3 storage ใช้ SHARED SERVICE จริง; Physical Consolidation เป็น conditional candidate/Planned เท่านั้น เพราะ Actor FK/Reason/Request Replay/Retention ต่างกัน. Permission storage คงเดิมตาม scope. ไม่เสนอ DROP/รวม Token Tables จากชื่อ และไม่มีหลักฐานพอระบุ UNUSED table.
+
+### Updated files / Git baseline
+
+**Baseline จริง:** `git status --short` ว่าง, HEAD `f4ea6db`. ตัวเลข dirty files ใน Handoff วันที่ 29 พฤศจิกายนเป็นประวัติของรอบก่อน; ไม่ใช้เป็น baseline รอบนี้. หลังงาน **16 Modified +3 Untracked files /0 Deleted (19 files; status แบบปกติรวม directory docs/architecture เป็นหนึ่งรายการ)**. ไม่มี Baseline Uncommitted Changes ที่ต้องแก้ต่อ; งานที่ commit แล้วของ F05/S12/S19/S11/S20 คงไว้.
+
+- เพิ่ม 3: `backend/src/services/permissionPolicy.js`, `backend/src/services/audit.service.js`, `docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md`.
+- แก้ Backend 6: `f05MutationReadiness.js`, `f05MutationAccess.js`, `f05Mutation.service.js`, `superAdmin.policy.js`, `superAdmin.service.js`, `staffTeacherAudit.service.js` ใน `backend/src/services/`.
+- แก้ Frontend 7: `frontend/src/ui/feedback.js`; `main.css`, `coop_workspaces.css`, `teacher_design.css`, `department_head.css`, `staff_workspace.css`, `student_coop.css` ใน `frontend/src/styles/` (ปรับ Shared Theme/Color aliases; ไม่เปลี่ยน Responsive Geometry/HTML/Menu).
+- แก้ Documentation/Rules 3: `AGENTS.md`, `README.md`, Handoff นี้. ไม่เพิ่มรายงานซ้ำ; ใช้ Standard กลางไฟล์เดียว.
+- **ไม่ได้แก้ Project Skill:** `.agents/skills/fitm-intern-workflow/SKILL.md` ถูกเครื่องมือปฏิเสธการเขียนในชุด patch เพราะ protected/read-only path. AGENTS แยกแก้ได้ตามสิทธิ์; ไม่มีการข้ามระบบหรือขออนุมัติซ้ำ. ข้อความ Skill ฉบับใหม่เตรียมครบในท้าย Standard แต่ยัง Pending Activation.
+
+### Contracts / validation / remaining work
+
+รักษา API/Assignments/Live JWT-RBAC/Account Controls/Session/Drafts, Genuine Actor/Audit Records/Append-only/Idempotency, F05 Delete-Archive/Locks/Version/Impact/Refresh และ `a.attname::text`/CRLF normalization. Readiness cache เฉพาะ Schema Presentation ไม่ cache permissions; Read Capability อาจเก่าได้ไม่เกิน 5s แต่ write เข้า uncached guard/final live authorization เดิม. ไม่รวม Dashboard Template หรือย้าย Sidebar/Menu/Branding; ไม่แก้ Matching/NLP/Supabase/Tracker/University Policies/Secrets/บัญชีจริง. F05 UI/S12-S19 single page/S11-S20 workflows และ existing table/modal/pager integration คงไว้. ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**Static/Syntax จริง:** `node --check` JS 9 files exit0; CSS 6 files parse ด้วย PostCSS ที่ติดตั้งแล้ว exit0 (main.css ตรวจซ้ำหลังแก้ token selectors). Git diff/UTF-8/scope ตรวจเฉพาะไฟล์เปลี่ยน. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Unit/Integration/E2E/API/Database tests/Browser/Build/Health หรือรับรอง Visual/Runtime/Concurrency/Rollback. ผลเก่าคงเป็นประวัติตามวันที่เดิม ไม่ยกเป็นผลใหม่.
+
+**Pending Decisions:** ไม่มีนโยบายใหม่ที่ต้องเดา; Audit Storage Consolidation ยังเป็นข้อเสนออนาคต ไม่ใช่ Migration ที่รอ Apply รอบนี้. **Remaining Issues / Blockers:** Project Skill path เขียนไม่ได้, Full Live Definition Inspection ถูก Docker API ปฏิเสธ, Runtime/Visual/Atomicity ยังรอผู้ใช้. Source ที่แก้ครบ integration ในขอบเขตที่เขียนได้ ไม่รายงาน DEV-01/DEV-06 ว่าครบส่วนที่ยังถูกจำกัด.
+
+**NEXT TASK:** ติดตั้ง Skill ฉบับเตรียมไว้เมื่อ path เขียนได้; ผู้ใช้ตรวจ F05 Delete/Archive/Withdraw/Replay/Permission Revocation/Audit, Admin/Staff Account Audit และ Theme/Shared Confirmation/Keyboard/Responsive พร้อม Regression F05/S12/S19/S11/S20. เก็บผลจริงและแก้เฉพาะปัญหาที่ยืนยัน; ไม่เริ่ม Week 3/Requirement ใหม่/Apply SQL เอง.
+
+---
+
+## PREVIOUS HANDOFF — S12 + S19 Single-page Recommendation UX — 29 November 2026
 
 Asia/Bangkok · Frontend implemented / Manual Acceptance pending. งานล่าสุดแทนUIแบบTabsของS12/S19เดิม: ย้ายDOM S19ไว้ท้ายS12บนหน้าเดียว รองรับHashเดิมและโหลดAPIทั้งสองแยกกัน; ไม่แตะS12 Evaluation5ข้อ/SaveActionหรือS20 Tabs.
 S19Formแสดงเสมอ พร้อม3SelectableCards/ThumbsUp-Down-HelpCircle, Selected/Hover/Focus, Textarea/UnicodeCounter0–2000และExampleCardเปลี่ยนตามChoice. ไม่Eligibleให้ลองกรอกในMemoryได้แต่DisableSave/กันSubmit; เหตุผลสั้นใกล้ปุ่มแทนEmptyState/ปุ่มโหลด-ไปคำร้องในสถานะปกติ. NetworkErrorยังแจ้งและRetryได้. Consent/Withdraw/Version/API/Eligibility/Session/DraftGuardเดิมคงไว้; ไม่มีAutoSave/สมมติรอบฝึกงาน.

@@ -1,14 +1,14 @@
 /* Staff workspace only; values mirror the accepted Head presentation. */
 body[data-workflow-role="department_staff"] { --staff-ui-body:#334155; --staff-ui-hover:#f8fafc; --staff-ui-active:#e8efff; background:#f5f7fa; }
 body[data-workflow-role="department_staff"] .dashboard-content { background:#f5f7fa; }
-body[data-workflow-role="department_staff"] :is(#staffSidebar,#staffTeachers,#staffTeacherEditor,#staffTeacherDetail,#own-account,.staff-nav-button) { --primary:#1d4ed8; --primary-dark:#1e40af; --primary-soft:#eff6ff; --bg:#f5f7fa; --white:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; }
+body[data-workflow-role="department_staff"] :is(#staffSidebar,#staffTeachers,#staffTeacherEditor,#staffTeacherDetail,#own-account,.staff-nav-button) { --primary:var(--color-primary); --primary-dark:var(--color-primary-hover); --primary-soft:#eff6ff; --bg:#f5f7fa; --white:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; }
 body[data-workflow-role="department_staff"] #staffSidebar { position:sticky; top:88px; align-self:start; max-height:calc(100dvh - 88px); overflow-y:auto; }
 body[data-workflow-role="department_staff"] .dashboard-layout { grid-template-columns:264px minmax(0,1fr); }
 body[data-workflow-role="department_staff"] [hidden] { display:none !important; }
 body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#staffTeacherDetail,#own-account) .teacher-button { min-height:44px; gap:8px; padding:10px 16px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; color:#334155; box-shadow:none; }
-body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#staffTeacherDetail,#own-account) .teacher-button:hover:not(:disabled) { background:#f8fafc; color:#1d4ed8; border-color:#cbd5e1; }
-body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) .teacher-button--primary { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
-body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) .teacher-button--primary:hover:not(:disabled) { background:#1e40af; color:#fff; }
+body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#staffTeacherDetail,#own-account) .teacher-button:hover:not(:disabled) { background:#f8fafc; color:var(--color-primary); border-color:#cbd5e1; }
+body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) .teacher-button--primary { background:var(--color-primary); color:#fff; border-color:var(--color-primary); }
+body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) .teacher-button--primary:hover:not(:disabled) { background:var(--color-primary-hover); color:#fff; }
 body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) button:disabled { background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0; cursor:not-allowed; }
 body[data-workflow-role="department_staff"] :is(#staffTeachers,#staffTeacherEditor,#own-account) svg { width:20px; height:20px; flex-shrink:0; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teachers-card { border-radius:12px; box-shadow:none; border-color:#e2e8f0; }
@@ -18,7 +18,7 @@ body[data-workflow-role="department_staff"] #staffTeachers .staff-filters label 
 body[data-workflow-role="department_staff"] #staffTeachers .staff-filters :is(input,select) { width:100%; min-width:0; border-color:#e2e8f0; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teachers-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
 #staffTeachers .staff-teacher-metric { display:flex; align-items:center; gap:16px; padding:24px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; min-width:0; }
-#staffTeachers .staff-teacher-metric > span { display:grid; place-items:center; width:44px; height:44px; border-radius:10px; background:#eff6ff; color:#1d4ed8; }
+#staffTeachers .staff-teacher-metric > span { display:grid; place-items:center; width:44px; height:44px; border-radius:10px; background:#eff6ff; color:var(--color-primary); }
 #staffTeachers .staff-teacher-metric p { font-size:.875rem; margin:0 0 4px; }
 #staffTeachers .staff-teacher-metric strong { font-size:1.875rem; line-height:1.3; color:#0f172a; }
 #staffTeachers .staff-teacher-metric:nth-child(2) > span { color:#15803d; background:#f0fdf4; }
@@ -42,7 +42,7 @@ body[data-workflow-role="department_staff"] .head-teacher-avatar img { display:b
 body[data-workflow-role="department_staff"] .head-teacher-avatar-fallback { display:grid; place-items:center; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-actions-cell .staff-teachers-actions { display:inline-flex; align-items:center; justify-content:flex-start; gap:8px; flex-wrap:nowrap; white-space:nowrap; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-action { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; box-sizing:border-box; min-height:36px; height:36px; padding:8px 10px; border-radius:8px; font-size:.8125rem; white-space:nowrap; }
-body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-action--edit { background:#eff6ff; color:#1d4ed8; border-color:#dbeafe; }
+body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-action--edit { background:#eff6ff; color:var(--color-primary); border-color:#dbeafe; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-actions-cell .staff-teachers-actions .staff-teacher-action { flex:0 0 auto; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teacher-icon-button { width:36px; min-width:36px; padding:8px; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu { position:fixed; z-index:1150; width:216px; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow-y:auto; box-sizing:border-box; overscroll-behavior:contain; padding:6px; border:1px solid #e2e8f0; border-radius:12px; background:#fff; color:#334155; box-shadow:0 8px 28px rgb(15 23 42 / 12%); }
@@ -53,10 +53,10 @@ body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-actio
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="success"]:hover:not(:disabled) { background:#f0fdf4; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="warning"] { color:#b45309; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="warning"]:hover:not(:disabled) { background:#fff7ed; }
-body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="danger"] { color:#b91c1c; }
+body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="danger"] { color:var(--color-danger); }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item[data-tone="danger"]:hover:not(:disabled) { background:#fef2f2; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-menu-item:disabled { color:#94a3b8; cursor:not-allowed; }
-body[data-workflow-role="department_staff"] #staffTeacherActionMenu :is(button:focus-visible) { outline:2px solid #1d4ed8; outline-offset:-2px; }
+body[data-workflow-role="department_staff"] #staffTeacherActionMenu :is(button:focus-visible) { outline:2px solid var(--color-primary); outline-offset:-2px; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu p { margin:6px 10px; font-size:.8125rem; color:#64748b; overflow-wrap:anywhere; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-reason { margin-top:0; font-size:.75rem; }
 body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-action-divider { height:1px; margin:6px 4px; background:#e2e8f0; }
@@ -65,7 +65,7 @@ body[data-workflow-role="department_staff"] #staffTeacherActionMenu .staff-actio
 #staffTeachers .staff-teachers-page-info label { display:flex; align-items:center; gap:8px; }
 #staffTeachersPageSize { padding:8px; min-height:36px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
 body[data-workflow-role="department_staff"] #staffTeachers .staff-teachers-page-controls button { min-width:36px; min-height:36px; height:36px; padding:8px; }
-body[data-workflow-role="department_staff"] #staffTeachers .staff-teachers-page-controls button[aria-current="page"] { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+body[data-workflow-role="department_staff"] #staffTeachers .staff-teachers-page-controls button[aria-current="page"] { background:var(--color-primary); color:#fff; border-color:var(--color-primary); }
 body[data-workflow-role="department_staff"] :is(#staffTeacherModalOverlay,#staffSidebarOverlay) { z-index:1200; }
 body[data-workflow-role="department_staff"] .app-confirm-overlay { z-index:1300; }
 body[data-workflow-role="department_staff"] .app-toast { z-index:1400; }
@@ -87,10 +87,10 @@ body[data-workflow-role="department_staff"] #staffTeacherDialog > section { disp
 #staffTeacherDialog .staff-teacher-modal-footer .staff-teachers-actions { margin-left:auto; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:10px 16px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; color:#334155; box-shadow:none; font:inherit; font-size:.875rem; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button:hover:not(:disabled) { background:#f8fafc; border-color:#cbd5e1; }
-body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button--primary { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
-body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button--primary:hover:not(:disabled) { background:#1e40af; }
-body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-danger { color:#b91c1c; background:#fff; border-color:#fecaca; }
-body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-danger:hover:not(:disabled) { color:#b91c1c; background:#fef2f2; border-color:#fca5a5; }
+body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button--primary { background:var(--color-primary); color:#fff; border-color:var(--color-primary); }
+body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button--primary:hover:not(:disabled) { background:var(--color-primary-hover); }
+body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-danger { color:var(--color-danger); background:#fff; border-color:#fecaca; }
+body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-danger:hover:not(:disabled) { color:var(--color-danger); background:#fef2f2; border-color:#fca5a5; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .teacher-button:disabled { background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0; cursor:not-allowed; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-modal-x { flex:0 0 44px; width:44px; padding:10px; border-color:transparent; }
 #staffTeacherDialog svg { width:20px; height:20px; flex-shrink:0; }
@@ -125,33 +125,33 @@ body[data-workflow-role="department_staff"] #staffTeacherDialog .head-teacher-av
 #staffTeacherDialog .staff-teacher-compact h3 { font-size:.875rem; }
 #staffTeacherDialog .staff-teacher-compact-info { gap:12px 16px; margin-top:12px; }
 #staffTeacherDialog .staff-teacher-compact-info dd { font-size:.8125rem; }
-#staffTeacherDialog .staff-teacher-field-error { color:#b91c1c; font-size:.8125rem; }
+#staffTeacherDialog .staff-teacher-field-error { color:var(--color-danger); font-size:.8125rem; }
 #staffTeacherDialog .staff-teacher-field-error:empty { display:none; }
-#staffTeacherDialog :is(input,select,button):focus-visible { outline:2px solid #1d4ed8; outline-offset:2px; }
-#staffTeacherDialog [aria-invalid="true"] { border-color:#b91c1c; }
-#staffTeacherDialog :is([data-type="error"],#staffTeacherConfirmationError) { color:#b91c1c; }
+#staffTeacherDialog :is(input,select,button):focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
+#staffTeacherDialog [aria-invalid="true"] { border-color:var(--color-danger); }
+#staffTeacherDialog :is([data-type="error"],#staffTeacherConfirmationError) { color:var(--color-danger); }
 #staffTeacherDialog #staffTeacherDraft { margin:0; color:#64748b; font-size:.8125rem; }
 #staffTeacherConfirmationMessage { white-space:pre-line; }
 #staffTeacherDialog .staff-confirm-heading { display:flex; align-items:center; gap:12px; min-width:0; }
-#staffTeacherDialog .staff-confirm-icon { display:grid; place-items:center; width:44px; height:44px; flex:0 0 44px; border-radius:12px; background:#eff6ff; color:#1d4ed8; }
+#staffTeacherDialog .staff-confirm-icon { display:grid; place-items:center; width:44px; height:44px; flex:0 0 44px; border-radius:12px; background:#eff6ff; color:var(--color-primary); }
 #staffTeacherDialog #staffTeacherConfirmationProfile { margin-bottom:16px; }
 #staffTeacherDialog #staffTeacherConfirmation[data-kind="activate"] .staff-confirm-icon { color:#15803d; background:#f0fdf4; }
 #staffTeacherDialog #staffTeacherConfirmation[data-kind="deactivate"] .staff-confirm-icon { color:#b45309; background:#fff7ed; }
-#staffTeacherDialog #staffTeacherConfirmation[data-kind="delete"] .staff-confirm-icon { color:#b91c1c; background:#fef2f2; }
+#staffTeacherDialog #staffTeacherConfirmation[data-kind="delete"] .staff-confirm-icon { color:var(--color-danger); background:#fef2f2; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-warning { color:#b45309; border-color:#fed7aa; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-warning:hover:not(:disabled) { background:#fff7ed; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-success { color:#15803d; border-color:#bbf7d0; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog .staff-teacher-success:hover:not(:disabled) { background:#f0fdf4; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog #staffTeacherConfirmationSubmit.staff-teacher-success:not(:disabled) { color:#fff; background:#15803d; border-color:#15803d; }
 body[data-workflow-role="department_staff"] #staffTeacherDialog #staffTeacherConfirmationSubmit.staff-teacher-warning:not(:disabled) { color:#fff; background:#b45309; border-color:#b45309; }
-body[data-workflow-role="department_staff"] #staffTeacherDialog #staffTeacherConfirmationSubmit.staff-teacher-danger:not(:disabled) { color:#fff; background:#b91c1c; border-color:#b91c1c; }
+body[data-workflow-role="department_staff"] #staffTeacherDialog #staffTeacherConfirmationSubmit.staff-teacher-danger:not(:disabled) { color:#fff; background:var(--color-danger); border-color:var(--color-danger); }
 #staffTeacherDialog #staffTeacherDeleteCheck label { display:grid; gap:8px; margin-top:16px; font-size:.875rem; }
 #staffTeacherDialog #staffTeacherDeleteBlockers { padding-left:20px; margin:12px 0; font-size:.875rem; }
 #staffTeacherDialog #staffTeacherDeleteBlockers li { margin-top:8px; }
 #staffTeacherDialog #staffTeacherDeletePassedGroup h3, #staffTeacherDialog #staffTeacherDeleteFailedGroup h3 { margin:12px 0 6px; font-size:.875rem; }
-#staffTeacherDialog #staffTeacherDeletePassed { padding-left:20px; margin:6px 0; font-size:.875rem; color:#166534; }
+#staffTeacherDialog #staffTeacherDeletePassed { padding-left:20px; margin:6px 0; font-size:.875rem; color:var(--color-success); }
 #staffTeacherDialog #staffTeacherDeletePassed li { margin-top:6px; }
-#staffTeacherDialog #staffTeacherDeleteFailedGroup { color:#991b1b; }
+#staffTeacherDialog #staffTeacherDeleteFailedGroup { color:var(--color-danger-hover); }
 #staffTeacherDialog #staffTeacherDeleteHint { margin-top:8px; color:#64748b; font-size:.8125rem; }
 body[data-workflow-role="department_staff"] #own-account.teacher-account-settings { padding:0; border:0; border-radius:0; background:#f5f7fa; }
 body[data-workflow-role="department_staff"] #own-account.teacher-account-settings .teacher-account-card { border-radius:12px; box-shadow:none; }

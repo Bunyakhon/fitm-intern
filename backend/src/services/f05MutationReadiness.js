@@ -1,6 +1,21 @@
 const { QueryTypes } = require("sequelize");
 const contract = require("../models/f05Mutation.schema");
 
+// Only presentation reads may reuse a positive result. Writes always inspect
+// afresh, including the existing final authorization call before commit.
+const readCache = new WeakMap();
+const READ_CACHE_MS = 5000;
+async function f05MutationReady(m, transaction, { cacheForRead = false } = {}) {
+  const cached = readCache.get(m.sequelize);
+  if (cacheForRead && cached && cached.until > Date.now()) return { ...cached.result };
+  readCache.delete(m.sequelize);
+  const result = await inspectF05Mutation(m, transaction);
+  if (cacheForRead && result.ready) {
+    readCache.set(m.sequelize, { result, until: Date.now() + READ_CACHE_MS });
+  }
+  return { ...result };
+}
+
 const normalize = (value) =>
   String(value || "")
     .replace(/public\./g, "")
@@ -40,7 +55,7 @@ const columns = {
   },
 };
 
-async function f05MutationReady(m, transaction) {
+async function inspectF05Mutation(m, transaction) {
   const select = (sql, bind = {}) =>
     m.sequelize.query(sql, {
       type: QueryTypes.SELECT,
@@ -68,7 +83,7 @@ async function f05MutationReady(m, transaction) {
   const attrs = await select(`
     SELECT
       c.relname,
-      a.attname,
+      a.attname::text AS attname,
       a.attnotnull,
       format_type(a.atttypid, a.atttypmod) AS type
     FROM pg_attribute a
@@ -208,6 +223,14 @@ async function f05MutationReady(m, transaction) {
       k.contype,
       k.convalidated,
       k.condeferrable,
+      k.confdeltype,
+      k.confupdtype,
+      target.relname AS target_table,
+      target_ns.nspname AS target_schema,
+      ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY v(num, pos)
+        JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=v.num ORDER BY v.pos) AS fields,
+      ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY v(num, pos)
+        JOIN pg_attribute a ON a.attrelid=k.confrelid AND a.attnum=v.num ORDER BY v.pos) AS target_fields,
       pg_get_expr(
         k.conbin,
         k.conrelid
@@ -221,6 +244,8 @@ async function f05MutationReady(m, transaction) {
       ON c.oid = k.conrelid
     JOIN pg_namespace n
       ON n.oid = c.relnamespace
+    LEFT JOIN pg_class target ON target.oid = k.confrelid
+    LEFT JOIN pg_namespace target_ns ON target_ns.oid = target.relnamespace
     WHERE n.nspname = 'public'
       AND c.relname IN (
         'f05_mutation_audits',
@@ -279,9 +304,13 @@ async function f05MutationReady(m, transaction) {
     const exists = constraints.some(
       (c) =>
         c.relname === ref.table &&
+        c.contype === "f" &&
         c.convalidated &&
         !c.condeferrable &&
-        normalize(c.definition) === normalize(definition),
+        c.confupdtype === "c" && c.confdeltype === "r" &&
+        c.target_schema === "public" && c.target_table === ref.target &&
+        Array.isArray(c.fields) && c.fields.length === 1 && c.fields[0] === ref.field &&
+        Array.isArray(c.target_fields) && c.target_fields.length === 1 && c.target_fields[0] === "id",
     );
 
     if (!exists) {
@@ -311,7 +340,7 @@ async function f05MutationReady(m, transaction) {
         c.relname === table &&
         c.contype === "p" &&
         c.convalidated &&
-        normalize(c.definition) === normalize(expected),
+        Array.isArray(c.fields) && c.fields.length === 1 && c.fields[0] === key,
     );
 
     if (!exists) {
@@ -363,7 +392,7 @@ async function f05MutationReady(m, transaction) {
       i.indisvalid &&
       i.indisready &&
       !i.predicate &&
-      JSON.stringify(i.fields) === '["request_id"]',
+      Array.isArray(i.fields) && i.fields.length === 1 && i.fields[0] === "request_id",
   );
 
   if (!validIndex) {

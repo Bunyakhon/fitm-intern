@@ -1,10 +1,11 @@
 const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
+const { hasPermission } = require('./permissionPolicy');
 const PERMISSIONS = Object.freeze({
   'companies.read': 'อ่านทะเบียนบริษัทและประกาศงาน F05',
   'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัท F05 และตรวจความคิดเห็นขอเผยแพร่ S19 (ใช้ Workspace ร่วมกับ companies.read)',
   'job-postings.review': 'พิจารณาประกาศ F05 ด้วยผู้กระทำจริง',
-  'companies.delete': 'ลบสถานประกอบการ F05 เฉพาะที่ไม่มีข้อมูลต้องรักษา',
-  'job-postings.delete': 'ลบประกาศ F05 ที่ไม่เคยเผยแพร่และไม่มีประวัติอ้างอิง',
+  'companies.delete': 'ลบสถานประกอบการ F05 หรือเก็บถาวรเมื่อมีประวัติที่ต้องรักษา',
+  'job-postings.delete': 'ลบประกาศ F05 ทุกสถานะ หรือเก็บถาวรเมื่อมีประวัติอ้างอิง',
   'job-postings.withdraw': 'ถอนประกาศ F05 ที่เผยแพร่ โดยรักษาคำร้องและประวัติ',
   'coop-search.read': 'ค้นหาข้อมูลสหกิจศึกษา T03 ในขอบเขตระบบ',
   'topic-exams.manage': 'จัดการเอกสารและตารางสอบหัวข้อโครงการ CO-09',
@@ -22,7 +23,7 @@ function permissions(value) {
   if (!Array.isArray(value) || value.length > ALL_PERMISSIONS.length || new Set(value).size !== value.length || value.some(key => !Object.hasOwn(PERMISSIONS, key))) fail('Permission ไม่อยู่ใน allowlist');
   return [...value].sort();
 }
-function allowed(admin, permission) { return admin?.is_active === true && Array.isArray(admin.permissions) && admin.permissions.includes(permission); }
+function allowed(admin, permission) { return admin?.is_active === true && hasPermission(admin.permissions, permission); }
 function requirePermission(admin, permission) { if (!allowed(admin, permission)) fail('ไม่มีสิทธิ์ดำเนินการนี้', 403); }
 function strongPassword(value) {
   if (typeof value !== 'string' || value.length < 14 || Buffer.byteLength(value, 'utf8') > 72 || value.trim() !== value || /^(.)(\1)+$/u.test(value) || /123456789|password|qwerty/i.test(value)) fail('ใช้รหัสผ่านเฉพาะบัญชีอย่างน้อย 14 ตัวอักษร ไม่เกิน 72 UTF-8 bytes และไม่ใช้รหัสผ่านทั่วไป');

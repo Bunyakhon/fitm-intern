@@ -2,13 +2,13 @@
 
 ใช้กฎนี้กับงานทุกส่วนใน Repository. คำสั่งผู้ใช้สำหรับงานปัจจุบันมาก่อนข้อตกลงทั่วไปในไฟล์นี้; การอนุญาตเดิมใน Session ใช้ต่อได้ภายในขอบเขตเดิม ไม่ขออนุญาตซ้ำโดยไม่จำเป็น. หากงานใหม่ขัดกับข้อตกลงเดิมและยังไม่มีคำสั่งเปลี่ยนนโยบายชัดเจน ให้แจ้งความขัดแย้งก่อนดำเนินการส่วนที่ขึ้นกับนโยบายนั้น.
 
-## Working Agreement — Effective 8 November 2026
+## Working Agreement — Effective 30 November 2026 (Asia/Bangkok)
 
-- ใช้ [Project Skill](.agents/skills/fitm-intern-workflow/SKILL.md) สำหรับงาน FITM-INTERN ใน Repository นี้. ข้อตกลงนี้แทนคำสั่งเดิมให้ Codex รัน Focused Verification, tests, build, syntax/static checks หรือ health checks เอง รวมคำสั่งในประวัติ README/Handoff; ไม่เปลี่ยนพฤติกรรมระบบหรือขยายนโยบายสิทธิ์.
-- **User-Owned Testing:** ผู้ใช้ทดสอบระบบและ Manual Acceptance เองทั้งหมด. Codex ห้ามรัน Unit/Integration/E2E/API/Database tests, Browser Automation, Playwright/Puppeteer, build, lint/typecheck, syntax checks/automated validation หรือ health checks เว้นแต่ผู้ใช้อนุญาตอย่างชัดเจนในงานครั้งนั้น. การอนุญาตทดสอบครั้งก่อนใช้แทนไม่ได้.
+- ใช้ [Project Skill](.agents/skills/fitm-intern-workflow/SKILL.md) และ [Project Development Standard](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md). เป้าหมาย Simple, Consistent, Functional, Maintainable. ข้อตกลงใหม่แทนกฎวันที่ 8 พฤศจิกายน 2026 เฉพาะข้อจำกัด Static/Syntax, Schema/Migration และลำดับพัฒนา; ประวัติผลเดิมอยู่ใน Handoff ไม่ใช่ผลตรวจปัจจุบัน.
+- **User-Owned Manual Acceptance:** Codex ตรวจ Source, Static Check และ Syntax Validation เฉพาะไฟล์ที่แก้ได้โดยไม่ขอซ้ำ. Tests/Browser Automation/build/lint/typecheck ทั้งโครงการ/health ต้องได้รับอนุญาตเฉพาะงาน; ไม่รัน Database Mutation Tests บนข้อมูลจริง. Manual Acceptance เป็นหน้าที่ผู้ใช้เสมอ; แยกผล Static/Syntax ออกจาก `Tests: NOT RUN — USER-OWNED TESTING`.
 - **No Questions:** ทำงานอัตโนมัติภายในขอบเขต ไม่ถาม clarification, multiple choice หรือ confirmation สำหรับงานปกติที่อนุญาตแล้ว. อ่าน Source/Documentation และข้อตกลงเดิมก่อน เลือกวิธีรักษาพฤติกรรมเดิม; นโยบายที่ยังไม่ชัดให้บันทึก `Pending Decision` และทำส่วนอิสระต่อ ไม่เดานโยบายมหาวิทยาลัย.
-- **Implementation First:** แก้ Requirement/Bug ที่ได้รับจริง ไม่ Full Audit, refactor, เพิ่ม Feature หรือแก้เมนู/Workflow นอกขอบเขต. รักษา API Contract, Schema และ RBAC เว้นแต่คำสั่งงานจำเป็นต้องเปลี่ยน. ระบุสิ่งที่ผู้ใช้ควรทดสอบภายหลังโดยไม่รันเอง.
-- Workflow: ผู้ใช้ส่ง Bug/Acceptance Results → ChatGPT เตรียมคำสั่งพัฒนาโดยละเอียด → Codex ทำตามขอบเขตที่อนุมัติ → ผู้ใช้ทดสอบซ้ำ. ห้ามสร้างผลทดสอบ PASS/FAIL/BLOCKED เอง; บันทึก `Tests: NOT RUN — USER-OWNED TESTING` เมื่อไม่ได้รับอนุญาต.
+- **Implementation First:** ทำ Source/Integration ให้ครบ Requirement; แก้ Model/Schema/API/Permission ที่จำเป็นได้ ไม่หยุดเพียงเพราะโครงสร้างเดิมไม่รองรับ. รักษา Architecture ที่ทำงานอยู่ ไม่ Rewrite/Full Audit/refactor นอกขอบเขต ไม่ออกแบบเกิน Requirement. สิทธิ์เครื่องมือและข้อมูลจริงยังต้องรักษา.
+- Workflow: Requirement → Design → Implementation → Activation → Manual Acceptance → Final Fix. ระหว่างรอผู้ใช้ Apply SQL ให้ทำ Source ส่วนอิสระต่อจนเสร็จ; รายงาน Pending Activation ตามจริง ไม่สร้างผลตรวจรับแทนผู้ใช้.
 - ไม่ข้าม Permission/Security Approval ของเครื่องมือ. หากสิทธิ์/เครื่องมือไม่พอ ให้ข้ามเฉพาะขั้นตอนนั้น บันทึกข้อจำกัด/Blocker และทำส่วนที่เหลือต่อ ไม่พยายามข้ามระบบหรือขออนุมัติซ้ำ.
 - อ่านเฉพาะไฟล์ที่เกี่ยวข้อง ไม่ตรวจซ้ำเมื่อมีหลักฐานเพียงพอ ไม่สร้าง Audit Report เพิ่มโดยไม่จำเป็น และสรุปงานสั้นเป็นภาษาไทย.
 
@@ -40,8 +40,9 @@
 
 ## Database
 
-- PostgreSQL 16 และ Sequelize Models เป็น Schema Source of Truth; ใช้ Model-driven initialization ใน `backend/src/db/initialize.js`, associations และ integrity definitions ปัจจุบัน (`models/schemaIntegrity.js`, `db/postgresIntegrity.js`).
-- ไม่มี Migration-based workflow ปัจจุบัน. คำสั่ง migrations/ledger/Umzug ในประวัติคืออดีต ห้ามรันตามเอกสารเก่า. ไม่ใช้ db:init/reset/verify-empty เพื่อทดลองงาน UI หรือ Auth โดยไม่จำเป็น.
+- ตรวจ PostgreSQL 16 Schema จริงแบบ Read-only ผ่าน Docker ก่อนตัดสินใจเปลี่ยนโครงสร้าง; Sequelize Models/Associations/Integrity เป็น Source Contract และ Model-driven initialization ใน `backend/src/db/initialize.js`. Docker ปฏิเสธให้ใช้ Models/SQL/Audit เดิมต่อพร้อมข้อจำกัด ไม่ข้ามสิทธิ์.
+- อนุญาตแก้ Models/Tables/Columns/Relationships/PK/FK/Constraints/Indexes/Readiness ที่จำเป็นต่อ Requirement. ใช้ Forward SQL ใหม่พร้อม Target/Preflight/Apply/Postflight; ห้ามแก้ Migration ที่ Apply แล้ว. ผู้ใช้ Apply บนฐานข้อมูลจริงเอง; ไม่ฟื้น Umzug/ledger/runner จากประวัติหรือใช้ db:init/reset ทดลองงาน.
+- ลด Runtime Schema Checks ที่ซ้ำ โดยรักษา Constraints/Authorization. FK/PK เทียบ Catalog Fields; CHECK/Function ที่ต้องเทียบให้ Normalize อย่างระวัง. รักษา `a.attname::text` และ CRLF normalization ของ F05.
 - ห้าม Reset Database โดยไม่มีอนุญาตสำหรับงานนั้น, ห้ามลบ Docker Volumes โดยพลการ และห้าม Force Sync/alter/sync อัตโนมัติใน Backend startup.
 - ห้ามแก้ Models, Constraints, Schema หรือข้อมูลบัญชีนอกขอบเขต. การเปลี่ยน Database ที่ได้รับมอบหมายต้องตรวจ target และการรักษาข้อมูลก่อนทำ; ไม่สร้างบัญชีหรือให้สิทธิ์เพื่อให้ทดสอบผ่านเอง.
 
@@ -74,4 +75,4 @@
 
 ใช้ Handoff ไฟล์หลักเดียวนี้ ไม่สร้างไฟล์ซ้ำ ไม่ลบประวัติสำคัญ ไม่บันทึกซ้ำเมื่องานไม่มีการเปลี่ยนแปลงจริง. อัปเดตส่วนปัจจุบันอย่างกระชับและระบุเมื่อข้อตกลงใหม่แทนที่ของเดิม. ประวัติเป็น Project Continuity Record ไม่ใช่หลักฐานว่า Source ปัจจุบันทดสอบผ่านโดยอัตโนมัติ. ก่อนจบ ตรวจ Diff/UTF-8/สถานะนอกขอบเขต และสรุปภาษาไทย: ผลงาน ไฟล์เปลี่ยน ผลตรวจ Git ก่อน/หลัง และข้อจำกัด.
 
-อ่าน Diff/เนื้อหาและ Git status ได้ แต่ไม่ใช้ขั้นตอนนี้เป็นเหตุให้รัน automated validation. README อัปเดตเฉพาะการใช้งาน/สถาปัตยกรรมที่เปลี่ยนจริง; Project Skill อัปเดตเมื่อข้อตกลงเปลี่ยน ไม่จำเป็นต้องแก้ทุกครั้ง. สรุปท้ายงานเป็น `UPDATED FILES`, `RULES APPLIED`, `NOT MODIFIED`, `TESTS`, `PENDING DECISIONS / BLOCKERS`, `NEXT TASK` พร้อม baseline/สถานะ Git หลังงาน; ไม่ถามปิดท้าย.
+อ่าน Diff/เนื้อหา/Git status และตรวจ UTF-8/Static/Syntax เฉพาะไฟล์ที่แก้ได้. README อัปเดตเฉพาะการใช้งาน/สถาปัตยกรรมที่เปลี่ยนจริง; Project Skill เมื่อข้อตกลงเปลี่ยน. ใช้เอกสารมาตรฐานกลางเดียว ไม่สร้างรายงานซ้ำสำหรับงานเล็ก. สรุป `UPDATED FILES`, `RULES APPLIED`, `NOT MODIFIED`, `TESTS`, `PENDING DECISIONS / BLOCKERS`, `NEXT TASK` พร้อม Git ก่อน/หลัง; ไม่ถามปิดท้าย.

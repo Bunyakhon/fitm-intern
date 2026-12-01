@@ -5,8 +5,8 @@
    ========================================= */
 
 :root {
-  --danger: #c94b4b;
-  --danger-light: #fff1f1;
+  --danger: var(--color-danger);
+  --danger-light: var(--color-danger-soft);
 }
 
 #panel-google-account { max-width: 1200px; margin-inline: auto; }

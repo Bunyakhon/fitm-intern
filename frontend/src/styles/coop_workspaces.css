@@ -1,7 +1,7 @@
 .coop-workspace { min-width:0; color:var(--text-color,#263449); }
 .coop-workspace .teacher-button { display:inline-flex; justify-content:center; align-items:center; gap:.4rem; max-width:100%; padding:10px 16px; border:1px solid var(--border,#dce4ed); border-radius:8px; background:var(--white,#fff); color:var(--primary,#12385b); font:inherit; text-decoration:none; cursor:pointer; overflow-wrap:anywhere; }
-.coop-workspace .teacher-button--primary { background:var(--primary,#12385b); border-color:var(--primary,#12385b); color:var(--white,#fff); }
-.coop-workspace .teacher-button:disabled { cursor:default; opacity:.6; }
+.coop-workspace .teacher-button--primary { background:var(--action-primary,var(--primary,#12385b)); border-color:var(--action-primary,var(--primary,#12385b)); color:var(--white,#fff); }
+.coop-workspace .teacher-button:disabled { cursor:not-allowed; opacity:.6; }
 .coop-workspace [hidden],.coop-workspace-overlay[hidden] { display:none!important; }
 .coop-workspace h1,.coop-workspace h2,.coop-workspace-modal h2 { color:var(--primary-color,#12385b); }
 .coop-workspace-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:1rem; margin:1rem 0; }
@@ -24,7 +24,7 @@
 .coop-workspace-modal-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:1.3rem; }
 .coop-workspace-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
 .coop-workspace-form label { display:grid; gap:.35rem; min-width:0; }
-.coop-workspace-form .recruit-field__error { color:#b42318; }
+.coop-workspace-form .recruit-field__error { color:var(--color-danger,#b42318); }
 .coop-workspace-modal :is(input,select,textarea,button):focus-visible,.coop-workspace :is(input,select,button,a):focus-visible { outline:3px solid #4a8ac9; outline-offset:2px; }
 .coop-workspace-status { display:inline-block; border-radius:20px; background:#eef1f5; padding:.2rem .6rem; font-size:.85rem; }
 .coop-workspace-status[data-status=pending_email_verification] { background:#e8f1ff; color:#1754a0; }

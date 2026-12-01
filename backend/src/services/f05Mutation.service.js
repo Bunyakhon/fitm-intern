@@ -2,6 +2,8 @@ const { createHash } = require('node:crypto');
 const { createF05DeletionLifecycle } = require('./f05DeletionLifecycle');
 const { WorkflowError, uuid, object, text } = require('../validators/roleWorkflow.validator');
 const { mutationAccess } = require('./f05MutationAccess');
+const { hasPermission } = require('./permissionPolicy');
+const { createAuditService } = require('./audit.service');
 const ACTIONS = Object.freeze({ company_delete:'COMPANY_DELETE', job_delete:'JOB_POSTING_DELETE', job_withdraw:'JOB_POSTING_WITHDRAW' });
 function jobDeleteStateReason(row) {
   return row.archived_at ? 'ประกาศนี้ถูกนำออกจากรายการแล้ว' : null;
@@ -14,6 +16,7 @@ function mutationPayload(input) {
   return { ...input, reason, request_id:uuid(input.request_id,'request_id') };
 }
 function createF05MutationService(m) {
+  const audit = createAuditService(m);
   const deletionLifecycle = createF05DeletionLifecycle(m);
   const type = kind => kind === 'company' ? 'company' : 'job_posting';
   async function version(row, kind, transaction, deletion) {
@@ -27,7 +30,7 @@ function createF05MutationService(m) {
       const row = await (kind === 'company' ? m.Company : m.JobPosting).findByPk(id,{transaction});
       if (!row || row.archived_at) throw new WorkflowError('ไม่พบข้อมูล',404);
       const deletionPermission = kind === 'company' ? 'companies.delete' : 'job-postings.delete';
-      const permitted = access.permissions.includes(deletionPermission), withdrawal = kind === 'job' && access.permissions.includes('job-postings.withdraw');
+      const permitted = hasPermission(access.permissions, deletionPermission), withdrawal = kind === 'job' && hasPermission(access.permissions, 'job-postings.withdraw');
       const deletion = access.ready ? await deletionLifecycle.inspect(kind,row,transaction) : null;
       const reason = !access.ready ? access.reason : null;
       return { version:await version(row,kind,transaction,deletion), schema_ready:access.ready,
@@ -73,9 +76,9 @@ function createF05MutationService(m) {
         const withdrawn_at = new Date();
         await row.update({status:'withdrawn',withdrawn_at},{transaction}); after = {status:'withdrawn',withdrawn_at};
       }
-      await m.F05MutationAudit.create({department_staff_id:context.role === 'department_staff' ? access.actor.id : null,
-        super_admin_id:context.role === 'super_admin' ? access.actor.id : null, action,target_type:type(kind),target_id:id,resource_name:resourceName,
-        before_snapshot:before,after_snapshot:after,reason:payload.reason,request_id:payload.request_id},{transaction});
+      await audit.write('f05', { actor:{id:access.actor.id,role:context.role}, action,
+        resource:{type:type(kind),id,name:resourceName}, before, after,
+        reason:payload.reason,requestId:payload.request_id }, transaction);
       await mutationAccess(m,context,transaction,{permission,write:true});
       return {id,action,replayed:false,...after};
     });

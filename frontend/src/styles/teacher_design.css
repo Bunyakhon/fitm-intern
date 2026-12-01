@@ -1,7 +1,7 @@
 /* Canonical Teacher colors. Other role pages never load or match this scope. */
 body.teacher-page[data-workflow-role="teacher"] {
-  --teacher-primary: #1d4ed8;
-  --teacher-primary-hover: #1e40af;
+  --teacher-primary: var(--color-primary);
+  --teacher-primary-hover: var(--color-primary-hover);
   --teacher-primary-active: #1e3a8a;
   --teacher-heading: #0f172a;
   --teacher-background: #f8fafc;
@@ -9,16 +9,16 @@ body.teacher-page[data-workflow-role="teacher"] {
   --teacher-muted: #475569;
   --teacher-border: #cbd5e1;
   --teacher-control-border: #64748b;
-  --teacher-success: #166534;
+  --teacher-success: var(--color-success);
   --teacher-success-hover: #14532d;
   --teacher-success-active: #052e16;
-  --teacher-success-bg: #dcfce7;
-  --teacher-warning: #92400e;
-  --teacher-warning-bg: #fef3c7;
-  --teacher-danger: #b91c1c;
-  --teacher-danger-hover: #991b1b;
+  --teacher-success-bg: var(--color-success-soft);
+  --teacher-warning: var(--color-warning);
+  --teacher-warning-bg: var(--color-warning-soft);
+  --teacher-danger: var(--color-danger);
+  --teacher-danger-hover: var(--color-danger-hover);
   --teacher-danger-active: #7f1d1d;
-  --teacher-danger-bg: #fee2e2;
+  --teacher-danger-bg: var(--color-danger-soft);
   --teacher-info: var(--teacher-primary-hover);
   --teacher-info-bg: #dbeafe;
   --teacher-neutral-bg: #f1f5f9;

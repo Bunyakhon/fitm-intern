@@ -2,9 +2,11 @@ const { randomUUID } = require('node:crypto');
 const { QueryTypes } = require('sequelize');
 const { WorkflowError } = require('../validators/roleWorkflow.validator');
 const { guardBody, revisionBody } = require('../db/staffTeacherAuditIntegrity');
+const { createAuditService } = require('./audit.service');
 const AUDIT = 'staff_account_audit_logs', RETENTION = 'staff_teacher_retention_clearances';
 const unavailable = () => Object.assign(new WorkflowError('ยังไม่พร้อมบันทึก Audit ของเจ้าหน้าที่ กรุณาให้ผู้ดูแลอนุมัติและติดตั้ง Staff Audit Schema ก่อนดำเนินการ', 503), { code: 'STAFF_AUDIT_NOT_READY' });
 function createStaffTeacherAudit(m) {
+  const audit = createAuditService(m);
   const select = (sql, replacements, transaction) => m.sequelize.query(sql, { type: QueryTypes.SELECT, replacements, transaction });
   async function tableReady(table, transaction) {
     const Model = table === AUDIT ? m.StaffAccountAuditLog : m.StaffTeacherRetentionClearance;
@@ -73,8 +75,9 @@ function createStaffTeacherAudit(m) {
     if (['active','inactive'].includes(before)) changes.status_before = before;
     if (['active','inactive'].includes(after)) changes.status_after = after;
     if (clearanceId) changes.retention_clearance_id = clearanceId;
-    await m.StaffAccountAuditLog.create({ actor_type: 'department_staff', actor_id: claims.id, target_id: targetId,
-      department, action, request_id: requestId || randomUUID(), result: 'SUCCESS', reason: clearanceId ? 'RETENTION_CLEARED' : 'STAFF_REQUEST', changes }, { transaction });
+    await audit.write('staff_account', { actor: { id: claims.id, role: 'department_staff' },
+      resource: { type: 'teacher', id: targetId }, department, action, requestId: requestId || randomUUID(),
+      result: 'SUCCESS', reason: clearanceId ? 'RETENTION_CLEARED' : 'STAFF_REQUEST', changes }, transaction);
   }
   async function clearance(id, transaction) {
     // Compare timestamps in PostgreSQL: JS Date loses PostgreSQL microseconds.
