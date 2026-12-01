@@ -1,6 +1,7 @@
 import { revealNavigationItem } from '../ui/navigationScroll.js';
 import { getCurrentTeacher } from '../api/teacherProjectAdvisor.api.js';
 import { getRoleToken } from '../auth/roleAuthStorage.js';
+import { mountTeacherSidebar } from './teacherSidebar.js';
 
 // Navigation owns visibility only. Workflow modules keep their DOM, state and lifecycle.
 const mounted = new WeakMap();
@@ -42,7 +43,7 @@ export function mountTeacherNavigation({ document, target = window, me = getCurr
   if (!nav || !main || !accounts) return;
   const sidebar = document.getElementById('teacherSidebar'), toggle = document.getElementById('teacherMenuToggle');
   const close = document.getElementById('teacherMenuClose'), overlay = document.getElementById('teacherDrawerOverlay');
-  const header = document.querySelector('.navbar'), mobile = target.matchMedia('(max-width: 900px)');
+  const header = document.querySelector('.navbar'), mobile = target.matchMedia('(max-width: 767px)');
   let drawerOpen = false;
   let active = null, pendingFocus = false;
   let modalOpen = document.body.classList.contains('has-app-modal');
@@ -241,6 +242,7 @@ export function mountTeacherNavigation({ document, target = window, me = getCurr
   const controller = { sync, ready: loadHeadNavigation() };
   mounted.set(document, controller);
   setDrawer(false); sync();
+  mountTeacherSidebar({ document });
   return controller;
 }
 

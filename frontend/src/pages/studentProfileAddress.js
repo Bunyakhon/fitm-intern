@@ -40,7 +40,31 @@ export function selectAddress(values, key, value, data = areas) {
   return next;
 }
 
-export function mountProfileAddressSearch({ document, inputs, onChange }) {
+export function formatThaiAddress(values) {
+  const part = key => String(values?.[key] ?? '').trim().replace(/\s+/gu, ' ');
+  const bangkok = part('province').replace(/^(?:จังหวัด\s*|จ\.\s*)/u, '') === 'กรุงเทพมหานคร';
+  return [['house_no','',null],['moo','หมู่ ',/^(?:หมู่ที่\s*|หมู่\s*|ม\.\s*)/u],['soi','ซอย',/^(?:ซอย\s*|ซ\.\s*)/u],['road','ถนน',/^(?:ถนน\s*|ถ\.\s*)/u],
+    ['subdistrict',bangkok?'แขวง':'ตำบล',prefixes.subdistrict],['district',bangkok?'เขต':'อำเภอ',prefixes.district],['province',bangkok?'':'จังหวัด',prefixes.province],['postal_code','',null]]
+    .map(([key,prefix,pattern]) => { const value = part(key).replace(pattern || /$^/u,'').trim(); return value ? prefix + value : ''; }).filter(Boolean).join(' ');
+}
+let postalAreas;
+const allPostalAreas = () => postalAreas ||= areas.flatMap(([province,districts]) => districts.flatMap(([district,subdistricts]) => subdistricts.flatMap(([subdistrict,codes]) => codes.map(postal_code => ({province,district,subdistrict,postal_code})))));
+function postalMatches(code) {
+  if (!/^\d{5}$/.test(code)) return [];
+  return allPostalAreas().filter(row => row.postal_code === code);
+}
+function selectWorkAddress(values, key, value) {
+  const next = selectAddress(values,key,value), context = addressContext(next);
+  if (key === 'postal_code') return next;
+  const matches = allPostalAreas()
+    .filter(row => (!next.province || normalized('province',row.province) === normalized('province',next.province)) && (!next.district || normalized('district',row.district) === normalized('district',next.district)) && (!next.subdistrict || normalized('subdistrict',row.subdistrict) === normalized('subdistrict',next.subdistrict)));
+  const codes = [...new Set(matches.map(row => row.postal_code))];
+  if (values.postal_code && codes.includes(values.postal_code)) next.postal_code = values.postal_code;
+  else if (codes.length === 1 && context.province) next.postal_code = codes[0];
+  return next;
+}
+
+export function mountProfileAddressSearch({ document, inputs, onChange, postalLookup = false }) {
   const controls = new Map();
   const node = (tag, text, className) => { const element = document.createElement(tag); if (text !== undefined) element.textContent = text; if (className) element.className = className; return element; };
   const values = () => Object.fromEntries([...inputs].map(([key, input]) => [key, input.value]));
@@ -64,7 +88,7 @@ export function mountProfileAddressSearch({ document, inputs, onChange }) {
     const close = () => { open = false; popup.hidden = true; input.value = original.value; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
     const choose = choice => {
       if (original.disabled) return;
-      const before = values(), next = selectAddress(before, key, choice);
+      const before = values(), next = choice.parts ? {...before,...choice.parts} : (postalLookup ? selectWorkAddress(before,key,choice.value) : selectAddress(before,key,choice.value));
       for (const field of addressKeys) inputs.get(field).value = next[field] ?? '';
       close(); refresh(); onChange(addressKeys.filter(field => field === key || before[field] !== next[field])); input.focus();
     };
@@ -77,17 +101,18 @@ export function mountProfileAddressSearch({ document, inputs, onChange }) {
     };
     const render = query => {
       const found = addressOptions(values(), key, query);
-      choices = found.map(value => ({ value, label: value }));
+      const matches = postalLookup && key === 'postal_code' && query.trim() ? postalMatches(query.trim()) : null;
+      choices = matches ? matches.map(parts => ({value:parts.postal_code,label:`${parts.postal_code} · ${parts.province} / ${parts.district} / ${parts.subdistrict}`,parts})) : found.map(value => ({ value, label: value }));
       // Clearing and using an unrecognised value are explicit actions, never blur effects.
       if (!query.trim()) choices.unshift({ value: '', label: 'ยังไม่ระบุ / ล้างการเลือก' });
       const context = addressContext(values());
       const manual = key !== 'postal_code' || !context.postalCodes.length;
-      if (query.trim() && !found.length && manual && (key !== 'postal_code' || /^\d{5}$/.test(query.trim()))) choices.push({ value: query.trim(), label: 'ใช้ข้อความนี้: ' + query.trim() + ' (กรุณาตรวจสอบ)' });
+      if (query.trim() && !choices.length && manual && (key !== 'postal_code' || /^\d{5}$/.test(query.trim()))) choices.push({ value: query.trim(), label: 'ใช้ข้อความนี้: ' + query.trim() + ' (กรุณาตรวจสอบ)' });
       list.replaceChildren();
       choices.forEach((choice, index) => {
         const option = node('div', choice.label, 'profile-address-option'); option.id = list.id + '-' + index; option.setAttribute('role', 'option');
         option.addEventListener('mousedown', event => event.preventDefault());
-        option.addEventListener('click', () => choose(choice.value)); list.append(option);
+        option.addEventListener('click', () => choose(choice)); list.append(option);
       });
       if (!choices.length) list.append(node('p', 'ไม่พบตัวเลือก กรุณาตรวจสอบพื้นที่ด้านบน', 'profile-tab-help'));
       activate(-1);
@@ -98,7 +123,9 @@ export function mountProfileAddressSearch({ document, inputs, onChange }) {
     };
     input.addEventListener('click', () => { if (!open) show(); });
     toggle.addEventListener('click', () => { if (open) close(); else show(); input.focus(); });
-    input.addEventListener('input', () => { if (!open) { closeAll(controls.get(key)); open = true; popup.hidden = false; input.setAttribute('aria-expanded', 'true'); } render(input.value); });
+    input.addEventListener('input', () => { if (!open) { closeAll(controls.get(key)); open = true; popup.hidden = false; input.setAttribute('aria-expanded', 'true'); } render(input.value);
+      if (postalLookup && key === 'postal_code' && !composing && /^\d{5}$/.test(input.value) && choices.length === 1 && choices[0].parts) choose(choices[0]);
+    });
     input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; render(input.value); });
     input.addEventListener('keydown', event => {
       if (composing || event.isComposing) return;
@@ -106,7 +133,7 @@ export function mountProfileAddressSearch({ document, inputs, onChange }) {
         event.preventDefault(); if (!open) show();
         if (choices.length) activate(event.key === 'ArrowDown' ? (active + 1) % choices.length : (active <= 0 ? choices.length : active) - 1);
       } else if (open && ['Home', 'End'].includes(event.key)) { event.preventDefault(); if (choices.length) activate(event.key === 'Home' ? 0 : choices.length - 1); }
-      else if (open && event.key === 'Enter') { event.preventDefault(); if (active >= 0) choose(choices[active].value); }
+      else if (open && event.key === 'Enter') { event.preventDefault(); if (active >= 0) choose(choices[active]); }
       else if (event.key === 'Escape') { event.preventDefault(); close(); }
       else if (event.key === 'Tab') close();
     });
@@ -124,7 +151,7 @@ export function mountProfileAddressSearch({ document, inputs, onChange }) {
         : key === 'subdistrict' && !context.district ? 'เลือกอำเภอ / เขตก่อน หรือกรอกพื้นที่ที่ไม่พบด้วยตนเอง'
         : key === 'postal_code' && context.subdistrict && !context.postalCodes.length ? 'ชุดข้อมูลรหัสไปรษณีย์ไม่ครบหรือขัดกัน กรุณาตรวจสอบและกรอกด้วยตนเอง'
         : key === 'postal_code' && context.postalCodes.length > 1 ? 'พื้นที่นี้มีหลายรหัสไปรษณีย์ กรุณาเลือกรหัสที่ตรงกับที่อยู่'
-        : key === 'postal_code' && !context.subdistrict ? 'ยังไม่เติมรหัสไปรษณีย์จนกว่าจะเลือกพื้นที่ครบ'
+        : key === 'postal_code' && !context.subdistrict ? postalLookup ? 'พิมพ์รหัส 5 หลักเพื่อค้นหาทุกพื้นที่ที่ตรงกัน แล้วเลือกพื้นที่เมื่อมีหลายผลลัพธ์' : 'ยังไม่เติมรหัสไปรษณีย์จนกว่าจะเลือกพื้นที่ครบ'
         : key === 'postal_code' ? 'เติมรหัสไปรษณีย์เมื่อคุณเลือกตำบล / แขวงที่มีรหัสเดียว' : 'พิมพ์เพื่อค้นหา ใช้ปุ่มลูกศรและ Enter เพื่อเลือก';
     }
   }

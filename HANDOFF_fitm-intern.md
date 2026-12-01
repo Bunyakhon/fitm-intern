@@ -1,4 +1,188 @@
-## CURRENT HANDOFF — Project Development Improvement DEV-01–DEV-11 — 30 November 2026
+## CURRENT HANDOFF — FINAL FIX T03 BUG-001 / UI-005–007 — 2 December 2026
+
+**Asia/Bangkok · Implemented / Static Reviewed · Pending User Manual Acceptance.** ใช้ AGENTS/Project Skill/Project Development Standard; Low Token/scoped source review. ผู้ใช้ยืนยัน **S20 Acceptance 12/12** ในคำขอวันที่2ธันวาคม2026 (หลักฐานจากผู้ใช้ ไม่ใช่ผลตรวจ Codex); รอบนี้ไม่แก้ S20/SQL และไม่ตรวจ DB ซ้ำ. สถานะตรวจรับ S20 ใหม่นี้แทน Pending Acceptance ของประวัติรอบก่อน โดยไม่สร้างผล SQL execution เพิ่ม.
+
+- **BUG-001 Root Cause จาก Source:** Teacher middleware/storage ยอมรับ Head ที่มี Teacher actor จริง แต่ `authorizeWorkspace` เปรียบเทียบ `claims.role === context.role` จึงปฏิเสธ department_head ที่ใช้ T03 context teacher. `coopSearch.failure` เดิม dispose เมื่อ403 แล้วส่ง session-invalid ทำให้ Teacher controller ล้าง Session/พื้นที่ค้นหาว่าง. Axios client ไม่ได้ logout เอง. แก้เฉพาะ `coop-search.read`: ยอมรับ Head Teacher identity เดิมพร้อมตรวจ live active Teacher + is_department_head + account/session access; ไม่เปลี่ยน token/role/permission หรือ advisor/student/request CTE scope. Resource403 แสดง error/retryโดยไม่ dispose/logout; adapterใช้ protected `/teachers/me` ยืนยัน Session ก่อนส่ง invalid เมื่อ403 และคง401/expiry/revocation policy. เพิ่ม initialization/activation error fallback + retry/login state แทน blank screen.
+- **UI-005:** Header icon/จำนวนจริงจาก metadata, Page Size/Sort/List-Table ใน results bar เดียว กระชับและ wrap จอเล็ก; ใช้ Shared Toolbar/List View/UI เดิมทั้ง Student/Company tabs.
+- **UI-006:** Student7columns: #/student identity+code/major/year-term/company+job line/status/Eye icon button พร้อม title tooltip/accessible label; Company7columnsรักษาข้อมูลเดิมทั้งหมด. Scoped CSS ลด header padding กำหนด widths, normal word wrapping/intrinsic table layout, nowrap header/status/action, scrollเฉพาะ table; list/detail/historical/maps/server filters-sort-pagination เดิมคงอยู่.
+- **UI-007:** State160px/iconกลาง/ข้อความสั้น แยก empty/filtered/loading/error; Previous/numbered pages/Next จาก pagerเดิม, disabledเมื่อไม่มีข้อมูล. Error/loading ไม่แสดงเลขจำนวนสมมติแทน API metadata.
+
+**UPDATED FILES (5 modified /0 new /0 deleted):** `backend/src/services/coopWorkspaceAccess.js`; `frontend/src/pages/coopSearch.js`, `teacherCoopSearch.js`; `frontend/src/styles/teacher_design.css`; Handoffนี้. Reuse `teacherUi`, `teacherListView`, `teacherSearchToolbar`, `teacherStatus`, `teacherListPresentation`, `coopWorkspaceUi` โดยไม่แก้ Shared helpers เพิ่ม.
+
+**Git ก่อน/หลัง:** HEAD `2d432f1`; **34M+12U →36M+12U**. แก้ต่อ baseline3ไฟล์ + newly modified2ไฟล์; รักษา Uncommitted Changes เดิมทั้งหมด. **RULES APPLIED / NOT MODIFIED:** scoped fix/shared theme/live RBAC; ไม่เปลี่ยน DB/Schema/Migration/permission/audit/Role Templates อื่น/S20/Secrets; ไม่ Commit/Push.
+
+**Static Results:** JS `node --check`3ไฟล์ exit0; PostCSS parse CSS1ไฟล์ exit0; scoped CRLF-aware Git diff check/UTF-8 ผ่าน. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Full Suite/API/DB/Health; static ไม่ยืนยัน runtime acceptance.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม/ไม่มี SQL Activation งานนี้. **Remaining Issues / NEXT TASK:** ผู้ใช้ตรวจ Head ผ่าน Teacher T03, resource403คง Session, invalid Session/logout, error recovery, layout/table/list/empty/pager/modal/maps; acceptanceทั้ง4Tasksยัง `PENDING USER RESULTS`. ไม่เริ่ม Requirement อื่น.
+
+---
+
+## PREVIOUS HANDOFF — W2-S20-001–003 + W2-STUDENT-UI-003 — 1 December 2026
+
+**Asia/Bangkok · Source/Integration Implemented · Pending SQL Activation + User Manual Acceptance.** ใช้ AGENTS/Project Skill ล่าสุด/Project Development Standard และแนวทาง PostgreSQL partial index/lock ordering. สถานะนี้แทน Current Handoff รอบก่อนเฉพาะงานที่ได้รับมอบหมาย; ผลตรวจรับเดิมไม่ใช่ผลรอบนี้.
+
+- **S20-001:** ฟอร์ม/Maps แสดงเสมอ; บันทึก/แก้ไข preliminary ลง `coop_work_locations` ด้วย student ownership จริงโดยไม่บังคับ approved request. หนึ่ง preliminary ต่อ student; request-linked unique เดิมคงอยู่. มีสถานะเบื้องต้นและ Shared Confirmation ระบุบริษัท/ตำแหน่ง/ปี-ภาค/ช่วงวันที่ก่อน POST `/api/student-coop/work-location/link`. Backend ตรวจ single eligible placement/version/owner ภายใต้ transaction + locks; ย้าย preliminary เดิมไปผูก exact request เมื่อยืนยันเท่านั้น. หลาย eligible ไม่เลือกแทน; target มีข้อมูลแล้วปฏิเสธการ link ไม่ overwrite. Read/save JSON เพิ่มข้อมูลเบื้องต้นโดยคง contract เดิม; T03/F05 ยังอ่านเฉพาะ request-linked projection เดิม.
+- **S20-002:** Structured form 8 ช่องเรียงตามคำขอ ใช้ S02 dataset/searchable combobox เดิม; optional `postalLookup` เฉพาะ S20 ไม่เปลี่ยน default behavior ของ Profile. Postal reverse lookup แสดงทุก path ที่ตรงรหัส 5 หลัก/auto-fill เมื่อเหลือ path เดียว; cascading รักษาค่าปลายทางที่ยังเข้ากัน, เขต/แขวงสำหรับกรุงเทพฯ, keyboard/search เดิม. ข้อความ legacy ไม่ parse/ล้างเอง; แสดงข้อความเดิมและต้องเลือกเปลี่ยนเป็นช่องย่อยโดยชัดแจ้ง. JSONB + canonical TEXT ถูกส่งและบันทึกใน payload เดียว.
+- **S20-003:** อยู่ใน Work Information เดิมพร้อม MapPin/คำอธิบายตามคำขอ, Thai address preview พื้นเทาอมฟ้ารัศมี8, Maps search จาก preview/new tab, saved URL link, validator เดิม, Save icon/primary blue/outline/hover/focus/disabled. Scoped CSS จริง: desktop 2 columns/mobile 1, controls/popup/legacy/feedback. ไม่มีแท็บ/เมนูเพิ่มหรือ reload ในสถานะปกติ. Dirty draft/leave guards/version409/session reset เดิมยังอยู่; reset ล้าง address helper/Maps validity เมื่อเปลี่ยนบัญชี.
+- **STUDENT-UI-003:** ซ่อนปุ่ม refresh ปกติ; Retry เฉพาะ read error และซ่อนขณะ loading. คง auto-load เมื่อเข้า panel และ refresh หลัง submit/cancel สำเร็จ รวม draft/workflow เดิม.
+
+**Schema / Pending Activation:** ตรวจ catalog จริงแบบ **read-only** ผ่าน Docker: PostgreSQL **16.15 / intern_system / public**, work locations เดิม7columns/request UUID NOT NULL/unique request/FK RESTRICT-CASCADE/CHECKs เดิม. SQL ใหม่เพิ่ม required `student_id` backfill จาก exact request, nullable `coop_request_id`, nullable `address_components` JSONB, partial unique preliminary/student, student FK + composite request-owner FK + parent unique index + JSON object/size CHECK. Forward มี target guard/locks/timeouts/transaction และเปรียบเทียบ7ค่าเดิมทุกแถวก่อน commit. Readiness เฉพาะ work location ตรวจ required columns/constraints/indexes โดยไม่บังคับจำนวนทั้งหมด; S19 recommendation readiness ไม่เปลี่ยน. **ยังไม่ได้ Execute SQL ทั้ง3ไฟล์ / ยังไม่ยืนยัน runtime หรือการบันทึกจริงหลัง migration.** SQL รุ่นเก่าไม่แก้.
+
+**Windows CMD — รันจาก repository root ตามลำดับ (Forward Apply ครั้งเดียว):**
+
+```cmd
+docker exec -i intern_postgres psql -U postgres -d intern_system -X -v ON_ERROR_STOP=1 < docs\database\20261201_s20_preliminary_preflight.sql
+docker exec -i intern_postgres psql -U postgres -d intern_system -X -v ON_ERROR_STOP=1 < docs\database\20261201_s20_preliminary_forward.sql
+docker exec -i intern_postgres psql -U postgres -d intern_system -X -v ON_ERROR_STOP=1 < docs\database\20261201_s20_preliminary_postflight.sql
+```
+
+**UPDATED FILES — 18 ในรอบนี้ (12 modified /6 new /0 deleted):** Backend modified: `backend/src/models/coopWorkLocation.model.js`, `placement.schema.js`; `backend/src/db/week2Integrity.js`; `backend/src/services/workLocation.service.js`, `placementCandidateSchema.js`; `backend/src/routes/studentCompany.routes.js`. Backend new: `backend/src/services/workLocationSchema.js`, `backend/src/validators/workLocationAddress.js`. Frontend modified: `frontend/src/pages/studentPlacementWorkspaces.js`, `studentProfileAddress.js`, `student_coop.js`; `frontend/src/student_coop/student_coop.html`; `frontend/src/styles/student_placements.css`. Frontend new: `frontend/src/pages/workLocationAddressForm.js`. New SQL: `docs/database/20261201_s20_preliminary_{preflight,forward,postflight}.sql`. Handoff นี้ modified.
+
+**Git:** HEAD `2d432f1`; ก่อน **27 Modified +6 Untracked** → หลัง **34 Modified +12 Untracked**. รักษา baseline ทั้งหมด; งานรอบนี้แก้ต่อ baseline5ไฟล์ + newly modified7ไฟล์ + new6ไฟล์. ไม่มี Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / NOT MODIFIED:** Source-first/scoped implementation/shared theme-feedback, student ownership/backend authorization/version/transactions. ไม่แก้ S02 caller/default search behavior, S16/S19 workflow/readiness, Teacher/Staff/Head/Admin, Login/OAuth/permissions/approval/start/supervision/logging eligibility, T03/F05 caller/API projection, Secrets/Dataset หรือ SQL เก่าที่ apply แล้ว. ไม่มี library/framework/audit/report ใหม่/auto-save/startup mutation.
+
+**Static/Syntax Results:** `node --check` JavaScript12ไฟล์ exit0; PostCSS parse CSS1ไฟล์ exit0; UTF-8 decode18ไฟล์ผ่าน; scoped Git diff whitespace check แบบ CRLF-aware ผ่าน. ตรวจ Source/HTML/callers/SQL และ scope เฉพาะงานนี้; SQL เป็น source review ไม่ใช่ SQL execution. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/DB mutation/Lint/Typecheck/Health.
+
+**Pending Decisions / Blockers:** ไม่มี policy decision เพิ่ม. **Pending Activation:** ผู้ใช้ Apply SQL3ขั้นตอนข้างต้น; จนกว่าจะ Apply ใหม่ API work location จะ fail closed `WORK_LOCATION_SCHEMA_NOT_READY` ตาม contract. **Remaining Issues / Limitations:** SQL activation/real save-reload/link/conflict/ownership/session/legacy/lookup77จังหวัด/Maps/keyboard/responsive/request draft regression ยัง `PENDING USER RESULTS`; Static ไม่ยืนยัน Manual Acceptance. **NEXT TASK:** ผู้ใช้ Apply SQL แล้วตรวจรับทั้ง4Tasks; แก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Requirement อื่นเอง.
+
+---
+
+## PREVIOUS HANDOFF — W2-T03-UI-001–004 Teacher Cooperative Search — 1 December 2026
+
+**Asia/Bangkok · Implemented / Source Reviewed · Pending User Manual Acceptance.** อ่าน AGENTS/Project Skill ล่าสุด/Project Development Standard และใช้ Shared Teacher UI รอบก่อน. ไม่ยก Static/ผลตรวจรับเก่าเป็นผลตรวจรอบนี้.
+
+- **001:** Teacher T03 มี Header ฟ้าอ่อน/Search icon/คำอธิบายตามคำขอ, Summary3ใบเท่ากันพร้อม User/Building/Briefcase icons (น้ำเงิน/ม่วง/เขียว) จาก `/summary` เดิม. `students`/`in_progress` ยังนับนักศึกษาไม่ซ้ำ; `companies` นับเฉพาะ Company ID ตาม API ไม่รวม Historical Snapshot และไม่รวมจากชื่อบริษัท. Tabs2รายการพร้อมicons, primary-white selected/white-primary inactive, roving tab/arrow/Home/End และ aria-controls.
+- **002:** White Filter Card/หัวข้อ+Filter icon/Grid compact พร้อม Search/Reset icons/styles เดิม. เพิ่ม optional province field ผ่าน `teacherSearchToolbar` เฉพาะ T03 และเปลี่ยน placeholder ตาม Tab; คง search/year/semester/major/status/province ทั้งสอง Tab เพราะ API รองรับ. Reset/Applied Filters/Server query เดิมคงอยู่.
+- **003:** Table default เมื่อไม่มี preference พร้อม List/Table เดิม. ตารางนักศึกษา8columns/บริษัท7columns ตามคำขอ: ลำดับจาก offsetจริง, student avatar+ชื่อ/รหัส, building identity, year/term, job/status/source/details; หนึ่งแถวต่อรายการคำร้องที่ API คืน ไม่รวมต่างรอบ. Shared Soft Pill/Icon เดิม; `in_progress` override เฉพาะ presentation T03 เป็น success+Briefcase โดยไม่เปลี่ยน status mapping ที่อื่น. Eye details background#EFF6FF และ Modal handlers/read-only APIs เดิม. Server Page Size/Sort/total/range/numbered pagination ใช้ `teacherListView`/`coopWorkspaceUi` เดิม ไม่ hardcode จำนวนหน้า.
+- **004:** ใช้ `teacherListPresentation` เดิมรองรับ Empty icon/title ตาม Tab; Table headers คงอยู่เมื่อ loading/empty/filtered/error, Retry เฉพาะ error; Empty pagination แสดง0–0จาก metadataจริงและ disabled. Scope/Historical notes ขนาดเล็กใต้ Summary. CSS scoped `.teacher-t03`/`.teacher-t03-dialog` + Teacher role, long-text wrap, table-local horizontal scroll/Responsive Cards/Filter wrap รองรับ Sidebar expanded/collapsed; ไม่แก้ Sidebar. Detail/Google Maps/work location/recommendations/Company ID/snapshot key/request_id/token/sequence guards เดิมคงอยู่.
+
+**UPDATED FILES (7 modified /0 new /0 deleted ในรอบนี้):** `frontend/src/pages/coopSearch.js`, `teacherSearchToolbar.js`, `teacherListPresentation.js`, `teacherStatus.js`, `teacherUi.js` (baseline untracked เดิม); `frontend/src/styles/teacher_design.css`; Handoff นี้. ไม่ต้องแก้ template/backend/adapter/sidebar/list-view helper เพิ่ม.
+
+**Git ก่อน/หลัง:** HEAD `2d432f1`; Baseline **26 Modified +6 Untracked** → **27 Modified +6 Untracked**. รอบนี้ newly modified1 (`coopSearch.js`), แก้ต่อ baseline tracked5 และ baseline untracked `teacherUi.js`1; งานค้างอื่นคงเดิม. ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / NOT MODIFIED:** Frontend/CSS เท่านั้น, Teacher-only branch/optional helper parameters; Super Admin search path เดิมคงไว้. ไม่แก้ Student/Teacher Advisor Request/Staff/Head/Admin templates, Backend/API/DB/Schema/Migration/Permission/Business rules/Login/OAuth/F05/CO-09 encoding หรือเพิ่ม Library/ข้อมูล/รายงาน. Workflow: scoped GET → filters/server page → view → original read-only detail/modal/location; ไม่มีปุ่มแก้ไข/ลบ/อนุมัติ.
+
+**Static Results:** `node --check` JavaScript5ไฟล์ exit0; PostCSS parse `teacher_design.css` exit0; ตรวจ source/callers/Diff/UTF-8 เฉพาะไฟล์ที่แก้. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/DB/Lint/Typecheck/Health หรือสร้างผล Manual Acceptance.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม/ไม่ต้อง Activation. **Remaining Issues / Limitations:** Company endpoint เรียงชื่อบริษัท/Company Key คงที่ตาม Source API เดิม; year sort ส่งต่อเหมือนเดิมและใช้กับ student/detail roster จึงระบุความหมายใน UI โดยไม่ทำ client sort ข้ามหน้า/แก้ Backend. ยังรอผู้ใช้ตรวจ visual/responsive/keyboard, totals, filtersทั้ง6, Table/List/empty/error/retry, pagination/sort, snapshots, details/Maps และ session/scope จริง (`PENDING USER RESULTS`). **NEXT TASK:** ผู้ใช้ Manual Acceptance ทั้ง4Tasks แล้วแก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Requirement ใหม่.
+
+---
+
+## PREVIOUS HANDOFF — Teacher Workspace UX/UI Modernization (4 Tasks) — 1 December 2026
+
+**Asia/Bangkok · Implemented / Source Reviewed · Pending User Manual Acceptance.** ใช้ AGENTS/Project Skill ล่าสุด/Project Development Standard. ผู้ใช้ระบุรอบนี้ว่า Student Sidebar ตรวจรับแล้ว จึงอ่านเป็นตัวอย่างและไม่แก้ Student Source/CSS เพิ่ม; ผลตรวจด้านล่างเป็นประวัติตามวันที่ ไม่ใช่ผลใหม่รอบนี้.
+
+- **TEACHER-UI-001:** Sidebar Desktop/Tablet (≥768px ให้ตรงกับ Student ที่ตรวจรับแล้ว) ขยาย 256px/ย่อ72px ผ่าน CSS variables/Grid, Toggle38px/Icon20, Tooltip hover/focus, aria-expanded/Keyboard, Active/Disabled/เมนูตามสิทธิ์เดิม. จำ boolean `fitm.teacher.sidebar.collapsed`; transition200ms/reduced-motion. ประยุกต์ Student controller โดย reuse shared outline icon/navigation scroll; Mobile ≤767px ใช้ Drawer/Overlay/inert/focus trap/close/navigation เดิมและไม่รับสถานะย่อ. เปลี่ยน breakpoint เดิม900px เฉพาะ Teacher ให้ Tablet ใช้ collapse ได้ โดยปรับ JS/CSS ให้ตรงกัน.
+- **TEACHER-UI-002:** Shared Teacher Data Table white/radius12/headerฟ้าอ่อน/navy/row hover/padding14×16/borders/typography, Avatar + ชื่อ/รหัส, หัวข้อยาว wrap และ table-local horizontal scroll. Advisor Request ใช้ Table เป็น default เมื่อไม่มี preference และยังสลับ Card/List ได้. Three Dots reuse portal controller เดิม (`mountStaffTeacherActions`) โดยไม่แก้ Staff; mounted บน body ไม่ถูกตัดจากตาราง มี keyboard/Escape/outside/scroll/resize handling. Empty/loading/error อยู่ในตารางตาม stateจริง; สลับ View ไม่เปลี่ยน Error เป็น Empty. ตาราง Teacher อื่นที่ใช้ helper เดียวกันรับ CSS/identity เดียวกัน; ไม่ rewrite workflows.
+- **TEACHER-UI-003:** ใช้ status mapping/backend values เดิม เพิ่ม Clock/Circle Check/Circle X และ Soft Pill สีตามคำขอ (#B45309/#FFFBEB, #15803D/#F0FDF4, #DC2626/#FEF2F2). ปุ่มรายละเอียด/รับ/ปฏิเสธ/Search/Reset มี icons + styles/hover/focus/disabled เดียวกัน; Card/Detail/Portal ใช้ handlers/Confirmation/reason validation/API เดิม.
+- **TEACHER-UI-004:** Page Header แบบ Student + Summary4ใบ + Filter Grid + Search/Reset แนวเดียวกัน + Page Size/Sort/View controls เหนือผลลัพธ์ + numbered pagination จาก `coopWorkspaceUi.pager` โดยคง previous/next/list loader เดิม. Summary ใช้ `total` จริงจาก endpoint เดิมแยก `all/pending/confirmed/rejected` ด้วย `metadata=1&limit=1` (bounded contract รองรับจริงจาก Source); ไม่รวมยอดจากแถวหน้าเดียว/ไม่สร้างตัวเลข. เป็นยอดคำขอปัจจุบันทั้งหมดที่ส่งถึงอาจารย์ ไม่รวม superseded และไม่ตามตัวกรองรายการ. โหลดเมื่อเข้า/หลังตัดสินใจ; filter/page/sort ไม่ยิง summary ซ้ำ. Token/sequence guards ป้องกัน response ข้าม session; metadata ที่ล้มเหลว/ไม่รองรับแสดง “ไม่มีข้อมูล” ไม่แทนด้วย0.
+
+**UPDATED FILES (9 modified /2 added /0 deleted ในรอบนี้):** เพิ่ม `frontend/src/pages/teacherSidebar.js`, `teacherUi.js`; แก้ใน `frontend/src/pages/`: `teacherCoop.js`, `teacherNavigation.js`, `teacherListView.js`, `teacherListPresentation.js`, `teacherSearchToolbar.js`, `teacherStatus.js`; `frontend/src/teacher_coop/teacher_coop.html`; `frontend/src/styles/teacher_design.css`; Handoff นี้.
+
+**Git ก่อน/หลัง:** HEAD `2d432f1`; Baseline **18 Modified +4 Untracked** → **26 Modified +6 Untracked**. รอบนี้ newly modified8 +แก้ Handoff เดิม +new untracked2. รักษา baseline Student/S02/S16/CO-09/7 Tasks และ untrackedเดิมทั้ง4; ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / Workflow:** Live Teacher auth → Search/Sort/Page Size/Pagination เดิม → Detail/Decision Confirmation → reason validation/API เดิม → refresh list/summary. Shared helper DOM changes แยกด้วย `data-workflow-role=teacher`; CSS scoped Teacher เท่านั้น. **NOT MODIFIED:** Student Template/Staff/Head/Admin templates, Backend/API/Schema/Migration/DB/Permission/Auth/Login/OAuth/F05/CO-09 encoding/Secrets; ไม่เพิ่ม Library/รายงาน/Auto-save.
+
+**Static Results:** `node --check` JavaScript8ไฟล์ exit0; PostCSS parse `teacher_design.css` exit0; Source/callers/HTML/Diff/UTF-8 เฉพาะไฟล์ที่แก้. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/DB/Lint/Typecheck/Health และไม่มีผล Manual Acceptance ใหม่จาก Codex.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม/ไม่ต้อง Activation. **Remaining Issues / Limitations:** แต่ละ Summary status อ่าน metadata คนละ request ไม่ใช่ atomic snapshot; แสดงเฉพาะผลจริงที่ได้. Visual/responsive/keyboard/portal, actual totals/API/accept/reject/reason/409/session ยังเป็น `PENDING USER RESULTS`. **NEXT TASK:** ผู้ใช้ Manual Acceptance ทั้ง4Tasks แล้วแก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Requirement ใหม่.
+
+---
+
+## PREVIOUS HANDOFF — Student Workspace & Sidebar Refinement (3 Tasks) — 1 December 2026
+
+**Asia/Bangkok · Implemented / Source Reviewed · Pending User Manual Acceptance.** ใช้ AGENTS/Project Skill ล่าสุด/Project Development Standard. รอบนี้แทนเฉพาะรูปแบบ 3 Tabs จาก W7-S11-001 ด้วย 2 Tabs; ผลตรวจรอบก่อนด้านล่างยังเป็นประวัติ ไม่ใช่ผลตรวจรับรอบนี้.
+
+- **W7-S11-003:** ข้อมูลการปฏิบัติงานเป็น Default Tab (Briefcase) รวม Mentor/Location ใน white card เดียว มี Section icons/Divider/Grid 2 columns และ mobile 1 column; Tab บันทึกฯ (Clipboard) คง Daily/Weekly/Review เดิม. ย้าย DOM เดิมโดยไม่สร้างฟอร์มซ้ำ; คง Mentor Modal/Save/Gmail verification/status polling และ Location API/Save/Validation/Eligibility/Maps แยกกัน. `#panel-mentor`/`#panel-work-location` เปิดข้อมูลร่วมกัน; `#panel-daily` เดิมเปิด Logs. Sidebar บันทึกฯ เปิดข้อมูลเป็น default; ไม่คืนเมนูพี่เลี้ยงหรือปุ่มโหลดในสถานะปกติ. โหลดสอง Sections เมื่อเปิดข้อมูลโดยไม่ทับ Location draft; คง Shared draft warning และกันเปลี่ยนแท็บขณะ Mentor Modal เปิด/กำลังบันทึก.
+- **STUDENT-UI-001:** Student-only Sidebar ย่อ 72px/ขยายความกว้างเดิม 264px (Tablet 224px) ผ่าน CSS variables/Grid, Toggle 38px/Icon20/radius8, Hover/Focus-visible/aria-expanded/Keyboard, Tooltip menu และย่อ–ขยาย, Divider/Active/สีแดง/Disabled เดิม. จำ boolean ด้วย `fitm.student.sidebar.collapsed`; ไม่ reload/เปลี่ยน Permission. Transition200ms พร้อม reduced-motion. ตรวจ utility Staff/Head แล้วพบว่าผูก Drawer/Overlay; ใช้ shared icon/navigation scroll ที่มีอยู่ และเพิ่มเฉพาะ Student controller. **Source เดิมของ Student เป็น mobile horizontal scrolling navigation ไม่มี Drawer/Overlay** จึงรักษา Mobile จริงเดิม (<768px) ไม่สร้างระบบใหม่; Desktop preference ไม่รบกวน Mobile.
+- **STUDENT-UI-002:** ซ่อนปุ่มโหลดประวัติใน read-only Account summary เมื่อปกติ/กำลังโหลด และแสดงลองใหม่เฉพาะ read error; Header flex ไม่จองพื้นที่ปุ่มที่ซ่อน. เปิด Profile/Account แล้วโหลด aggregate อัตโนมัติเฉพาะเมื่อไม่ loading/saving/มี draft. Save response/refresh และ draft-preserving loader เดิมยังอัปเดตข้อมูล; Error retry เดิมใน S02 คงอยู่.
+
+**UPDATED FILES (9 modified /1 added /0 deleted ในรอบนี้):** เพิ่ม `frontend/src/pages/studentSidebar.js`; แก้ `frontend/src/pages/studentPlacementTabs.js`, `studentPlacementWorkspaces.js`, `studentAccountOverview.js`, `student_coop.js`; `frontend/src/student_coop/student_coop.html`; CSS `frontend/src/styles/student_coop.css`, `student_placements.css`, `account_overview.css`; Handoff นี้.
+
+**Git ก่อน/หลัง:** HEAD `2d432f1`; Baseline **15 Modified +3 Untracked** → **18 Modified +4 Untracked**. งานรอบนี้แก้ต่อ baseline 6 ไฟล์ + newly modified 3 + new untracked Student sidebar 1. รักษา baseline S02/S16/CO-09 encoding/7 Tasks และ untracked เดิมทั้ง 3; ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / Workflow:** Navigation → Draft Guard → แสดง DOM เดิม → โหลดผ่าน API เดิม → Save แยกแต่ละ Section → render response. Mentor Modal, unsaved drafts, sessions/logout/revocation, eligibility/validation และ retry/error contracts คงเดิม. **NOT MODIFIED:** Backend/API/Schema/Migration/Database/Permission/Authentication/Login/OAuth/F05/CO-09 encoding/Teacher/Staff/Head/Admin; ไม่มี Auto-save/Library/รายงานใหม่.
+
+**Static/Syntax Results:** `node --check` JavaScript 5 ไฟล์ exit0; PostCSS parse CSS 3 ไฟล์ exit0. ตรวจ source/callers/HTML/Diff/UTF-8 เฉพาะไฟล์ที่แก้. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/DB/Lint/Typecheck/Health; ไม่สร้างผล Manual Acceptance.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม/ไม่ต้อง SQL Activation. **Remaining Issues / Limitations:** Visual/responsive/tooltip/keyboard, real API/Save/Gmail/Maps, drafts/deep links และ S02/S16 regression ยังเป็น `PENDING USER RESULTS`; static ไม่ยืนยัน runtime. **NEXT TASK:** ผู้ใช้ Manual Acceptance ทั้ง 3 Tasks แล้วแก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Requirement อื่น.
+
+---
+
+## PREVIOUS HANDOFF — Student Workspace Refinement (7 Tasks) — 1 December 2026
+
+**Asia/Bangkok · Implemented / Source Reviewed · Pending User Manual Acceptance.** ใช้ AGENTS/Project Skill ล่าสุด/Project Development Standard; ผู้ใช้ระบุในคำขอรอบนี้ว่า S02 และ S16 ตรวจแล้ว จึงรักษา Source เดิมของสองส่วนนี้. ไม่มีผลทดสอบรอบใหม่จากผู้ใช้ในงาน Refinement นี้.
+
+- **W8-S18-001:** CO-09 ใช้ Latin-1 → UTF-8 แบบ fatal เฉพาะชื่อที่ทุก code point ≤255 ตาม Logic Project/Profile เดิม; Unicode ปกติไม่ decode ซ้ำ. Sanitize basename/control characters/ความยาวเดิม. ใช้ helper เดียวตอน upload, read projection และชื่อดาวน์โหลดผ่าน route RFC5987 เดิม; ไม่แก้ Storage Path/PDF bytes/ข้อมูลเก่าใน DB. ชื่อเก่าที่ bytes หาย ถูกตัด หรือมี replacement characters อาจกู้ไม่ได้ จึงไม่เดาชื่อใหม่.
+- **W8-S18-002:** Project Topic retry ซ่อนเมื่อโหลด/บันทึกปกติ แสดงเมื่อ read error หรือจำเป็นต้อง reconcile; advisor/files retry เดิมคงแสดงเฉพาะ error. เปิด Project แล้วโหลด sections โดยรักษา topic/link/file drafts; response หลัง Save/Upload ยังใช้ flow เดิม.
+- **W8-S18-003:** นำ CO-09 refresh header ออกจากสถานะปกติ; แสดง Retry เมื่อ read error/409/commit uncertainty. โหลดอัตโนมัติเมื่อเปิด Project และ render จาก save/upload response; auto read ไม่แทน draft CO-09 ที่ยังไม่ได้บันทึก. Manual Retry ที่ต้องแทนร่างยังผ่าน Shared Confirmation เดิม.
+- **W8-S18-004:** ย้าย schedule DOM ไปใต้ปุ่มบันทึกหัวข้อภายในการ์ดข้อมูลโครงการ. แยกวันที่/เวลา/สถานที่ (API มี field นี้)/status badge เป็น Grid 2 columns พร้อม icons และ “ยังไม่กำหนด”; mobile เหลือ 1 column. กรรมการแยกอย่างน้อย 2 แถวพร้อม User icon/ชื่อ/บทบาทจริงหรือ “ยังไม่ระบุ”; หาก API ส่งมากกว่าสองยังรักษาทั้งหมด ไม่เพิ่มนโยบายจำนวนกรรมการ. ทั้ง schedule/committee เป็น read-only; preserve mode/meeting link/reason/notes/history ที่ API ส่งจริง.
+- **W6-S10-001:** นำเฉพาะ Sidebar button พี่เลี้ยงออก ย้าย panel เดิมเข้า Workspace บันทึกฯ; Form/handlers/API/verification/Gmail/resend/status polling เดิมยังอยู่. Route `#panel-mentor` เปิด Mentor tab และ Sidebar บันทึกฯ แสดง active ตาม parent.
+- **W7-S11-001:** ใช้ studentPlacementTabs เดิมเป็น 3 Tabs: พี่เลี้ยง → สถานที่ → บันทึก. Sidebar เปิดพี่เลี้ยงเป็น default; legacy `#panel-daily` เปิด Logs และ `#panel-work-location` เปิด Location. Header ตามคำขอ. DOM ไม่ recreate ฟอร์ม; Location/Daily draft มี Shared warning ก่อนออก, กลับมาไม่ทับ draft; Mentor modal ที่ยังเปิดอยู่กันเปลี่ยนแท็บพร้อมข้อความ. คง Google Maps/Daily/Weekly/Mentor review flows.
+- **W7-S11-002:** Location/Daily โหลดเมื่อเปิด Tab; Daily เปลี่ยนวันที่โหลดเองหลังผ่าน draft guard และโหลดหลัง Save/Weekly Submit. ไม่มี reload button ในสถานะปกติ; Error/409 มี Retry โดยไม่ทิ้ง draft เอง. `INTERNSHIP_PERIOD_REQUIRED` เป็น “ยังไม่มีรอบสหกิจศึกษา”/สถานะธุรกิจใน Summary แทน Network Error; Backend eligibility/version checks คงเดิม. ปุ่ม Save/Weekly Submit/Resend เดิมยังทำงานผ่าน callers เดิม.
+
+**UX/UI:** DOM + scoped CSS จริง: Tabs icons 18px/active primary-white/inactive white-primary/padding 12×16/radius 8/hover/focus-visible/keyboard; Cards white/border/radius12/padding20–24/gap16/dividers; Primary blue/Secondary outline/Disabled gray. Mentor Modal ใช้ theme เดียวกัน. ไม่เพิ่ม Library/Framework/รายงานใหม่.
+
+**UPDATED FILES (11 modified /0 added /0 deleted ในงานนี้):** `backend/src/services/coopTopicExam.service.js`; ใน `frontend/src/pages/`: `studentCoopProjectView.js`, `coopTopicExams.js`, `studentPlacementTabs.js`, `studentPlacementWorkspaces.js`, `studentInternshipLog.js`, `student_coop.js`; `frontend/src/student_coop/student_coop.html`; CSS `student_coop_project.css`, `student_placements.css`; Handoff นี้. ไม่ต้องแก้ routes เพราะ download ใช้ชื่อจาก service + UTF-8 Content-Disposition เดิมอยู่แล้ว.
+
+**Git baseline:** HEAD `2d432f1`; ก่อน **7 Modified +3 Untracked** → หลัง **15 Modified +3 Untracked**. แก้ต่อ baseline 3 ไฟล์ (student_coop.js/html/Handoff) + newly modified 8; ไม่แตะ baseline S02/S16 hunks และ untracked `docs/database/reset_fitm_week1_2.sql`, `studentDirectoryUi.js`, `student_directory.css`. ไม่มี Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / NOT MODIFIED:** Backend แก้เฉพาะ filename encoding/projection; ไม่แก้ API/Database/Schema/Migration/Permissions/Audit/Storage layout/PDF bytes/Secrets/Identity/Login/OAuth/F05/T03/Matching หรือ Business Workflow. Student navigation/draft/session-revocation/logout guards เชื่อม controller เดิม; manager CO-09 view/controls คงเดิม.
+
+**Static/Syntax:** `node --check` JS 7 ไฟล์ exit0; PostCSS parse CSS 2 ไฟล์ exit0; ตรวจ changed source/HTML/callers/Diff/UTF-8/scope. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/DB/Lint/Typecheck/Health หรือ mutate DB. ผลเก่าด้านล่างเป็นประวัติตามวันที่ ไม่ใช่ acceptance รอบนี้.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม/ไม่มี SQL Activation. **Remaining Issues / Limitations:** filename upload/download/legacy recovery, real API/eligibility/409/session flows, visual/responsive/keyboard และ actual saves ยังเป็น `PENDING USER RESULTS`; ไม่รับรอง Runtime จาก Static evidence.
+
+**NEXT TASK:** ผู้ใช้ตรวจทั้ง 7 Tasks โดยเน้นไทย/อังกฤษ/ชื่อผสม/ชื่อเดิม CO-09, normal vs error retry, read-only schedule/กรรมการ, Sidebar/3 Tabs/deep links, draft preservation, ไม่มีรอบ vs API error, Save/Weekly Submit/Resend/Google Maps และ responsive; แก้เฉพาะผลที่ผู้ใช้ยืนยัน ไม่เริ่มงานใหม่.
+
+---
+
+## PREVIOUS HANDOFF — W2-S16-001–004 Company Directory & Job Listing UX/UI — 1 December 2026
+
+**Asia/Bangkok · Frontend Implemented / Source Reviewed · Pending User Manual Acceptance.** อ่าน AGENTS/Project Skill ล่าสุดและมาตรฐานกลาง; ใช้ Shared Theme และ UI primitives เดิม. ผู้ใช้ระบุในคำของานรอบนี้ว่า **S02 ตรวจรับผ่าน 5/5** (ข้อมูลจากผู้ใช้ 1 December 2026 ไม่ใช่ผลตรวจ Codex รอบนี้); Source/CSS ของ S02 ไม่แก้เพิ่ม.
+
+- **001:** รายการสถานประกอบการเป็น Data Table 6 คอลัมน์ ใช้รายการบริษัท distinct จาก API เดิม หนึ่งแถวต่อบริษัท มี Company icon/พื้นที่/จำนวนประกาศ/Recommendation summary ตาม Consent-Moderation เดิม. Three-dots menu เปิด Company Detail, Jobs tab และ Published Recommendations tab ของ Modal เดิมได้ตรง Action.
+- **002:** เปลี่ยนหัวข้อเป็น “ประกาศรับสมัครงานทั้งหมด”; Data Table 9 คอลัมน์ หนึ่งแถวต่อประกาศ มีหมวด/จำนวนรับ/ค่าตอบแทน/หลาย work modes/สถานะเผยแพร่พร้อมคำเตือนการเปิดรับที่ยังไม่ยืนยันจากข้อมูลเดิม. เมนูเปิด Job Detail ด้วย Shared Modal + Job Card เดิม, Company Detail และยื่นคำร้องผ่าน Confirmation/prepare endpoint/ฟอร์มคำร้องเดิม พร้อม disabled reason.
+- **003:** Summary 3 ใบเท่ากันพร้อม icon/ตัวเลขจาก API; notice อยู่นอก grid ด้านล่าง. Toolbar ทั้งสองใช้ style/helper เดียวกัน มี search icon/จังหวัด dropdown/หมวด/ค้นหาสีน้ำเงิน/ล้างแบบ outline; สายงานคงเฉพาะหน้าประกาศที่ API รองรับเดิม. ตัด hiring dropdown ของบริษัทซึ่งทั้งสองตัวเลือกใช้ Published-only predicate เดียวกัน (Source evidence) โดยไม่แก้ Visibility. Pagination ร่วมแสดงช่วง/ทั้งหมด/ก่อนหน้า/เลขหน้า/ถัดไปจาก Server และรักษาตัวกรอง; empty result disable pagination. Empty/filtered-empty/loading/error อยู่ในแถว colspan โดยหัวตารางยังอยู่.
+- **004:** DOM/CSS จริงแบบ scoped เฉพาะ S16: white surface/radius 12px/header navy+soft blue/row hover/dividers/cell padding/column widths/wrapping. Tabs 3 รายการใช้ active state เดียวกัน พร้อม tab semantics/arrow/Home/End keyboard. Action Menu reuse body portal/viewport positioning/keyboard/Escape/click outside/session guards เดิม ป้องกัน overflow clipping; View actions primary, Request success, Disabled gray. Responsive ใช้การเลื่อนเฉพาะตารางและ toolbar wrap; Summary stack บน mobile.
+
+**UPDATED FILES:** แก้ `frontend/src/pages/studentCompanyDirectory.js`, `frontend/src/pages/student_coop.js` เฉพาะ Job Browser, `frontend/src/student_coop/student_coop.html` เฉพาะ Job Browser และ Handoff นี้. เพิ่ม `frontend/src/pages/studentDirectoryUi.js` (scoped adapter ของ companyDirectoryUi/teacherListView/workspaceUi) และ `frontend/src/styles/student_directory.css` ที่ import ผ่าน adapter. ไม่สร้าง Framework/Library/รายงานใหม่.
+
+**Git ก่อน/หลัง:** HEAD `2d432f1`; ก่อน **4 Modified +1 Untracked** จาก S02/Handoff และ `docs/database/reset_fitm_week1_2.sql`. หลัง **7 Modified +3 Untracked**; รอบนี้แก้ existing 4 ไฟล์ (Handoff เป็น baseline modified) +เพิ่ม 2 ไฟล์ /ไม่ลบไฟล์. รักษา baseline ทั้งหมด ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**RULES APPLIED / NOT MODIFIED:** Matching/Resume scores และ recommended cards เดิม, Published Job Visibility, Company/contact provenance, Recommendation Consent/Moderation, Request flow/Backend revalidation, RBAC/Session และ Draft เดิมคงไว้. ไม่แก้ Backend/API/Schema/Database/Migration/Secrets/F05/T03/Role Template อื่น/S02 หรือสร้างข้อมูลบริษัทและประกาศ. UI adapter ใช้ utilities เดิม ไม่แก้ utilities ที่ role อื่นใช้งาน.
+
+**Static/Syntax:** JS 3 ไฟล์ตรวจ `node --check`; CSS ใหม่ parse ด้วย PostCSS ที่ติดตั้งอยู่แล้ว. ตรวจ Source/HTML เฉพาะ Job Browser, imports/callers และ final Diff/UTF-8 ของไฟล์รอบนี้. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่รัน Browser/Build/Unit/Integration/API/Database/Lint/Typecheck/Health; ไม่รับรอง Visual/Runtime/Save จริงจาก Static evidence.
+
+**Pending Decisions / Blockers:** ไม่มีเพิ่ม. **Remaining Issues / Limitations:** Runtime/Responsive/Keyboard/Modal/Request flow และ filtered pagination ยังเป็น `PENDING USER RESULTS`. Company API ไม่มี specialization filter จึงไม่เพิ่ม dropdown ที่ไม่มีผลจริง/ไม่แก้ Backend; Job specialization เดิมยังส่งตาม contract. สถานะเผยแพร่ในตารางอิง Published-only endpoint ไม่รับรองว่าบริษัทเปิดรับจริง.
+
+**NEXT TASK:** ผู้ใช้ตรวจทั้งสอง Data Tables (รวม 0 rows/ข้อความยาว), 3 Summary Cards/Filters/numbered pagination, เมนูทุก Action/keyboard/portal, Consent/Moderation, Company-scoped jobs, Request confirmation/cancel/permission revocation และ desktop/tablet/mobile; แก้เฉพาะผลที่ยืนยัน ไม่เริ่ม Requirement ใหม่.
+
+---
+
+## PREVIOUS HANDOFF — W1-S02-001–003 Student Profile Logic & UX/UI — 1 December 2026
+
+**Asia/Bangkok · Implemented / Source Reviewed · Pending User Manual Acceptance.** ใช้ AGENTS, Project Skill ฉบับ 30 November 2026 ที่อ่านได้จริง และ Project Development Standard; งานนี้อนุญาต Student Profile โดยตรงและแทนพฤติกรรมเดิมที่ให้เพศแยกจากคำนำหน้า เฉพาะ Requirement นี้. ข้อความ Skill Pending Activation ด้านล่างเป็นประวัติรอบก่อน ไม่ใช่ Blocker ที่ตรวจพบในรอบนี้.
+
+- **W1-S02-001:** Sync นาย/Mr./Male, นางสาว/Miss/Female, นาง/Mrs./Female ผ่าน `profileGenderForPrefix` และ `syncEnglishGender`; เปลี่ยน Title English ย้อนกลับฝั่งไทยได้. เลือกชายเติมนาย/Mr.; เลือกหญิงคงคำนำหน้าหญิงที่เลือก หากไม่มีให้เลือกเอง ไม่เดาสถานภาพสมรส. คงตัวเลือก Ms./ค่าเก่า; Ms. ไม่ใช้เดา Miss/Mrs. ภาษาอังกฤษใช้ Select title / Not specified. เชื่อม Initial Load, Edit/Modal, aggregate Save/response, Reload และ conflict review; ค่าที่ปรับยังเป็น Draft จนผู้ใช้กดบันทึก.
+- **W1-S02-002:** Checkbox ใต้หัวข้อที่อยู่ปัจจุบันคัดลอกช่องย่อยทั้ง 7 และข้อความจาก formatter เดิม; refresh Address Dropdown เดิมให้ตรงข้อมูล. ขณะเลือก Sync ตามทะเบียนบ้านและล็อกปลายทางรวม Modal mirror; ยกเลิกคงค่าและเปิดแก้ช่องย่อย. รองรับทะเบียนบ้านแบบข้อความเดิมโดยไม่ parse/เดาข้อมูลพื้นที่ และรักษาข้อความที่คัดลอกแม้ไม่มีช่องย่อย.
+- **W1-S02-003:** Checkbox ผู้ปกครอง/บิดา/มารดาระหว่าง Label กับ Textarea แยกอิสระทั้งสาม; Sync เฉพาะข้อความที่อยู่ ไม่แตะชื่อ/อายุ/อาชีพ/โทรศัพท์. ยกเลิกคงข้อความและเปิดแก้ตามปกติ.
+- **UX/UI จริง:** Helper กลางทั้ง 4 จุด + CSS scoped ใน stylesheet ที่หน้าใช้อยู่; Copy icon 16px, native checkbox 18px, text 14px, padding 10/12px, radius 8px, gap 8px, Shared Theme/Font/Colors. มี Hover/Checked/Focus-visible, Label คลิกทั้งพื้นที่, keyboard, wrapping responsive และ reduced-motion. เลือกแล้วแจ้ง “ใช้ที่อยู่ตามทะเบียนบ้านแล้ว”; ไม่มีต้นทาง disable พร้อมคำแนะนำ. ถ้าล้างต้นทางขณะเลือก คงค่าที่คัดลอกและอนุญาตให้ยกเลิกได้.
+
+**UPDATED FILES / Git:** HEAD ก่อนเริ่ม `2d432f1`; Baseline **0 Modified +1 Untracked** (`docs/database/reset_fitm_week1_2.sql`) คงเดิมไม่แก้. รอบนี้แก้ 4 ไฟล์: `frontend/src/pages/studentProfileWorkspace.js`, `frontend/src/pages/studentProfileWorkspaceDraft.js`, `frontend/src/styles/student_profile.css`, Handoff นี้. หลังงาน **4 Modified +1 Untracked /0 Added /0 Deleted ในงานนี้**. ไม่ Commit/Push/Reset/Restore/Stash/Clean.
+
+**Workflow / Contracts:** Draft → Dirty/Validation → ผู้ใช้กด Save → Aggregate API เดิมพร้อม revision/409/in-flight edit preservation → Reload. ค่าที่คัดลอกและ `english_prefix` อยู่ใน draft/payload เดิม. Checkbox เป็น UI state ไม่เพิ่ม Column/ไม่เก็บสถานะ Checkbox ข้ามการเปิดหน้าใหม่/ไม่ Auto-save และไม่อนุมานให้เชื่อมจากที่อยู่ที่ตรงกัน. ไม่เปลี่ยน Backend/API/Schema/Migration/SQL/Secrets/Login/OAuth/Session/JWT/RBAC/F05/Dashboard/Branding/Requirement อื่น; ใช้ Address formatter/search/dropdowns เดิม.
+
+**Static/Syntax:** `node --check` JavaScript 2 ไฟล์ และ PostCSS parse CSS 1 ไฟล์ exit 0; ตรวจ final Diff/UTF-8/Scope เฉพาะไฟล์ที่แก้. **Tests: NOT RUN — USER-OWNED TESTING.** ไม่มี Unit/Integration/API/Database/Browser Automation/build/lint/typecheck/health หรือผล Manual Acceptance ใหม่; ผลเก่าด้านล่างคงเป็นประวัติตามวันที่เดิม.
+
+**Pending Decisions / Blockers:** ไม่มีนโยบายใหม่หรือ SQL Activation ในงานนี้. Readiness guards ของ `english_prefix`/`moo` เดิมยังคงอยู่; หาก Backend แจ้ง unavailable จะรักษา Draft และบล็อก Save ตามเดิม ไม่แก้ Schema ตามขอบเขตงาน. **Remaining Issues / Limitations:** Runtime/Visual/Keyboard/Responsive/Save จริงยังเป็น `PENDING USER RESULTS`; ไม่รับรองผลบันทึกฐานข้อมูลจาก Static/Syntax.
+
+**NEXT TASK:** ผู้ใช้ตรวจ Initial/Edit/Save/Reload ของคำนำหน้าและเพศ, Checkbox ทั้งสี่แยกอิสระ, source changes/empty/legacy text, uncheck ไม่ล้างค่า, Address Dropdown, Dirty/Draft/Validation/409/in-flight edits และ responsive/keyboard; แก้เฉพาะปัญหาที่ผู้ใช้ยืนยัน ไม่เริ่ม Requirement ใหม่.
+
+---
+
+## PREVIOUS HANDOFF — Project Development Improvement DEV-01–DEV-11 — 30 November 2026
 
 **Asia/Bangkok · Source Implemented / Reviewed · Project Skill Pending Activation · Manual Acceptance Pending.** งานตามไฟล์แนบ: ปรับ Development Agreement, Schema/CRUD/RBAC/Audit standards, Database table review, Shared Theme/Components และ Implementation-before-Acceptance. คำสั่งผู้ใช้ใหม่แทนข้อห้ามเดิมเฉพาะ Static/Syntax, Schema/Migration และลำดับพัฒนา; ไม่เปลี่ยน Login/OAuth/Identity/Business Policy หรือสิทธิ์เครื่องมือ.
 

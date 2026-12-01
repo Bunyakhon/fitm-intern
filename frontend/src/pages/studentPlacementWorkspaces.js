@@ -2,6 +2,7 @@ import { workspaceUi, coopStatuses, dateText } from './coopWorkspaceUi.js';
 import { renderWorkLocation, safeMapsUrl } from './workLocationView.js';
 import { showToast, showConfirmModal } from '../ui/feedback.js';
 import '../styles/student_placements.css';
+import { mountWorkLocationAddress } from './workLocationAddressForm.js';
 
 const choices = { recommended: ['แนะนำ', 'เช่น พี่เลี้ยงให้คำแนะนำดี ได้ทำงานจริง และเรียนรู้เทคโนโลยีใหม่'],
   not_recommended: ['ไม่แนะนำ', 'เช่น งานไม่ตรงกับสาขาที่เรียน หรือได้รับการดูแลไม่เพียงพอ'], unsure: ['ไม่แน่ใจ', 'เช่น ได้เรียนรู้งานจริง แต่การมอบหมายงานยังไม่สม่ำเสมอ จึงอยากให้ศึกษารายละเอียดเพิ่มเติม'] };
@@ -15,29 +16,37 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
   const document = root.ownerDocument, target = document.defaultView, { node, button, grid } = workspaceUi(document), location = kind === 'work-location';
   root.classList.add('coop-workspace', 'student-placement-workspace');
   if (!location) root.classList.add('student-recommendation-workspace');
-  root.replaceChildren(node('h3', location ? 'สถานที่ปฏิบัติงาน' : 'แนะนำสถานประกอบการ'), node('p', location ? 'บันทึกสถานที่จริงสำหรับการเดินทางและการนิเทศสหกิจศึกษา' : 'แบ่งปันประสบการณ์จากการปฏิบัติงานจริงเพื่อประกอบการตัดสินใจของรุ่นน้อง', 'coop-workspace-note'));
-  const context = node('section', undefined, 'section-card student-placement-context'), message = node('p'), retry = button('โหลดข้อมูลล่าสุด', () => reload()), view = node('section', undefined, 'student-placement-saved'), form = node('form', undefined, 'section-card student-placement-form');
+  const heading = node('h3', location ? 'สถานที่ปฏิบัติงาน' : 'แนะนำสถานประกอบการ');
+  if (location) {
+    const image = node('span', undefined, 'student-work-section-icon'); image.append(choiceIcon(document, 'location')); heading.prepend(image);
+    heading.id = 'studentWorkLocationHeading'; root.setAttribute('aria-labelledby', heading.id);
+  }
+  root.replaceChildren(heading, node('p', location ? 'ระบุสถานที่จริงสำหรับการเดินทางและการนิเทศสหกิจศึกษา' : 'แบ่งปันประสบการณ์จากการปฏิบัติงานจริงเพื่อประกอบการตัดสินใจของรุ่นน้อง', 'coop-workspace-note'));
+  const context = node('section', undefined, 'section-card student-placement-context'), message = node('p'), retry = button(location ? 'ลองโหลดอีกครั้ง' : 'โหลดข้อมูลล่าสุด', () => reload()), view = node('section', undefined, 'student-placement-saved'), form = node('form', undefined, 'section-card student-placement-form');
   const toolbar = node('div', undefined, 'student-placement-actions'), state = node('section', undefined, 'section-card student-placement-state');
   const stateIcon = node('span', undefined, 'student-placement-state-icon'), stateTitle = node('h3'), stateDescription = node('p'), stateActions = node('div', undefined, 'student-placement-actions');
   const requestAction = button('ไปที่คำร้องสหกิจศึกษา', () => onOpenRequest?.());
   stateIcon.append(choiceIcon(document, location ? 'location' : 'recommended'));
   state.append(stateIcon, stateTitle, stateDescription, stateActions);
   message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite'); state.setAttribute('aria-live', 'polite');
-  root.append(message, state, context, toolbar, view, form);
+  root.append(...(location ? [message,context,toolbar,form] : [message,state,context,toolbar,view,form]));
   let data = null, loaded = false, loading = false, saving = false, editing = true, serial = 0, session = null, dirty = false, clearConfirm = null, phase = 'idle';
   const live = () => !!session && session === getToken();
-  let address, maps, reason, counter, checkMessage, consent, example, exampleText, saveHint; const radios = [];
+  let addressEditor, maps, mapSearch, savedMap, linkButton, reason, counter, checkMessage, consent, example, exampleText, saveHint, locationBaseline; const radios = [];
+  const changed = () => { dirty = location ? JSON.stringify({address:addressEditor.signature(),maps:maps.value.trim()}) !== locationBaseline : JSON.stringify(values()) !== JSON.stringify(baseline()); controls(); };
   if (location) {
-    const label = node('label', 'ที่อยู่สถานที่ปฏิบัติงานเพิ่มเติม (ไม่บังคับ)'); address = node('textarea'); address.name = 'address'; address.maxLength = 2000; address.rows = 4; address.placeholder = 'เลขที่ อาคาร ชั้น ห้อง หรือรายละเอียดเพิ่มเติมสำหรับการเดินทาง'; label.append(address);
+    const addressRoot = node('section'); addressEditor = mountWorkLocationAddress({root:addressRoot,onChange:changed});
     const mapLabel = node('label', 'ลิงก์ Google Maps *'); maps = node('input'); maps.type = 'url'; maps.name = 'google_maps_url'; maps.required = true; maps.maxLength = 2048; maps.placeholder = 'https://maps.app.goo.gl/...'; mapLabel.append(maps);
     checkMessage = node('p'); checkMessage.setAttribute('role', 'status');
-    const openGoogle = node('a', 'เปิด Google Maps เพื่อค้นหาสถานที่', 'teacher-button'); openGoogle.href = 'https://www.google.com/maps'; openGoogle.target = '_blank'; openGoogle.rel = 'noopener noreferrer';
+    mapSearch = button('ค้นหาบน Google Maps', () => { const text = addressEditor.values().address; if (text) target.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer'); });
+    const mapIcon = node('i'); mapIcon.className = 'fa-solid fa-map-location-dot'; mapIcon.setAttribute('aria-hidden','true'); mapSearch.prepend(mapIcon);
+    savedMap = node('a','เปิดแผนที่จากลิงก์ที่บันทึกไว้','teacher-button'); savedMap.target = '_blank'; savedMap.rel = 'noopener noreferrer'; savedMap.hidden = true;
     const mapActions = node('div', undefined, 'student-placement-actions');
-    mapActions.append(openGoogle, button('ตรวจสอบรูปแบบลิงก์', () => { const url = safeMapsUrl(maps.value.trim()); checkMessage.replaceChildren(node('span', url ? 'รูปแบบลิงก์รองรับ ยังไม่ได้ยืนยันสถานที่จริง กรุณาเปิดตรวจสอบด้วยตนเอง ' : 'กรุณากรอก HTTPS Google Maps Link ที่รองรับ')); if (url) { const a = node('a', 'เปิดสถานที่จากลิงก์ที่กรอก'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; checkMessage.append(a); } }));
+    mapActions.append(mapSearch, savedMap, button('ตรวจสอบรูปแบบลิงก์', () => { const url = safeMapsUrl(maps.value.trim()); checkMessage.replaceChildren(node('span', url ? 'รูปแบบลิงก์รองรับ ยังไม่ได้ยืนยันสถานที่จริง กรุณาเปิดตรวจสอบด้วยตนเอง ' : 'กรุณากรอก HTTPS Google Maps Link ที่รองรับ')); if (url) { const a = node('a', 'เปิดสถานที่จากลิงก์ที่กรอก'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; checkMessage.append(a); } }));
     const instructions = node('aside', undefined, 'student-placement-notice'), steps = node('ol');
     for (const text of ['เปิด Google Maps และค้นหาสถานที่ปฏิบัติงาน', 'กดแชร์และคัดลอกลิงก์สถานที่', 'นำลิงก์มาวางในช่องที่กำหนด', 'บันทึกข้อมูล']) steps.append(node('li', text));
     instructions.append(node('h4', 'วิธีเพิ่มสถานที่ปฏิบัติงาน'), steps);
-    form.append(label, mapLabel, mapActions, checkMessage, instructions);
+    form.append(addressRoot, node('h4','Google Maps'), mapLabel, mapActions, checkMessage, instructions);
   } else {
     const fieldset = node('fieldset', undefined, 'student-recommendation-choices'); fieldset.append(node('legend', 'คุณจะแนะนำสถานประกอบการนี้ให้รุ่นน้องหรือไม่?'));
     for (const [value, [label]] of Object.entries(choices)) {
@@ -59,11 +68,11 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
   if (!location) { saveHint = node('p',undefined,'coop-workspace-note student-recommendation-save-hint'); saveHint.id = 'studentRecommendationSaveHint'; save.setAttribute('aria-describedby',saveHint.id); actions.append(saveHint); }
   actions.append(cancel, save); form.append(actions);
   function stored() { return location ? data?.location : data?.recommendation; }
-  function values() { return location ? { address: address.value.trim(), google_maps_url: maps.value.trim() } : { recommendation: radios.find(r => r.input.checked)?.input.value || '', reason: reason.value.replace(/^[\p{White_Space}\uFEFF]+|[\p{White_Space}\uFEFF]+$/gu,''), publication_consent: consent.checked }; }
+  function values() { return location ? { ...addressEditor.values(), google_maps_url: maps.value.trim() } : { recommendation: radios.find(r => r.input.checked)?.input.value || '', reason: reason.value.replace(/^[\p{White_Space}\uFEFF]+|[\p{White_Space}\uFEFF]+$/gu,''), publication_consent: consent.checked }; }
   function baseline() { const row = stored(); return location ? { address: row?.address || '', google_maps_url: row?.google_maps_url || '' } : { recommendation: row?.recommendation || '', reason: row?.reason || '', publication_consent: row?.publication_consent === true }; }
-  function restore() { const row = baseline(); if (location) { address.value = row.address; maps.value = row.google_maps_url; checkMessage.textContent = ''; } else { for (const r of radios) r.input.checked = r.input.value === row.recommendation; reason.value = row.reason; consent.checked = row.publication_consent; } dirty = false; controls(); }
+  function restore() { const row = baseline(); if (location) { addressEditor.restore(stored()); maps.value = row.google_maps_url; maps.setCustomValidity(''); checkMessage.textContent = ''; locationBaseline = JSON.stringify({address:addressEditor.signature(),maps:maps.value.trim()}); } else { for (const r of radios) r.input.checked = r.input.value === row.recommendation; reason.value = row.reason; consent.checked = row.publication_consent; } dirty = false; controls(); }
   function controls() {
-    const enabled = loaded && live() && !!data?.can_save && !loading && !saving;
+    const enabled = loaded && live() && !!data?.can_save && !loading && !saving && (!location || ['ready','validation'].includes(phase));
     for (const input of form.querySelectorAll('input,textarea,button')) input.disabled = location ? !enabled : !getToken() || loading || saving || phase === 'unauthorized';
     if (!location) {
       const length = [...reason.value].length; counter.textContent = `${length}/2000`; counter.dataset.invalid = String(length > 2000); reason.setCustomValidity(length > 2000 ? 'เหตุผลต้องไม่เกิน 2,000 ตัวอักษร' : !values().reason ? 'กรุณาระบุเหตุผลที่ไม่ใช่ช่องว่าง' : /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(reason.value) ? 'เหตุผลมีอักขระควบคุมที่ไม่รองรับ' : '');
@@ -77,22 +86,28 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
     }
     save.disabled = !enabled || !dirty; cancel.disabled = loading || saving || !loaded; retry.disabled = loading || saving;
     if (!location) { save.disabled ||= ['error','unauthorized'].includes(phase); cancel.disabled = loading || saving || !dirty; }
-    save.textContent = saving ? 'กำลังบันทึก...' : location ? 'บันทึกข้อมูล' : 'บันทึกความคิดเห็น';
+    if (location) {
+      addressEditor.setDisabled(!enabled); mapSearch.disabled = !live() || loading || saving || !addressEditor.values().address;
+      if (linkButton) linkButton.disabled = !data?.can_link || dirty || loading || saving || !live() || phase !== 'ready';
+      const icon = node('i'); icon.className = 'fa-solid fa-floppy-disk'; icon.setAttribute('aria-hidden','true'); save.replaceChildren(icon,node('span',saving?'กำลังบันทึก...':'บันทึกสถานที่ปฏิบัติงาน'));
+    } else save.textContent = saving ? 'กำลังบันทึก...' : 'บันทึกความคิดเห็น';
     form.setAttribute('aria-busy', String(saving)); root.setAttribute('aria-busy', String(loading));
   }
   function draw() {
+    if (location) { drawLocation(); return; }
     context.replaceChildren(); view.replaceChildren();
     const pending = phase === 'idle' || loading, failed = ['error', 'unauthorized'].includes(phase), available = !pending && !failed;
     const eligible = available && !!data?.can_save, hasPlacement = available && !!data?.placement;
-    context.hidden = !hasPlacement; view.hidden = !available || !stored(); toolbar.hidden = !available || (!eligible && !stored());
+    context.hidden = !hasPlacement; view.hidden = !available || !stored(); toolbar.hidden = location ? phase !== 'conflict' : !available || (!eligible && !stored());
     if (!location) { toolbar.hidden = !failed; toolbar.replaceChildren(retry); }
     state.hidden = !location || (available && eligible);
     if (!state.hidden) {
       state.dataset.state = pending ? 'loading' : failed ? phase : 'empty';
       stateTitle.textContent = pending ? 'กำลังโหลดข้อมูล...' : failed ? phase === 'unauthorized' ? 'ไม่สามารถเข้าถึงข้อมูลได้' : 'โหลดข้อมูลไม่สำเร็จ' : 'ยังไม่มีรอบสหกิจศึกษาที่เข้าเงื่อนไข';
       stateDescription.textContent = pending ? 'กรุณารอสักครู่' : failed ? 'กรุณาลองโหลดข้อมูลใหม่ หากสิทธิ์หมดอายุให้เข้าสู่ระบบอีกครั้ง' : (location ? 'คุณจะสามารถบันทึกสถานที่ปฏิบัติงานได้เมื่อมีรอบสหกิจศึกษาที่ผ่านการอนุมัติและตรงตามเงื่อนไขของระบบ' : 'คุณจะสามารถแบ่งปันความคิดเห็นเกี่ยวกับสถานประกอบการได้เมื่อมีรอบสหกิจศึกษาที่ตรงตามเงื่อนไขและเริ่มปฏิบัติงานจริงตามที่ระบบกำหนด') + (data?.message ? `\n${data.message}` : '');
-      stateActions.hidden = pending; stateActions.replaceChildren(retry);
-      if (!failed) stateActions.append(requestAction);
+      stateActions.hidden = pending; stateActions.replaceChildren();
+      if (failed) stateActions.append(retry);
+      else stateActions.append(requestAction);
     } else toolbar.replaceChildren(retry);
     if (hasPlacement) { const p = data.placement; context.append(node('h4', 'ข้อมูลสถานประกอบการและรอบสหกิจศึกษา')); grid(context, [['สถานประกอบการตามคำร้อง', p.company_name], ['ตำแหน่งงาน', p.job_title], ['รอบสหกิจศึกษา (ปี / ภาคเรียน)', p.academic_year ? `${p.academic_year} / ${p.semester}` : null], ['สถานะ', coopStatuses[p.status]], ['ช่วงฝึกงาน', `${p.work_start_date || 'ไม่ระบุ'} – ${p.work_end_date || 'ไม่ระบุ'}`], ...(location ? [['จังหวัด', p.company_province], ['ที่อยู่ตามคำร้อง', p.company_address]] : [])]); }
     if (stored() && !editing) {
@@ -109,6 +124,32 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
       }});
     }); withdraw.disabled=saving||loading;view.append(withdraw); }
     form.hidden = location && (!eligible || (!!stored() && !editing)); controls();
+  }
+  function drawLocation() {
+    state.hidden = true; form.hidden = false; view.hidden = true; context.hidden = false; context.replaceChildren(); linkButton = null;
+    const preliminary = data?.location_mode !== 'linked';
+    context.append(node('span',preliminary?'ข้อมูลสถานที่ปฏิบัติงานเบื้องต้น':'ข้อมูลสถานที่ปฏิบัติงานที่ผูกกับรอบสหกิจศึกษา','work-location-status'));
+    if (!preliminary && data?.preliminary_location) context.append(node('p','รอบนี้มีสถานที่บันทึกไว้แล้ว ข้อมูลเบื้องต้นยังเก็บแยกไว้และไม่ได้นำมาเขียนทับ','coop-workspace-note'));
+    if (data?.placement) {
+      const p = data.placement; grid(context,[['สถานประกอบการตามคำร้อง',p.company_name],['ตำแหน่งงาน',p.job_title],['รอบสหกิจศึกษา (ปี / ภาคเรียน)',p.academic_year?`${p.academic_year} / ${p.semester}`:null],['ช่วงปฏิบัติงาน',`${p.work_start_date||'ไม่ระบุ'} – ${p.work_end_date||'ไม่ระบุ'}`]]);
+      if (preliminary) {
+        context.append(node('p','ข้อมูลเบื้องต้นยังไม่ใช่สถานที่ของรอบนี้ บันทึกก่อนแล้วกดยืนยันการเชื่อมข้อมูล','coop-workspace-note'));
+        linkButton = button('ยืนยันเชื่อมสถานที่กับบริษัทและรอบนี้', linkLocation); context.append(linkButton);
+      }
+    } else if (data?.message) context.append(node('p',`${data.message} · สามารถบันทึกข้อมูลเบื้องต้นได้โดยยังไม่ผูกรอบ`,'coop-workspace-note'));
+    toolbar.hidden = !['error','unauthorized','conflict'].includes(phase); toolbar.replaceChildren(retry);
+    const url = safeMapsUrl(stored()?.google_maps_url); savedMap.hidden = !url; if (url) savedMap.href = url; else savedMap.removeAttribute('href');
+    controls();
+  }
+  function linkLocation() {
+    if (!data?.can_link || dirty || loading || saving || clearConfirm) return;
+    const p = data.placement;
+    clearConfirm = showConfirmModal({title:'ยืนยันเชื่อมข้อมูลสถานที่?',message:`สถานประกอบการ: ${p.company_name}\nตำแหน่ง: ${p.job_title||'ไม่ระบุ'}\nปี/ภาคเรียน: ${p.academic_year||'ไม่ระบุ'} / ${p.semester||'ไม่ระบุ'}\nช่วงปฏิบัติงาน: ${p.work_start_date||'ไม่ระบุ'} – ${p.work_end_date||'ไม่ระบุ'}\nข้อมูลเบื้องต้นจะผูกกับคำร้องนี้ โดยไม่เขียนทับสถานที่ของรอบอื่น`,
+      onClose:()=>{clearConfirm=null;},onConfirm:async()=>{
+        const ticket = ++serial; saving = true; controls();
+        try { const result = await request('/api/student-coop/work-location/link',{method:'POST',body:{request_id:p.id,version:data.version}}); if(!live()||ticket!==serial)return; data=result;phase='ready';restore();draw();showToast('เชื่อมข้อมูลสถานที่กับรอบสหกิจศึกษาแล้ว','success'); }
+        catch(error){if(ticket===serial)failure(error);throw error;} finally{if(ticket===serial){saving=false;draw();}}
+      }});
   }
   function failure(error) {
     if (session !== getToken()) { reset(); return; }
@@ -135,13 +176,15 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
     if (!dirty) return load({ force: true });
     clearConfirm = showConfirmModal({ title: 'โหลดข้อมูลล่าสุด?', message: 'ร่างที่ยังไม่ได้บันทึกจะถูกแทนที่ด้วยข้อมูลล่าสุด', onConfirm: () => load({ force: true }), onClose: () => { clearConfirm = null; } });
   }
-  form.addEventListener('input', () => { dirty = JSON.stringify(values()) !== JSON.stringify(baseline()); controls(); });
-  form.addEventListener('change', () => { dirty = JSON.stringify(values()) !== JSON.stringify(baseline()); controls(); });
+  form.addEventListener('input', event => { if (location && event.target === maps) maps.setCustomValidity(''); if (!location || event.target === maps) changed(); });
+  form.addEventListener('change', event => { if (!location || event.target === maps) changed(); });
   form.addEventListener('submit', async event => {
     event.preventDefault(); controls(); if (saving || !data?.can_save || !dirty || !live()) return;
     if (!location && (!loaded || loading || ['error','unauthorized'].includes(phase))) return;
+    if (location && (!loaded || loading || !['ready','validation'].includes(phase))) return;
+    if (location) { maps.setCustomValidity(safeMapsUrl(maps.value.trim())?'':'กรุณาระบุ HTTPS Google Maps Link ที่รองรับ'); if (!addressEditor.validate()) return; }
     if (!form.reportValidity()) { phase = 'validation'; message.textContent = 'กรุณาตรวจสอบข้อมูลในช่องที่ระบุ'; message.setAttribute('role', 'alert'); return; }
-    const ticket = ++serial, body = { ...values(), request_id: data.placement.id, version: data.version };
+    const ticket = ++serial, body = { ...values(), request_id: location ? stored()?.coop_request_id || null : data.placement.id, version: data.version };
     saving = true; controls(); message.textContent = 'กำลังบันทึก...';
     try {
       const result = await request(`/api/student-coop/${kind}`, { method: 'PUT', body }); if (!live() || ticket !== serial) return;
@@ -149,7 +192,7 @@ export function mountStudentPlacementWorkspace({ root, kind, request, getToken, 
     } catch (e) { if (ticket === serial) failure(e); }
     finally { if (ticket === serial) { saving = false; controls(); } }
   });
-  function reset() { ++serial; session = null; loaded = loading = saving = dirty = false; data = null; phase = 'idle'; editing = true; clearConfirm?.(); clearConfirm = null; message.textContent = ''; form.reset(); if (location) checkMessage.replaceChildren(); draw(); }
+  function reset() { ++serial; session = null; loaded = loading = saving = dirty = false; data = null; phase = 'idle'; editing = true; clearConfirm?.(); clearConfirm = null; message.textContent = ''; form.reset(); if (location) restore(); draw(); }
   target.addEventListener('beforeunload', event => { if (dirty || saving) { event.preventDefault(); event.returnValue = ''; } });
   draw();
   return { load, reset, hasChanges: () => dirty, isBusy: () => loading || saving, isSaving: () => saving };

@@ -6,6 +6,7 @@ const checks = {
     work_locations_address_check: 'address IS NULL OR char_length(address) <= 2000',
     work_locations_url_check: 'char_length(google_maps_url) > 0 AND char_length(google_maps_url) <= 2048',
     work_locations_https_check: "google_maps_url LIKE 'https://%'",
+    work_locations_components_check: "address_components IS NULL OR (jsonb_typeof(address_components)='object' AND pg_column_size(address_components)<=16384)",
   },
   company_recommendations: {
     recommendations_version_check: 'version > 0',
@@ -23,6 +24,7 @@ const checks = {
 const references = [
   ['job_posting_reviews','super_admin_id','super_admins'],
   ['coop_work_locations','coop_request_id','coop_requests'],
+  ['coop_work_locations','student_id','students'],
   ['company_recommendations','coop_request_id','coop_requests'],
   ['company_recommendations','company_id','companies'],
   ['company_recommendation_reviews','recommendation_id','company_recommendations'],
@@ -32,6 +34,8 @@ const references = [
 const indexes = [
   {table_name:'job_posting_reviews',name:'job_reviews_super_admin_idx',fields:['super_admin_id'],predicate:'super_admin_id IS NOT NULL',unique:false},
   {table_name:'coop_work_locations',name:'work_locations_request_key',fields:['coop_request_id'],predicate:null,unique:true},
+  {table_name:'coop_work_locations',name:'work_locations_preliminary_student_key',fields:['student_id'],predicate:'coop_request_id IS NULL',unique:true},
+  {table_name:'coop_requests',name:'coop_requests_id_student_key',fields:['id','student_id'],predicate:null,unique:true},
   {table_name:'company_recommendations',name:'recommendations_request_key',fields:['coop_request_id'],predicate:null,unique:true},
   {table_name:'company_recommendations',name:'recommendations_company_state_idx',fields:['company_id','moderation_status','updated_at','id'],predicate:null,unique:false},
   {table_name:'company_recommendation_reviews',name:'recommendation_reviews_revision_key',fields:['recommendation_id','revision'],predicate:null,unique:true},

@@ -1,3 +1,5 @@
+import { teacherIcon } from './teacherUi.js';
+
 // Explicit presentation states come from the existing workflow's request result.
 // This helper never fetches, changes a filter, or replaces a mounted list/form.
 export function createTeacherListPresentation({ document, list, message, onRetry, emptyTitle, emptyDescription, picker }) {
@@ -12,8 +14,17 @@ export function createTeacherListPresentation({ document, list, message, onRetry
   action.addEventListener('click', () => { if (!action.hidden) onRetry(); });
   root.append(icon, title, description, action); list.before(root);
 
-  function setState(state, { count = 0, filtered = false, pageable = false, retry = true } = {}) {
+  function setState(state, { count = 0, filtered = false, pageable = false, retry = true, emptyLabel, emptyDetails, emptyIcon } = {}) {
     const empty = state === 'ready' && count === 0;
+    if (path.parentNode !== icon) icon.replaceChildren(path);
+    icon.setAttribute('viewBox', '0 0 48 48');
+    // Teacher table states belong inside the table; card/other-role states keep their original placement.
+    const table = list.querySelector('.teacher-data-table');
+    if (document.body.dataset.workflowRole === 'teacher' && table && (empty || state !== 'ready')) {
+      let cell = table.querySelector('.teacher-table-state');
+      if (!cell) { const row = document.createElement('tr'); cell = document.createElement('td'); cell.className = 'teacher-table-state'; cell.colSpan = table.querySelectorAll('thead th').length; row.append(cell); table.querySelector('tbody').append(row); }
+      cell.append(root);
+    } else list.before(root);
     root.hidden = state === 'ready' && !empty;
     root.dataset.state = empty ? (filtered ? 'filtered' : 'empty') : state;
     if (pagination) pagination.hidden = state !== 'ready' || !count || !pageable;
@@ -30,8 +41,9 @@ export function createTeacherListPresentation({ document, list, message, onRetry
       action.textContent = 'ลองโหลดอีกครั้ง';
     } else if (empty) {
       path.setAttribute('d', filtered ? 'M21 34a13 13 0 1 0 0-26 13 13 0 0 0 0 26ZM31 31l10 10M16 21h10' : 'M14 6h14l9 9v27H11V6h3ZM28 6v10h9M18 24h12M18 31h8');
-      title.textContent = filtered ? 'ไม่พบรายการตามเงื่อนไขที่เลือก' : emptyTitle;
-      description.textContent = filtered ? 'ลองปรับคำค้นหาหรือตัวกรองเพื่อดูรายการเพิ่มเติม' : emptyDescription;
+      title.textContent = emptyLabel || (filtered ? 'ไม่พบรายการตามเงื่อนไขที่เลือก' : emptyTitle);
+      description.textContent = emptyDetails || (filtered ? 'ลองปรับคำค้นหาหรือตัวกรองเพื่อดูรายการเพิ่มเติม' : emptyDescription);
+      if (emptyIcon) { icon.setAttribute('viewBox', '0 0 24 24'); icon.replaceChildren(...teacherIcon(document, emptyIcon).childNodes); }
     }
   }
   setState('loading');

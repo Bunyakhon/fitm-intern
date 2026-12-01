@@ -1,16 +1,17 @@
 import '../styles/teacher_list_view.css';
 
 // UI-only preferences. Never use the role/session adapter or persist row data.
-export function mountTeacherListView({ document, summary, menu, label, onChange, onSort, onPageSize }) {
+export function mountTeacherListView({ document, summary, menu, label, onChange, onSort, onPageSize, defaultView = 'card' }) {
   if (!summary) return { get view() { return 'card'; }, get sort() { return 'year_desc'; }, get pageSize() { return 10; }, setBusy() {} };
   const key = `fitm.teacher.list-view.${menu}`;
   const sortKey = `fitm.teacher.list-sort.${menu}`;
   const sizeKey = `fitm.teacher.list-page-size.${menu}`;
-  let preferenceStorage = null, view = 'card';
+  let preferenceStorage = null, view = defaultView;
   let sort = 'year_desc', pageSize = 10, busy = true, restoreControlFocus = null;
   try {
     preferenceStorage = document.defaultView?.localStorage;
-    if (preferenceStorage?.getItem(key) === 'table') view = 'table';
+    const saved = preferenceStorage?.getItem(key);
+    if (['card', 'table'].includes(saved)) view = saved;
   } catch { preferenceStorage = null; }
   try {
     const saved = preferenceStorage?.getItem(sortKey);
@@ -70,7 +71,7 @@ export function mountTeacherListView({ document, summary, menu, label, onChange,
     const caption = document.createElement('span'); caption.textContent = text; button.append(icon, caption);
     button.addEventListener('click', () => {
       if (button.disabled || view === value) return;
-      // Storage unavailable: initial/reloaded view is Card; switching can still
+      // Storage unavailable: use the caller's default; switching can still
       // work in memory for this page without touching auth storage.
       try { preferenceStorage?.setItem(key, value); }
       catch { preferenceStorage = null; }
@@ -103,9 +104,15 @@ export function academicPeriodText(row) {
 }
 
 export function studentIdentity(document, name, code) {
-  const root = document.createElement('div'); root.className = 'teacher-table-student';
+  const teacher = document.body.dataset.workflowRole === 'teacher';
+  const root = document.createElement(teacher ? 'span' : 'div'); root.className = 'teacher-table-student';
   const fullName = document.createElement('strong'), studentCode = document.createElement('span');
-  fullName.textContent = name; studentCode.textContent = code || 'ไม่ระบุรหัส'; root.append(fullName, studentCode); return root;
+  fullName.textContent = name; studentCode.textContent = code || 'ไม่ระบุรหัส';
+  if (teacher) {
+    const avatar = document.createElement('span'); avatar.className = 'teacher-table-avatar'; avatar.setAttribute('aria-hidden', 'true'); avatar.textContent = [...(name || 'น')][0];
+    const text = document.createElement('span'); text.className = 'teacher-table-identity'; text.append(fullName, studentCode); root.append(avatar, text);
+  } else root.append(fullName, studentCode);
+  return root;
 }
 
 export function createTeacherTable(document, container, caption, headers) {

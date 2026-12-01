@@ -7,6 +7,16 @@ const { ADMIN_LOCK } = require('./superAdmin.service');
 const ACTIVE = ['scheduled', 'rescheduled'];
 const studentFields = ['id','student_id','first_name','last_name','major','coop_advisor_teacher_id'];
 const teacherFields = ['id','academic_title','first_name','last_name'];
+function topicDocumentName(value) {
+  let original = typeof value === 'string' ? value : '';
+  // Match project/profile multipart handling: explicit Unicode is already decoded.
+  // Fatal decoding preserves real Latin-1 names and prevents replacement characters.
+  if ([...original].every(character => character.codePointAt(0) <= 255)) {
+    try { original = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(original, 'latin1')); }
+    catch { /* Preserve the original when these are not valid UTF-8 bytes. */ }
+  }
+  return original.replaceAll('\\', '/').split('/').pop().replace(/[\x00-\x1f\x7f]/g, '').slice(0,255) || 'CO-09.pdf';
+}
 function createCoopTopicExamService(models, { storage = createTopicDocumentStorage() } = {}) {
   const { sequelize, Student, Teacher, CoopProject, CoopTopicDocument: Document, CoopTopicExam: Exam, CoopTopicExamCommitteeMember: Member, CoopTopicExamHistory: History } = models;
   async function tx(work, managerContext) {
@@ -40,7 +50,7 @@ function createCoopTopicExamService(models, { storage = createTopicDocumentStora
   const documentDTO = row => row ? {
     id: row.id, version: row.version, document_url: row.document_url, review_status: row.review_status,
     review_reason: row.review_reason, reviewed_at: row.reviewed_at,
-    file: row.storage_path ? { original_name: row.original_name, file_size: Number(row.file_size), mime_type: row.mime_type, uploaded_at: row.uploaded_at } : null,
+    file: row.storage_path ? { original_name: topicDocumentName(row.original_name), file_size: Number(row.file_size), mime_type: row.mime_type, uploaded_at: row.uploaded_at } : null,
   } : { version: 0, document_url: '', review_status: 'missing', review_reason: '', reviewed_at: null, file: null };
   async function examDTO(row, transaction, history = false) {
     if (!row) return { version: 0, status: 'unscheduled', committee: [] };
@@ -72,7 +82,7 @@ function createCoopTopicExamService(models, { storage = createTopicDocumentStora
       if (file) {
         changes.storage_path = await storage.write(studentId, file.buffer);
         // Avoid user-supplied path components in displayed/downloaded filenames.
-        changes.original_name = file.originalname.replaceAll('\\', '/').split('/').pop().replace(/[\x00-\x1f\x7f]/g, '').slice(0,255) || 'CO-09.pdf';
+        changes.original_name = topicDocumentName(file.originalname);
         Object.assign(changes, { file_size: file.buffer.length, mime_type: 'application/pdf', uploaded_at: new Date() });
       } else changes.document_url = url;
       changes.review_status = (file || row?.storage_path || url) ? 'pending' : 'missing';
@@ -147,7 +157,7 @@ function createCoopTopicExamService(models, { storage = createTopicDocumentStora
     await owner(studentId);
     const row = await Document.findOne({ where: { student_id: studentId } });
     if (!row?.storage_path) r.fail('ไม่พบไฟล์ CO-09', 404);
-    return { buffer: await storage.read(studentId, row.storage_path), name: row.original_name };
+    return { buffer: await storage.read(studentId, row.storage_path), name: topicDocumentName(row.original_name) };
   }
   return { detail, list, directory, saveDocument, review, saveSchedule, file };
 }

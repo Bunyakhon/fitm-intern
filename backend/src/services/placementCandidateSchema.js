@@ -5,13 +5,8 @@ const { fail } = require('./studentPlacementAccess');
 const DEFINITIONS = Object.freeze({
   work_location: {
     table: 'coop_work_locations', code: 'WORK_LOCATION_SCHEMA_NOT_READY',
-    columns: { id: ['uuid', true], coop_request_id: ['uuid', true], address: ['text', false], google_maps_url: ['text', true], version: ['integer', true], created_at: ['timestamp with time zone', true], updated_at: ['timestamp with time zone', true] },
-    checks: {
-      work_locations_version_check: '(version > 0)',
-      work_locations_address_check: '((address IS NULL) OR (char_length(address) <= 2000))',
-      work_locations_url_check: '((char_length(google_maps_url) > 0) AND (char_length(google_maps_url) <= 2048))',
-      work_locations_https_check: "(google_maps_url ~~ 'https://%'::text)",
-    },
+    columns: { id: ['uuid', true], student_id: ['uuid', true], coop_request_id: ['uuid', false], address: ['text', false], address_components: ['jsonb', false], google_maps_url: ['text', true], version: ['integer', true], created_at: ['timestamp with time zone', true], updated_at: ['timestamp with time zone', true] },
+    checks: require('../models/placement.schema').checks.coop_work_locations,
   },
   recommendation: {
     table: 'company_recommendations', code: 'RECOMMENDATION_SCHEMA_NOT_READY',
@@ -24,6 +19,7 @@ const DEFINITIONS = Object.freeze({
   },
 });
 async function schemaReady(m, kind, transaction) {
+  if (kind === 'work_location') return require('./workLocationSchema').workLocationReady(m, transaction, DEFINITIONS.work_location);
   const spec = DEFINITIONS[kind];
   if (!spec) throw Error('Unknown placement schema candidate');
   const select = (sql, bind = {}) => m.sequelize.query(sql, { bind, type: QueryTypes.SELECT, transaction });

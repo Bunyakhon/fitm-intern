@@ -5,6 +5,7 @@ import { showToast, showConfirmModal, setButtonLoading } from "../ui/feedback.js
 import { profileMessage, profileFieldError, clearProfileFieldError, clearProfileErrors, notifyProfileChange } from "./studentProfileFeedback.js";
 import { mountProfileBirthCalendar } from "./studentProfileBirthCalendar.js";
 import { mountProfileAddressSearch } from "./studentProfileAddress.js";
+import { PROFILE_INPUTS } from "./studentProfileDraft.js";
 
 // Presentation choices only: keep API values, draft normalization and PDF rules intact.
 const profileChoices = {
@@ -15,6 +16,8 @@ const profileChoices = {
 };
 const genderLabel = value => ({ male: "ชาย", female: "หญิง", ชาย: "ชาย", หญิง: "หญิง", ไม่ประสงค์ระบุ: "ไม่ระบุ", ไม่ระบุ: "ไม่ระบุ", unspecified: "ไม่ระบุ", other: "อื่น ๆ" })[String(value).toLowerCase()] || "ค่าเดิมที่บันทึก";
 const englishGenderLabel = value => ({ ชาย: "Male", หญิง: "Female", ไม่ระบุ: "Unspecified", "อื่น ๆ": "Other" })[genderLabel(value)] || "Existing value";
+const englishTitles = new Map([["นาย", "Mr."], ["นางสาว", "Miss"], ["นาง", "Mrs."]]);
+const thaiTitles = new Map([...englishTitles].map(([thai, english]) => [english, thai]));
 
 const mounted = new WeakMap();
 const profileKinds = ["personal", "family", "contacts", "basics", "household", "emergency", "legacyAddresses"];
@@ -26,7 +29,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
   if (!root) return null;
   if (mounted.has(root)) return mounted.get(root);
   const entries = new Map(), uploads = new Map(), lists = new Map();
-  let titleInput, titleHelp, englishGender, thaiIdentity, renderedPrefix;
+  let titleInput, titleHelp, englishGender, thaiIdentity;
   let snapshot = null, busy = false, serial = 0, savingProfile = false, saveFailed = false, legacyConflict = false;
   const node = (tag, text, className) => { const element = document.createElement(tag); if (text !== undefined) element.textContent = text; if (className) element.className = className; return element; };
   const button = (label, action, className = "btn-secondary") => { const element = node("button", label, className); element.type = "button"; element.addEventListener("click", action); return element; };
@@ -55,8 +58,8 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     for (const [key, input] of entry.inputs) entry.draft.values[key] = input.value;
     if (entry === thaiIdentity) syncEnglishGender();
   }
-  // Format explicit structured fields only. Never infer one address from the
-  // other or parse legacy free text. Keep unmatched legacy text in its draft.
+  // Format structured fields without parsing legacy free text. Copying between
+  // addresses requires an explicit, independent checkbox selection.
   const addressPart = value => value == null ? "" : String(value).trim().replace(/\s+/gu, " ");
   function fullCurrentAddress(values, legacyFormat = false) {
     const bangkok = addressPart(values.province).replace(/^(?:จังหวัด\s*|จ\.\s*)/u, "") === "กรุงเทพมหานคร";
@@ -68,7 +71,67 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
         return value ? (alreadyPrefixed ? "" : prefix) + value : "";
       }).filter(Boolean).join(" ");
   }
-  let currentPreview, registeredPreview, currentAddressHelp, registeredAddressHelp, registeredLegacyDetails, registeredLegacyText, lastGeneratedAddress, rebasingCurrentAddress = false;
+  let currentPreview, registeredPreview, currentAddressHelp, registeredAddressHelp, registeredLegacyDetails, registeredLegacyText, lastGeneratedAddress, lastCurrentAddressParts, copiedCurrentAddress = false, rebasingCurrentAddress = false;
+  const addressCopies = new Map();
+  function registeredAddressSource() {
+    const address = entries.get("address-registered"), text = entries.get("address-text-registered");
+    if (address) capture(address);
+    if (text) capture(text);
+    const values = address?.draft.values || {};
+    return { values, text: fullCurrentAddress(values) || String(text?.draft.values.hometown_address ?? "").trim() };
+  }
+  function makeAddressCopy({ key, targets, before }) {
+    const wrapper = node("div", undefined, "profile-address-copy");
+    const label = node("label", undefined, "profile-address-copy-control");
+    const checkbox = node("input"); checkbox.type = "checkbox"; checkbox.id = "profileAddressCopy-" + key; checkbox.disabled = true;
+    const icon = node("i", undefined, "fa-regular fa-copy"); icon.setAttribute("aria-hidden", "true");
+    label.htmlFor = checkbox.id;
+    label.append(checkbox, icon, node("span", "ใช้ที่อยู่เดียวกับที่อยู่ตามทะเบียนบ้าน"));
+    const help = node("p", "กรุณากรอกที่อยู่ตามทะเบียนบ้านก่อน", "profile-address-copy-help");
+    help.id = checkbox.id + "-help"; help.setAttribute("role", "status"); help.setAttribute("aria-live", "polite");
+    checkbox.setAttribute("aria-describedby", help.id);
+    const controls = targets.flatMap(({ entry, fields }) => fields.flatMap(field => {
+      const input = entry.inputs.get(field), mirror = document.getElementById(PROFILE_INPUTS[field]);
+      return [input, mirror].filter(Boolean).map(control => ({ control, entry, readOnly: control.readOnly }));
+    }));
+    wrapper.append(label, help); before.before(wrapper);
+    const copy = { checkbox, help, targets, controls };
+    addressCopies.set(key, copy);
+    checkbox.addEventListener("change", () => {
+      if (key === "current" && checkbox.checked) copiedCurrentAddress = true;
+      syncCurrentAddress(); syncLegacyProfile(); notifyProfileChange(document, "edit");
+    });
+    return copy;
+  }
+  function syncAddressCopies(source) {
+    if (rebasingCurrentAddress) return;
+    for (const copy of addressCopies.values()) {
+      const refresh = new Set();
+      const selected = copy.checkbox.checked;
+      copy.checkbox.disabled = !snapshot || !source.text && !selected;
+      copy.help.textContent = selected ? source.text ? "ใช้ที่อยู่ตามทะเบียนบ้านแล้ว" : "กรุณากรอกที่อยู่ตามทะเบียนบ้าน · คงค่าที่คัดลอกไว้"
+        : source.text ? "" : "กรุณากรอกที่อยู่ตามทะเบียนบ้านก่อน";
+      copy.help.hidden = !copy.help.textContent;
+      for (const { entry, fields } of copy.targets) {
+        let changed = false;
+        if (selected && source.text) for (const field of fields) {
+          const value = entry.addressType ? source.values[field] ?? "" : source.text;
+          const input = entry.inputs.get(field);
+          if (input.value === String(value)) continue;
+          input.value = value; entry.draft.values[field] = value;
+          clearProfileFieldError(input); clearProfileFieldError(entry.addressSearch?.control(field)); changed = true;
+        }
+        if (changed) { refresh.add(entry); status(entry.message, entry.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "ไม่มีข้อมูลที่เปลี่ยนแปลง", "info"); }
+      }
+      for (const { control, entry, readOnly } of copy.controls) {
+        const disabled = !snapshot || !!entry.deleted || selected && control.tagName !== "TEXTAREA";
+        if (control.disabled !== disabled) refresh.add(entry);
+        control.disabled = disabled;
+        if (control.tagName === "TEXTAREA") control.readOnly = readOnly || selected;
+      }
+      for (const entry of refresh) entry.addressSearch?.refresh();
+    }
+  }
   function syncCurrentAddress() {
     const registered = entries.get("address-registered");
     if (registeredPreview && registered) {
@@ -83,28 +146,33 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       registeredLegacyDetails.hidden = !generated || !original.trim() || addressPart(original) === generated
         || addressPart(original) === fullCurrentAddress(registered.draft.values, true);
     }
+    syncAddressCopies(registeredAddressSource());
     const source = entries.get("address-current"), text = entries.get("address-text-current");
     if (rebasingCurrentAddress || !currentPreview || !source || !text) return;
     capture(source);
     const generated = fullCurrentAddress(source.draft.values);
+    const parts = JSON.stringify(source.fields.map(({ key }) => addressPart(source.draft.values[key])));
     const savedText = text.draft.baseline.current_address;
     const currentText = text.draft.values.current_address;
     const generatedDraft = canonicalWorkspaceValue(text.fields[0], currentText) === lastGeneratedAddress;
     const baselineMatches = !savedText || savedText === fullCurrentAddress(source.draft.baseline) || savedText === fullCurrentAddress(source.draft.baseline, true);
-    const safe = baselineMatches && (!text.draft.dirty() || generatedDraft);
+    const copying = addressCopies.get("current")?.checkbox.checked;
+    const safe = copying || (baselineMatches || copiedCurrentAddress) && (!text.draft.dirty() || generatedDraft);
     // A 409 review may reveal previously unseen free text. Preserve it rather
     // than reapplying an automatically generated draft over the remote value.
-    if (!baselineMatches && generatedDraft) text.draft.values.current_address = savedText;
+    if (!copying && !copiedCurrentAddress && !baselineMatches && generatedDraft) text.draft.values.current_address = savedText;
     // Opening/reloading alone must not create rows or rewrite legacy text.
-    if (source.draft.dirty() && safe) text.draft.values.current_address = generated || null;
-    else if (safe && text.draft.dirty() && generatedDraft) text.draft.values.current_address = savedText;
+    if (!copying && safe && (copiedCurrentAddress ? parts !== lastCurrentAddressParts : source.draft.dirty())) text.draft.values.current_address = generated || null;
+    else if (!copying && !copiedCurrentAddress && safe && text.draft.dirty() && generatedDraft) text.draft.values.current_address = savedText;
     const input = text.inputs.get("current_address");
     input.value = text.draft.values.current_address ?? "";
     input.closest(".form-group").hidden = safe;
-    currentPreview.value = generated;
-    currentAddressHelp.textContent = safe ? "สร้างจากช่องที่อยู่ปัจจุบันด้านบนโดยอัตโนมัติ"
+    currentPreview.value = copying || copiedCurrentAddress ? text.draft.values.current_address ?? "" : generated;
+    currentAddressHelp.textContent = copying ? "ใช้ที่อยู่ตามทะเบียนบ้านแล้ว" : copiedCurrentAddress && !generated ? "คงข้อความที่คัดลอกไว้ · แก้ไขที่อยู่ได้จากช่องด้านบน"
+      : safe ? "สร้างจากช่องที่อยู่ปัจจุบันด้านบนโดยอัตโนมัติ"
       : "สร้างตัวอย่างจากช่องด้านบน และเก็บข้อความเดิมไว้แยกต่างหากโดยไม่เขียนทับ บันทึกเฉพาะช่องย่อยที่แก้ไข";
-    lastGeneratedAddress = generated || null;
+    lastGeneratedAddress = copying || copiedCurrentAddress ? text.draft.values.current_address || null : generated || null;
+    lastCurrentAddressParts = parts;
   }
   function titleChanged() {
     if (!titleInput) return false;
@@ -125,6 +193,36 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     writeChoices(englishGender, [...input.children].filter(option => option.value !== "").map(option => [option.value, englishGenderLabel(option.value)]), value);
     englishGender.disabled = input.disabled;
   }
+  function syncIdentity(source = "load") {
+    const english = entries.get("identity");
+    if (!thaiIdentity || !english || !titleInput) return;
+    const prefixInput = thaiIdentity.inputs.get("prefix"), genderInput = thaiIdentity.inputs.get("gender");
+    let prefix = prefixInput.value, gender = genderInput.value, title = titleInput.value;
+    if (source === "english_prefix") {
+      if (thaiTitles.has(title)) prefix = thaiTitles.get(title);
+      else if (title === "Ms.") { prefix = ""; gender = profileGenderForPrefix("นางสาว", gender); }
+      else if (!title && englishTitles.has(prefix)) prefix = "";
+    }
+    if (source === "gender") {
+      if (genderLabel(gender) === "ชาย") prefix = "นาย";
+      else if (genderLabel(gender) === "หญิง") {
+        // Female alone cannot distinguish Miss/Mrs. Keep only a chosen female title.
+        if (!["นางสาว", "นาง"].includes(prefix)) prefix = "";
+      } else if (englishTitles.has(prefix)) prefix = "";
+      if (!prefix && (thaiTitles.has(title) || title === "Ms." && genderLabel(gender) !== "หญิง")) title = "";
+    } else if (source === "load" && !prefix) {
+      if (thaiTitles.has(title)) prefix = thaiTitles.get(title);
+      else if (title === "Ms.") gender = profileGenderForPrefix("นางสาว", gender);
+      else if (genderLabel(gender) === "ชาย") prefix = "นาย";
+    }
+    if (englishTitles.has(prefix)) {
+      gender = profileGenderForPrefix(prefix, gender); title = englishTitles.get(prefix);
+    } else if (source === "prefix" && !prefix && thaiTitles.has(title)) title = "";
+    for (const [entry, key, input, value] of [[thaiIdentity, "prefix", prefixInput, prefix], [thaiIdentity, "gender", genderInput, gender], [english, "english_prefix", titleInput, title]]) {
+      entry.draft.values[key] = value; updateChoice(input, key, value);
+    }
+    syncEnglishGender(); identityFeedback();
+  }
   function identityFeedback() {
     if (!thaiIdentity) return;
     const gender = thaiIdentity.inputs.get("gender");
@@ -134,7 +232,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
   }
   function afterIdentityEvent() {
     // The shared document listener clears old field errors after input bubbling.
-    // Clear both mirrors afterwards without changing the selected prefix or gender.
+    // Clear errors on both mirrors after the synchronized controls have changed.
     if (document.defaultView?.queueMicrotask) document.defaultView.queueMicrotask(identityFeedback);
     else identityFeedback();
   }
@@ -142,7 +240,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     const options = profileChoices[key].map(([choice, label]) => key === "gender" && value && genderLabel(value) === label ? [value, label] : [choice, label]);
     if (value !== "" && !options.some(([choice]) => choice === value)) options.push([value, key === "gender" ? genderLabel(value) : value]);
     input.replaceChildren();
-    for (const [choice, title] of [["", key === "blood_type" ? "เลือกกรุ๊ปเลือด" : "ยังไม่ระบุ"], ...options]) { const option = node("option", title); option.value = choice; input.append(option); }
+    for (const [choice, title] of [["", key === "blood_type" ? "เลือกกรุ๊ปเลือด" : key === "english_prefix" ? "Select title" : "ยังไม่ระบุ"], ...options]) { const option = node("option", title); option.value = choice; input.append(option); }
     input.value = value;
   }
   function updateInputs(entry) {
@@ -157,7 +255,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     updateFriendLink(entry);
     updateRecord(entry);
     entry.addressSearch?.refresh();
-    if (entry === thaiIdentity) { renderedPrefix = entry.inputs.get("prefix").value; syncEnglishGender(); identityFeedback(); }
+    if (entry === thaiIdentity) { syncEnglishGender(); identityFeedback(); }
     notifyProfileChange(document);
   }
   function updateFriendLink(entry) {
@@ -224,7 +322,10 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
         }
         entry.draft.reset(row || {}, snapshot.profile_revision);
         if (keepChanges) for (const spec of entry.fields) if (!Object.is(canonicalWorkspaceValue(spec, old[spec.key]), baseline[spec.key])) entry.draft.values[spec.key] = old[spec.key];
-        clearConflict(entry); updateInputs(entry); if (keepChanges) showDifferences(entry);
+        clearConflict(entry); updateInputs(entry);
+        if (entry === thaiIdentity || entry.key === "identity") syncIdentity(entry.key === "identity" ? "english_prefix" : "prefix");
+        if (!keepChanges && ["address-current", "address-text-current"].includes(entry.key)) copiedCurrentAddress = false;
+        if (keepChanges) showDifferences(entry);
         syncCurrentAddress(); syncLegacyProfile();
         status(entry.message, "โหลดฉบับล่าสุดแล้ว กรุณาตรวจค่าก่อนบันทึก", "info");
         notifyProfileChange(document, "ready");
@@ -276,7 +377,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     const input = node(options ? "select" : spec.type === "textarea" ? "textarea" : "input"); input.id = id; input.name = spec.key;
     if (spec.placeholder) input.placeholder = spec.placeholder;
     if (options) {
-      const empty = node("option", spec.key === "blood_type" || spec.required ? "เลือก" + spec.label : "ยังไม่ระบุ"); empty.value = ""; input.append(empty);
+      const empty = node("option", spec.key === "english_prefix" ? "Select title" : spec.key === "blood_type" || spec.required ? "เลือก" + spec.label : "ยังไม่ระบุ"); empty.value = ""; input.append(empty);
       for (const [value, title] of options) { const option = node("option", title); option.value = value; input.append(option); }
     } else if (spec.type === "textarea") input.rows = 3;
     else {
@@ -702,7 +803,12 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     setProfileField(field, value) {
       const entry = [...entries.values()].find(entry => profileKinds.includes(entry.kind) && entry.inputs.has(field));
       if (!entry) return;
+      if ([...addressCopies.values()].some(copy => copy.checkbox.checked && copy.targets.some(target => target.entry === entry && target.fields.includes(field)))) {
+        syncLegacyProfile(); return;
+      }
+      if (field === "current_address") copiedCurrentAddress = false;
       capture(entry); entry.draft.values[field] = value; updateInputs(entry);
+      if (["prefix", "gender", "english_prefix"].includes(field)) syncIdentity(field);
       syncCurrentAddress();
       status(entry.message, entry.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "", "info"); notifyProfileChange(document, "edit");
     },
@@ -719,6 +825,8 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       if (!result?.student || !result.profile_revision) return;
       for (const entry of entries.values()) capture(entry);
       syncCurrentAddress();
+      const currentTextBaseline = entries.get("address-text-current")?.draft.baseline.current_address;
+      const currentAddressWasClean = !entries.get("address-current")?.draft.dirty() && !entries.get("address-text-current")?.draft.dirty();
       rebasingCurrentAddress = true;
       snapshot = result;
       documentsError = false;
@@ -752,7 +860,9 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       syncDocumentControls();
       renderLists(ownRevision); renderDocuments();
       rebasingCurrentAddress = false;
-      syncEnglishGender(); identityFeedback(); syncCurrentAddress();
+      // Once unlinked, a new server baseline must retain the existing legacy-text guards.
+      if (!addressCopies.get("current")?.checkbox.checked && (currentAddressWasClean || currentTextBaseline !== entries.get("address-text-current")?.draft.baseline.current_address)) copiedCurrentAddress = false;
+      syncIdentity(); syncCurrentAddress();
       for (const control of saveButtons) control.disabled = busy || externalBusy();
       document.getElementById("profileLegacyAbilities").textContent = result.profile?.special_abilities || "ยังไม่ระบุ";
       document.getElementById("profileLegacySkills").textContent = result.profile?.related_skills || "ยังไม่ระบุ";
@@ -771,12 +881,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
     if (slot) slot.append(input.closest(".form-group"));
     const changed = () => {
       capture(basics);
-      if (key === "prefix" && input.value !== renderedPrefix) {
-        renderedPrefix = input.value;
-        const gender = basics.inputs.get("gender"), value = profileGenderForPrefix(input.value, gender.value);
-        basics.draft.values.gender = value;
-        updateChoice(gender, "gender", value); syncEnglishGender();
-      }
+      syncIdentity(key);
       afterIdentityEvent();
       status(basics.message, basics.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "ไม่มีข้อมูลที่เปลี่ยนแปลง", "info"); notifyProfileChange(document, "edit");
     };
@@ -789,13 +894,17 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
   titleInput = english.inputs.get("english_prefix");
   titleHelp = node("p", "BLOCKED: คอลัมน์ Title (English) ยังไม่พร้อม ต้องได้รับอนุญาตและติดตั้งก่อนบันทึก Draft ในหน้านี้ยังอยู่", "profile-tab-help"); titleHelp.id = "profileEnglishTitleHelp";
   titleInput.setAttribute("aria-describedby", titleHelp.id); titleInput.closest(".form-group").append(titleHelp);
-  titleInput.addEventListener("change", () => { capture(english); status(english.message, snapshot?.profile_english_prefix_available === true ? "มีการแก้ไขที่ยังไม่บันทึก" : "BLOCKED: Title ยังเป็น Draft ที่บันทึกไม่ได้", "info"); notifyProfileChange(document); });
+  const changeEnglishTitle = () => {
+    capture(english); syncIdentity("english_prefix"); afterIdentityEvent();
+    status(english.message, snapshot?.profile_english_prefix_available === true ? "มีการแก้ไขที่ยังไม่บันทึก" : "BLOCKED: Title ยังเป็น Draft ที่บันทึกไม่ได้", "info"); notifyProfileChange(document, "edit");
+  };
+  titleInput.addEventListener("input", changeEnglishTitle); titleInput.addEventListener("change", changeEnglishTitle);
   const genderGroup = node("div", undefined, "form-group"), genderLabelNode = node("label", "Gender (English)");
   englishGender = node("select"); englishGender.id = "profileEnglishGender"; englishGender.dataset.profileMirror = "gender"; genderLabelNode.htmlFor = englishGender.id;
   genderGroup.append(genderLabelNode, englishGender); english.inputs.get("english_first_name").closest(".form-group").before(genderGroup);
   const changeEnglishGender = () => {
     const canonical = basics.inputs.get("gender"); canonical.value = englishGender.value;
-    capture(basics); afterIdentityEvent(); status(basics.message, basics.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "ไม่มีข้อมูลที่เปลี่ยนแปลง", "info"); notifyProfileChange(document, "edit");
+    capture(basics); syncIdentity("gender"); afterIdentityEvent(); status(basics.message, basics.draft.dirty() ? "มีการแก้ไขที่ยังไม่บันทึก" : "ไม่มีข้อมูลที่เปลี่ยนแปลง", "info"); notifyProfileChange(document, "edit");
   };
   englishGender.addEventListener("input", changeEnglishGender); englishGender.addEventListener("change", changeEnglishGender); syncEnglishGender();
   makeEntry({ key: "household", kind: "household", title: "ข้อมูลครอบครัว / ผู้ปกครอง", fields: workspaceFields.household, container: document.getElementById("profileFamilyExtras") });
@@ -834,6 +943,13 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       text.form.before(previewGroup);
     }
   }
+  const current = entries.get("address-current"), currentText = entries.get("address-text-current");
+  makeAddressCopy({ key: "current", targets: [{ entry: current, fields: current.fields.map(field => field.key) }, { entry: currentText, fields: ["current_address"] }], before: current.form.querySelector(".profile-entry-grid") });
+  for (const [key, entryKey, field] of [["parent", "household", "parent_contact_address"], ["father", "family", "father_address"], ["mother", "family", "mother_address"]]) {
+    const entry = entries.get(entryKey);
+    makeAddressCopy({ key, targets: [{ entry, fields: [field] }], before: entry.inputs.get(field) });
+  }
+  syncCurrentAddress();
   listSection("profileEducationRecords", "education", "ประวัติการศึกษา"); listSection("profileTrainingRecords", "training", "ประวัติฝึกอบรม / ดูงาน / ฝึกงาน");
   listSection("profileComputerSkills", "skills", "ทักษะคอมพิวเตอร์", "computer"); listSection("profileLanguageSkills", "skills", "ความสามารถด้านภาษา", "language");
   makeEntry({ key: "abilities", kind: "basics", title: "ทักษะและความสามารถเพิ่มเติม", fields: workspaceFields.basics.filter(field => ["special_abilities", "related_skills"].includes(field.key)), container: document.getElementById("profileAbilities") });
@@ -858,7 +974,7 @@ export function mountStudentProfileWorkspace({ document, onCommit, reload, exter
       }
       legacyConflict = false; saveFailed = false;
       rebasingCurrentAddress = false;
-      syncCurrentAddress(); rebaseLegacy(); syncLegacyProfile(); status(globalStatus, "โหลดฉบับล่าสุดแล้ว ตรวจความต่างทุกหมวดและรายการรอลบก่อนบันทึก", "info"); notifyProfileChange(document, "ready");
+      syncIdentity(); syncCurrentAddress(); rebaseLegacy(); syncLegacyProfile(); status(globalStatus, "โหลดฉบับล่าสุดแล้ว ตรวจความต่างทุกหมวดและรายการรอลบก่อนบันทึก", "info"); notifyProfileChange(document, "ready");
     } });
   });
   async function reloadPreservingDraft() {

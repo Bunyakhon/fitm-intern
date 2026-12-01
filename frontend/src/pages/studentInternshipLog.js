@@ -13,7 +13,7 @@ export function initStudentInternshipLog() {
   if (!panel || !$("dailyWeekDate") || panel.dataset.logInitialized) return;
   panel.dataset.logInitialized = "true";
   let data = null, mentor = null, mentorUnavailable = false, selected = null;
-  let busy = false, loading = false, sequence = 0, originalEditor = "", loadedDate = "";
+  let busy = false, loading = false, loadError = false, sequence = 0, originalEditor = "", loadedDate = "";
   const buttonMarkup = new Map();
   const editorValues = () => JSON.stringify([$("dailyKind").value, ...[...Object.keys(fields), "non_working_reason"].map(key => $("daily_" + key).value)]);
   const dirty = () => !$("dailyEditor").hidden && originalEditor !== editorValues();
@@ -37,6 +37,7 @@ export function initStudentInternshipLog() {
     const locked = busy || loading;
     const incomplete = !data?.required_dates.length || !!data?.missing_dates.length || data?.required_dates.at(-1) > data?.today;
     $("dailyWeekDate").disabled = locked; $("dailyReload").disabled = locked;
+    $("dailyReload").hidden = !loadError && !mentorUnavailable;
     $("submitDailyWeek").disabled = locked || !data || !!isFrozen() || incomplete || !mentorVerified();
     $("dailyResendLink").disabled = locked || !data || !mentorVerified();
     $("dailyAddLog").disabled = locked || !nextDate();
@@ -86,7 +87,7 @@ export function initStudentInternshipLog() {
     $("dailySubmissionStatus").replaceChildren(badge(weekStatus, weekStatus ? weekLabels[weekStatus] || "ไม่ทราบสถานะการส่ง" : "ยังไม่ส่ง"));
     $("dailyCompletion").textContent = `${data.logs.filter(log => data.required_dates.includes(log.log_date)).length} / ${data.required_dates.length} วันที่ต้องบันทึก`;
     $("dailyMentorName").textContent = mentorUnavailable ? "ไม่สามารถโหลดข้อมูลพี่เลี้ยง" : mentor ? [mentor.first_name, mentor.last_name].filter(Boolean).join(" ") || "ไม่มีข้อมูลชื่อพี่เลี้ยง" : "ยังไม่มีข้อมูลพี่เลี้ยง";
-    $("dailyMentorHint").textContent = mentorUnavailable ? "กดโหลดใหม่เพื่อตรวจสอบอีกครั้ง" : mentor ? [mentor.position, mentorVerified() ? "ยืนยันข้อมูลแล้ว" : "ยังไม่ได้ยืนยันข้อมูล"].filter(Boolean).join(" · ") : "เพิ่มข้อมูลได้ที่เมนูข้อมูลพี่เลี้ยง";
+    $("dailyMentorHint").textContent = mentorUnavailable ? "ลองโหลดอีกครั้งเพื่อตรวจสอบ" : mentor ? [mentor.position, mentorVerified() ? "ยืนยันข้อมูลแล้ว" : "ยังไม่ได้ยืนยันข้อมูล"].filter(Boolean).join(" · ") : "เพิ่มข้อมูลได้ที่แท็บข้อมูลพี่เลี้ยง";
     const timestamps = [...data.logs, data.submission, ...data.history].filter(Boolean).map(item => item.updatedAt || item.createdAt || item.submitted_at).filter(validTime);
     const latest = timestamps.sort((a, b) => new Date(b) - new Date(a))[0];
     $("dailyLastUpdated").textContent = latest ? dateTime(latest) : data.logs.length || data.submission ? "ไม่พบเวลาอัปเดต" : "ยังไม่มีการบันทึก";
@@ -142,9 +143,10 @@ export function initStudentInternshipLog() {
   }
   const bangkokDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   $("dailyWeekDate").value = bangkokDate;
-  async function load() {
-    if (loading) return;
-    const request = ++sequence; loading = true; loadedDate = $("dailyWeekDate").value;
+  async function load({ discard = false } = {}) {
+    // Returning to this tab must never clear an editor that still has a draft.
+    if (loading || dirty() && !discard) return;
+    const request = ++sequence; loading = true; loadError = false; mentorUnavailable = false; loadedDate = $("dailyWeekDate").value;
     clearPrivateData("กำลังโหลด…"); $("dailyTableWrapper").hidden = true; $("dailyEmpty").hidden = true;
     $("dailyActionHelp").textContent = "กำลังตรวจสอบข้อมูลสำหรับการส่งบันทึก";
     status("กำลังโหลดบันทึก..."); buttonLoading("dailyReload", true, "กำลังโหลด..."); syncControls();
@@ -161,10 +163,15 @@ export function initStudentInternshipLog() {
     } catch (error) {
       if (request !== sequence) return;
       const message = errorMessage(error), periodRequired = (error.code || error.data?.code) === "INTERNSHIP_PERIOD_REQUIRED";
-      clearPrivateData(periodRequired ? "ยังไม่พร้อมเริ่มบันทึก" : "ไม่สามารถโหลดข้อมูลได้"); revokeOnAuthError(error); status(message, periodRequired ? "warning" : "error");
+      loadError = !periodRequired;
+      clearPrivateData(periodRequired ? "ยังไม่มีรอบสหกิจศึกษา" : "ไม่สามารถโหลดข้อมูลได้"); revokeOnAuthError(error); status(message, periodRequired ? "info" : "error");
+      if (periodRequired) {
+        $("dailyCount").textContent = '—'; $("dailySubmissionStatus").textContent = 'ยังไม่เริ่มบันทึก';
+        $("dailyMentorName").textContent = 'ดูข้อมูลที่แท็บข้อมูลพี่เลี้ยง'; $("dailyLastUpdated").textContent = 'ยังไม่มีการบันทึก';
+      }
       $("dailyActionHelp").textContent = periodRequired ? "ต้องมีคำร้องที่อนุมัติและช่วงฝึกงานถูกต้องก่อนใช้งาน" : message;
-      emptyState(periodRequired ? "ยังไม่พร้อมเริ่มบันทึกการปฏิบัติงาน" : "ยังไม่สามารถแสดงบันทึกได้", periodRequired ? "ตรวจสอบคำร้องสหกิจศึกษาและช่วงฝึกงานได้ที่เมนูยื่นคำร้อง หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่" : "ข้อมูลจะปรากฏเมื่อเชื่อมต่อสำเร็จ กรุณากดโหลดใหม่เพื่อลองอีกครั้ง");
-      $("dailyHistory").append(node("p", "daily-unavailable", "ยังไม่สามารถแสดงประวัติการส่งได้")); showToast(message, periodRequired ? "warning" : "error");
+      emptyState(periodRequired ? "ยังไม่มีรอบสหกิจศึกษา" : "ยังไม่สามารถแสดงบันทึกได้", periodRequired ? "ตรวจสอบคำร้องสหกิจศึกษาและช่วงฝึกงานได้ที่เมนูยื่นคำร้อง หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่" : "ข้อมูลจะปรากฏเมื่อเชื่อมต่อสำเร็จ กรุณากดลองโหลดอีกครั้ง");
+      $("dailyHistory").append(node("p", "daily-unavailable", periodRequired ? "ยังไม่มีประวัติการส่งบันทึกในรอบสหกิจศึกษา" : "ยังไม่สามารถแสดงประวัติการส่งได้")); if (!periodRequired) showToast(message, "error");
     } finally { loading = false; buttonLoading("dailyReload", false); syncControls(); }
   }
   function edit(date, log) {
@@ -182,24 +189,24 @@ export function initStudentInternshipLog() {
   $("dailyAddLog").addEventListener("click", () => { const date = nextDate(); if (!busy && !loading && date) return confirmDiscard(() => edit(date, null)); });
   $("dailyWeekDate").addEventListener("change", () => {
     const date = $("dailyWeekDate").value; $("dailyWeekDate").value = loadedDate; if (!date || busy || loading) return;
-    return confirmDiscard(() => { $("dailyWeekDate").value = date; return load(); });
+    return confirmDiscard(() => { $("dailyWeekDate").value = date; return load({ discard: true }); });
   });
-  $("dailyReload").addEventListener("click", () => { if (!busy && !loading) return confirmDiscard(load); });
+  $("dailyReload").addEventListener("click", () => { if (!busy && !loading) return confirmDiscard(() => load({ discard: true })); });
   $("dailyForm").addEventListener("submit", async event => {
     event.preventDefault(); if (busy || loading || !data || isFrozen()) return;
     const body = { kind: $("dailyKind").value, notes: $("daily_notes").value, ...(selected && { version: selected.version }) };
     if (body.kind === "working") for (const key of Object.keys(fields).filter(key => key !== "notes")) body[key] = $("daily_" + key).value;
     else body.non_working_reason = $("daily_non_working_reason").value;
     busy = true; buttonLoading("saveDailyLogBtn", true, "กำลังบันทึก..."); syncControls(); status("กำลังบันทึกประจำวัน...");
-    try { await saveDailyLog($("dailyDate").value, body, !!selected); showToast("บันทึกประจำวันแล้ว", "success"); await load(); }
-    catch (error) { revokeOnAuthError(error); const message = errorMessage(error); status(message, "error"); showToast(message, "error"); if (error.status === 409) await load(); }
+    try { await saveDailyLog($("dailyDate").value, body, !!selected); originalEditor = editorValues(); showToast("บันทึกประจำวันแล้ว", "success"); await load(); }
+    catch (error) { revokeOnAuthError(error); const message = errorMessage(error); status(message, "error"); showToast(message, "error"); if (error.status === 409) { loadError = true; status(`${message} · ร่างยังอยู่ ตรวจสอบก่อนลองโหลดอีกครั้ง`, 'error'); } }
     finally { busy = false; buttonLoading("saveDailyLogBtn", false); syncControls(); }
   });
   $("submitDailyWeek").addEventListener("click", () => {
     if (!data || busy || loading || $("submitDailyWeek").disabled) return;
     if (dirty()) { showToast("กรุณาบันทึกการแก้ไขรายวันก่อนส่งประจำสัปดาห์", "warning"); return; }
     const current = data;
-    showConfirmModal({ title: "ส่งบันทึกประจำสัปดาห์ให้พี่เลี้ยง", message: `${displayDate(current.week.start)} – ${displayDate(current.week.end)}\nรวม ${current.logs.length} วัน:\n${current.logs.map(log => `${displayDate(log.log_date)} · ${(log.kind === "non_working" ? log.non_working_reason : log.assigned_work).slice(0, 100)}`).join("\n")}\nหลังส่งจะล็อกบันทึกจนกว่าพี่เลี้ยงขอแก้ไข`, confirmLabel: "ส่งทั้งสัปดาห์", returnFocus: $("submitDailyWeek"), fallbackFocus: $("dailyReload"), onConfirm: async () => {
+    showConfirmModal({ title: "ส่งบันทึกประจำสัปดาห์ให้พี่เลี้ยง", message: `${displayDate(current.week.start)} – ${displayDate(current.week.end)}\nรวม ${current.logs.length} วัน:\n${current.logs.map(log => `${displayDate(log.log_date)} · ${(log.kind === "non_working" ? log.non_working_reason : log.assigned_work).slice(0, 100)}`).join("\n")}\nหลังส่งจะล็อกบันทึกจนกว่าพี่เลี้ยงขอแก้ไข`, confirmLabel: "ส่งทั้งสัปดาห์", returnFocus: $("submitDailyWeek"), fallbackFocus: $("dailyWeekDate"), onConfirm: async () => {
       if (busy || loading || data !== current) return; busy = true; buttonLoading("submitDailyWeek", true, "กำลังส่ง..."); syncControls(); status("กำลังส่งบันทึกประจำสัปดาห์...");
       try { const result = await submitLogWeek(current.week.start, current.submission?.version || 0); showToast(result.email_sent ? "ส่งบันทึกและอีเมลพี่เลี้ยงแล้ว" : "บันทึกถูกส่งแล้ว แต่อีเมลส่งไม่สำเร็จ กดส่งลิงก์อีกครั้งได้", result.email_sent ? "success" : "warning"); await load(); }
       catch (error) { revokeOnAuthError(error); const message = errorMessage(error); status(message, "error"); showToast(message, "error"); await load(); }
@@ -215,6 +222,6 @@ export function initStudentInternshipLog() {
       if (data && (error.code || error.data?.code) === "VERIFIED_MENTOR_REQUIRED") { mentor = null; renderSummary(); }
     } finally { busy = false; buttonLoading("dailyResendLink", false); syncControls(); }
   });
-  document.querySelector('[data-target="panel-daily"]')?.addEventListener("click", () => { if (!busy && !loading) return confirmDiscard(load); });
-  load();
+  function reset() { ++sequence; loading = busy = loadError = mentorUnavailable = false; $("dailyForm").reset(); clearPrivateData('กำลังรอโหลดข้อมูล'); }
+  return { load, reset, hasChanges: dirty, isBusy: () => busy };
 }

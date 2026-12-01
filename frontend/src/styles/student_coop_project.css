@@ -18,12 +18,12 @@
 #panel-coop :is(.coop-project-card, .project-upload-card, .co09-card) {
   padding: 24px;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--white);
   box-shadow: var(--shadow-sm);
   min-width: 0;
 }
-#panel-coop :is(.coop-project-card, .project-upload-card) { gap: 20px; margin: 0; }
+#panel-coop :is(.coop-project-card, .project-upload-card) { gap: 16px; margin: 0; }
 #panel-coop .section-card-header { margin: 0; padding: 0; border: 0; }
 #panel-coop :is(.section-card-header h3, .co09-card h3) { display: flex; align-items: flex-start; gap: 10px; font-size: 20px; line-height: 1.55; margin: 0; }
 #panel-coop :is(.section-card-header h3, .co09-card h3) > i { flex: 0 0 auto; margin-top: 5px; color: var(--primary); }
@@ -46,7 +46,7 @@
 #panel-coop :is(.coop-secondary, .btn-secondary) { background: var(--white); color: var(--primary); border: 1px solid var(--border); box-shadow: none; }
 #panel-coop :is(.coop-secondary, .btn-secondary):hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary); }
 #panel-coop :is(button, input, select, a, summary):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
-#panel-coop button:disabled { opacity: .6; cursor: default; }
+#panel-coop button:disabled { color: var(--color-disabled); background: var(--color-disabled-surface); border-color: var(--border); opacity: .6; cursor: not-allowed; }
 #panel-coop .project-actions { gap: 12px; padding-top: 16px; }
 #panel-coop .message { font-size: 14px; line-height: 1.7; }
 #panel-coop :is(.message, .coop-operation-message):empty { display: none; }
@@ -75,14 +75,19 @@
 #panel-coop input[type="file"] { padding: 0; font-size: 14px; line-height: 44px; overflow: hidden; }
 #panel-coop input[type="file"]::file-selector-button { margin-right: 10px; min-height: 44px; padding: 8px 12px; border: 0; border-right: 1px solid var(--border); background: var(--primary-soft); color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
 
-#panel-coop .coop-exam-facts { display: grid; gap: 16px; margin: 0; }
+#panel-coop .coop-exam-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0 0; }
 #panel-coop .coop-exam-facts > div { display: grid; gap: 4px; }
 #panel-coop .coop-exam-facts dt { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 #panel-coop .coop-exam-facts dt i { width: 18px; text-align: center; color: var(--primary); }
 #panel-coop .coop-exam-facts dd { margin: 0; font-size: 16px; font-weight: 500; }
+#panel-coop .coop-exam-facts dd .coop-state-chip { margin: 0; }
+#panel-coop #studentProjectExamSchedule { padding-top: 20px; border-top: 1px solid var(--border); min-width: 0; }
+#panel-coop #studentProjectExamSchedule > .coop-schedule-card { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+#panel-coop .coop-committee-person { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+#panel-coop .coop-committee-person > i { width: 18px; color: var(--primary); }
 #panel-coop .coop-exam-empty { padding: 20px 16px; border: 1px dashed var(--border); border-radius: 12px; background: var(--bg); }
 #panel-coop .coop-exam-empty > p:first-child { font-weight: 600; }
-#panel-coop .co09-card .coop-committee-title { margin: 20px 0 10px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 16px; }
+#panel-coop .co09-card .coop-committee-title { margin: 16px 0 10px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 16px; }
 #panel-coop .coop-committee-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 #panel-coop .coop-committee-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 15px; }
 #panel-coop .coop-committee-role { color: var(--muted); font-size: 14px; }
@@ -99,7 +104,6 @@
 #panel-coop .project-file-date { font-size: 14px; }
 
 @container (min-width: 760px) {
-  #panel-coop .coop-exam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #panel-coop .project-upload-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 480px) {
@@ -110,4 +114,5 @@
   #panel-coop :is(.project-actions, .coop-file-actions) > button { flex: 1 1 100%; }
   #panel-coop .co09-widget form button { width: 100%; }
   #panel-coop .project-current-file { flex-direction: column; align-items: stretch; }
+  #panel-coop .coop-exam-facts { grid-template-columns: minmax(0, 1fr); }
 }

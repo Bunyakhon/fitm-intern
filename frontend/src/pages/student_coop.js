@@ -1,4 +1,5 @@
 import { revealNavigationItem } from "../ui/navigationScroll.js";
+import { mountStudentSidebar } from './studentSidebar.js';
 import { populateJobCategorySelect } from '../data/jobCategories.js';
 import { createMentorStatusSync } from "./studentMentorSync.js";
 import { mountTopicExams } from './coopTopicExams.js';
@@ -73,13 +74,14 @@ const placementWorkspaces = {
   'panel-company-recommendation': mountStudentPlacementWorkspace({ root: document.getElementById('panel-company-recommendation'), kind: 'company-recommendation', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized, onOpenRequest: () => navigateDashboardPanel('panel-request') }),
 };
 const placementTabs = mountStudentPlacementTabs({ document, onNavigate: id => navigateDashboardPanel(id) });
+mountStudentSidebar({ document });
 const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request: studentPlacementRequest, getToken: getStudentToken,
   canWrite: () => canUseCoopFeatures(currentStudent), onUnauthorized: placementUnauthorized,
   onBrowse: company => { if (company !== undefined) jobBrowserCompanyId = company?.id || null; resetJobBrowser(); return loadJobBrowser(1); },
   onJobRequest: button => handleJobRequestClick({ target: button }, { fallbackFocus: document.querySelector('#panel-job-matching h2') }),
 });
-function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()); }
-function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); }
+function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()) || dailyLogWorkspace?.hasChanges() || mentorModal?.classList.contains('open'); }
+function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); }
 
 // ==============================
 // Elements
@@ -255,6 +257,7 @@ let isProfileImageUploading = false;
 let isStudentProfileSaving = false;
 let studentGoogleAccount;
 let coopWidgetsInitialized = false;
+let dailyLogWorkspace = null;
 
 // ==============================
 // Authentication
@@ -314,7 +317,7 @@ async function checkAuthentication() {
       if (!startStudentProjectSession(token)) return;
       if (!coopWidgetsInitialized) {
         coopWidgetsInitialized = true;
-        initStudentInternshipLog();
+        dailyLogWorkspace = initStudentInternshipLog();
         initStudentSupervision();
       }
       await loadStudentCoopProjectSections();
@@ -1836,7 +1839,7 @@ async function saveStudentProfile() {
 window.addEventListener("beforeunload", event => {
   // Logout already obtained consent to discard drafts; do not block it again.
   if (studentLogoutCompleted) return;
-  if (studentProfileDraft?.hasChanges(readProfileInputs(document)) || captureStudentInfoDraft() || selectedProfileImageFile || (typeof profileWorkspace !== "undefined" && profileWorkspace?.hasChanges()) || (typeof profilePdfImport !== "undefined" && profilePdfImport?.hasChanges()) || hasUnsavedProjectWork()) {
+  if (studentProfileDraft?.hasChanges(readProfileInputs(document)) || captureStudentInfoDraft() || selectedProfileImageFile || (typeof profileWorkspace !== "undefined" && profileWorkspace?.hasChanges()) || (typeof profilePdfImport !== "undefined" && profilePdfImport?.hasChanges()) || hasUnsavedProjectWork() || hasUnsavedPlacementWork()) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -1971,7 +1974,7 @@ function completeStudentLogout(expectedToken) {
 function logout(event) {
   event?.preventDefault();
   if (studentLogoutInProgress || studentLogoutCompleted || studentLogoutConfirmationOpen) return;
-  if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
+  if (dailyLogWorkspace?.isBusy() || Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
   const expectedToken = getStudentToken();
   if (hasUnsavedStudentProfile() || hasUnsavedProjectWork() || hasUnsavedPlacementWork()) {
     studentLogoutConfirmationOpen = true;
@@ -2079,6 +2082,7 @@ const contentPanels =
 
 let dashboardRoute = 'panel-overview', evaluationTabVisited = false;
 function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false } = {}) {
+  if (dailyLogWorkspace?.isBusy() || mentorModal?.classList.contains('open')) { showToast('กรุณาบันทึกหรือปิดฟอร์มที่กำลังใช้งานก่อนเปลี่ยนแท็บ', 'warning'); return Promise.resolve(false); }
   if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนเปลี่ยนหน้า', 'warning'); return Promise.resolve(false); }
   if (targetId !== 'panel-job-matching' && !studentCompanyWorkspace.canLeave()) return Promise.resolve(false);
   // The former upload destination now opens the combined project panel.
@@ -2094,7 +2098,7 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
   dashboardRoute = requestedId;
   const routeUrl = window.location.pathname + window.location.search + `#${requestedId}`;
   if (window.location.hash !== `#${requestedId}`) window.history[recordHistory ? 'pushState' : 'replaceState'](window.history.state, '', routeUrl);
-  mentorStatusSync.setActive(targetId === "panel-mentor");
+  mentorStatusSync.setActive(placementTabs.isActive('panel-mentor'));
   studentCompanyWorkspace.setActive(targetId === 'panel-job-matching');
   if (targetId === "panel-evaluate") {
     const recommendation = placementWorkspaces['panel-company-recommendation'].load();
@@ -2102,11 +2106,19 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
     evaluationTabVisited = true;
     return Promise.all([companyEvaluation.load(), recommendation]).then(([result]) => { if (result !== true) evaluationTabVisited = false; return result; });
   }
-  if (placementWorkspaces[requestedId]) return placementWorkspaces[requestedId].load();
+  if (targetId === 'panel-daily' && placementTabs.isActive('panel-mentor')) {
+    const location = placementWorkspaces['panel-work-location'];
+    return location.load({ force: !location.hasChanges() });
+  }
+  if (placementWorkspaces[requestedId]) return placementWorkspaces[requestedId].load({ force: requestedId === 'panel-work-location' && !placementWorkspaces[requestedId].hasChanges() });
+  if (requestedId === 'panel-daily') return dailyLogWorkspace?.load();
   if (targetId === "panel-request") return loadCoopRequests();
-  if (targetId === "panel-coop") loadProjectAdvisorRequest();
+  if (targetId === "panel-coop") loadStudentCoopProjectSections();
   if (targetId === "panel-job-matching") refreshJobMatchingSource();
   if (targetId === "panel-google-account") studentGoogleAccount?.load();
+  if (['panel-profile', 'panel-google-account'].includes(targetId) && profilePanel.dataset.loadState !== 'loading'
+    && !hasUnsavedStudentProfile() && !isStudentInfoSaving && !isStudentProfileSaving && !isProfileImageUploading
+    && !profileWorkspace?.busy && !profilePdfImport?.busy) loadStudentProfile();
   window.scrollTo({ top: 0, behavior: "smooth" });
   return Promise.resolve(true);
 }
@@ -2115,7 +2127,10 @@ function navigateDashboardPanel(targetId, options = {}) {
   if (!currentStudent || studentLogoutCompleted || !getStudentToken()) return;
   const activePlacement = Object.entries(placementWorkspaces).find(([id]) => placementTabs.isActive(id));
   const proceed = () => activateDashboardPanel(targetId, { preserveEvaluation: true, ...options });
-  if (activePlacement && targetId !== activePlacement[0] && !(activePlacement[0] === 'panel-company-recommendation' && placementTabs.resolve(targetId) === 'panel-evaluate') && activePlacement[1].hasChanges()) {
+  if (placementTabs.isActive('panel-daily') && targetId !== 'panel-daily' && dailyLogWorkspace?.hasChanges()) {
+    showConfirmModal({ title: 'มีบันทึกที่ยังไม่ได้บันทึก', message: 'ร่างจะคงอยู่เมื่อกลับมาในแท็บนี้ กรุณาบันทึกก่อนรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังแท็บที่เลือก', onConfirm: proceed }); return;
+  }
+  if (activePlacement && !placementTabs.sharesView(targetId, activePlacement[0]) && activePlacement[1].hasChanges()) {
     showConfirmModal({ title: 'ออกจากข้อมูลที่ยังไม่บันทึก?', message: 'ร่างยังอยู่เมื่อกลับมาในแท็บนี้ แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังแท็บที่เลือก', onConfirm: proceed }); return;
   }
   if (targetId !== 'panel-profile' && document.getElementById('panel-profile')?.classList.contains('active') && hasUnsavedStudentProfile()) {
@@ -2142,9 +2157,13 @@ window.addEventListener('resize', () => revealNavigationItem(document.querySelec
 sidebarItems.forEach(
   (item) => {
     item.addEventListener("click", event => {
-      const targetId = item.dataset.target;
+      const targetId = item.dataset.target === 'panel-daily' ? 'panel-mentor' : item.dataset.target;
+      if (placementTabs.isActive('panel-daily') && targetId !== 'panel-daily' && dailyLogWorkspace?.hasChanges()) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        showConfirmModal({ title: 'มีบันทึกที่ยังไม่ได้บันทึก', message: 'ร่างจะคงอยู่เมื่อกลับมาในแท็บนี้ กรุณาบันทึกก่อนรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังเมนูที่เลือก', onConfirm: () => activateDashboardPanel(targetId) }); return;
+      }
       const activePlacement = Object.entries(placementWorkspaces).find(([id]) => placementTabs.isActive(id));
-      if (activePlacement && targetId !== activePlacement[0] && !(activePlacement[0] === 'panel-company-recommendation' && placementTabs.resolve(targetId) === 'panel-evaluate') && activePlacement[1].hasChanges()) {
+      if (activePlacement && !placementTabs.sharesView(targetId, activePlacement[0]) && activePlacement[1].hasChanges()) {
         event.preventDefault(); event.stopImmediatePropagation();
         showConfirmModal({ title: 'ออกจากหน้าข้อมูลที่ยังไม่บันทึก?', message: 'ร่างยังอยู่เมื่อกลับมาในหน้านี้ แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ', confirmLabel: 'ไปยังเมนูที่เลือก', onConfirm: () => activateDashboardPanel(targetId) }); return;
       }
@@ -2168,7 +2187,7 @@ sidebarItems.forEach(
           return;
         }
 
-        activateDashboardPanel(targetId);
+        activateDashboardPanel(targetId === 'panel-daily' ? 'panel-mentor' : targetId);
       }
     );
   }
@@ -2504,37 +2523,35 @@ document.getElementById("editJobMatchingProfileBtn")?.addEventListener("click", 
 
 // General browsing is independent from scored recommendations and requires no skills.
 let jobBrowserSequence = 0;
-let jobBrowserPage = 1;
 let jobBrowserLoading = false;
+let jobBrowserApplied = null;
 const jobBrowserForm = document.getElementById("jobBrowserForm");
 const jobCategoryFilter = jobBrowserForm?.elements.namedItem('category');
 if (jobCategoryFilter) populateJobCategorySelect(jobCategoryFilter, { includeLegacy: true });
 const jobBrowserResults = document.getElementById("jobBrowserResults");
 const jobBrowserMessage = document.getElementById("jobBrowserMessage");
-const jobBrowserPrevious = document.getElementById("jobBrowserPrevious");
-const jobBrowserNext = document.getElementById("jobBrowserNext");
+const jobBrowserPagination = document.getElementById("jobBrowserPagination");
 const jobProvinceNames = addressOptions({}, "province");
-const jobProvinceOptions = document.getElementById("jobProvinceOptions");
-if (jobProvinceOptions) jobProvinceOptions.replaceChildren(...["ทุกจังหวัด", ...jobProvinceNames].map(name => {
-  const option = document.createElement("option"); option.value = name; return option;
+const jobProvinceOptions = jobBrowserForm?.elements.namedItem('province');
+if (jobProvinceOptions) jobProvinceOptions.replaceChildren(...["", ...jobProvinceNames].map(name => {
+  const option = document.createElement("option"); option.value = name; option.textContent = name || 'ทุกจังหวัด'; return option;
 }));
 
 function resetJobBrowser() {
   ++jobBrowserSequence;
   jobBrowserLoading = false;
-  jobBrowserPage = 1;
-  jobBrowserResults?.replaceChildren();
+  jobBrowserApplied = null;
+  if (jobBrowserResults) studentCompanyWorkspace.renderJobBrowser(jobBrowserResults, null, { state: { title: 'ค้นหาประกาศรับสมัครงาน', description: 'เลือกตัวกรองแล้วกดค้นหา', name: 'search' } });
   jobBrowserResults?.setAttribute("aria-busy", "false");
-  jobBrowserPrevious.disabled = true; jobBrowserNext.disabled = true;
-  setButtonLoading(jobBrowserForm?.querySelector('button[type="submit"]'), false, "กำลังค้นหา...", "ค้นหาประกาศ");
+  jobBrowserPagination?.replaceChildren();
+  setButtonLoading(jobBrowserForm?.querySelector('button[type="submit"]'), false, "กำลังค้นหา...", "ค้นหา");
   clearMessage(jobBrowserMessage);
-  setText(document.getElementById("jobBrowserPage"), "");
 }
 
 async function loadJobBrowser(page = 1) {
   if (!jobBrowserForm) return;
   const sequence = ++jobBrowserSequence, token = getStudentToken();
-  const filters = new FormData(jobBrowserForm);
+  const filters = page === 1 || !jobBrowserApplied ? new FormData(jobBrowserForm) : new Map(Object.entries(jobBrowserApplied));
   const enteredProvince = String(filters.get("province") || "").trim().replace(/^(?:จังหวัด\s*|จ\.\s*)/u, "").trim();
   const province = ["กรุงเทพ", "กรุงเทพฯ", "กทม", "กทม."].includes(enteredProvince) ? "กรุงเทพมหานคร" : enteredProvince === "ทุกจังหวัด" ? "" : enteredProvince;
   if (province && !jobProvinceNames.includes(province)) {
@@ -2543,31 +2560,30 @@ async function loadJobBrowser(page = 1) {
     return;
   }
   jobBrowserLoading = true;
-  jobBrowserResults.replaceChildren();
+  jobBrowserApplied = { q: String(filters.get('q') || '').trim(), category: filters.get('category') || '', specialization: filters.get('specialization') || '', province };
+  studentCompanyWorkspace.renderJobBrowser(jobBrowserResults, null, { state: { title: 'กำลังค้นหาประกาศ', description: 'กรุณารอสักครู่', kind: 'loading', name: 'refresh' } });
   jobBrowserResults.setAttribute("aria-busy", "true");
-  jobBrowserPrevious.disabled = true; jobBrowserNext.disabled = true;
+  jobBrowserPagination.replaceChildren();
   const searchButton = jobBrowserForm.querySelector('button[type="submit"]');
-  setButtonLoading(searchButton, true, "กำลังค้นหา...", "ค้นหาประกาศ");
+  setButtonLoading(searchButton, true, "กำลังค้นหา...", "ค้นหา");
   showMessage(jobBrowserMessage, "กำลังค้นหาประกาศ...", "loading");
   try {
-    const result = await getPublishedJobs({ q: filters.get("q"), category: filters.get("category"), specialization: filters.get("specialization") || "", province, page, company_id: jobBrowserCompanyId });
+    const result = await getPublishedJobs({ ...jobBrowserApplied, page, company_id: jobBrowserCompanyId });
     if (sequence !== jobBrowserSequence || token !== getStudentToken()) return;
     if (!Array.isArray(result.jobs)) throw new Error("ข้อมูลประกาศไม่สมบูรณ์ กรุณาลองใหม่");
-    jobBrowserPage = result.page;
-    jobBrowserResults.replaceChildren(...result.jobs.map((job) => createJobCard(job, { recommendation: false, canWrite: canUseCoopFeatures(currentStudent), onCompanyDetails: studentCompanyWorkspace.openCompany })));
-    jobBrowserPrevious.disabled = result.page <= 1;
-    jobBrowserNext.disabled = result.page * result.limit >= result.total;
-    setText(document.getElementById("jobBrowserPage"), `หน้า ${result.page} · ${result.total} ประกาศ`);
-    showMessage(jobBrowserMessage, result.jobs.length ? `พบ ${result.total} ประกาศตามเงื่อนไขค้นหา` : "ไม่พบประกาศตามเงื่อนไข ลองเปลี่ยนคำค้นหาหรือตัวกรอง", "info");
+    studentCompanyWorkspace.renderJobBrowser(jobBrowserResults, result, { filtered: !!jobBrowserCompanyId || Object.values(jobBrowserApplied).some(Boolean) });
+    studentCompanyWorkspace.renderJobPages(jobBrowserPagination, result, next => { if (!jobBrowserLoading) loadJobBrowser(next); });
+    clearMessage(jobBrowserMessage);
   } catch (error) {
     if (sequence !== jobBrowserSequence || token !== getStudentToken()) return;
     if (error.status === 401) { clearAuthentication(); redirectToLogin(); return; }
+    studentCompanyWorkspace.renderJobBrowser(jobBrowserResults, null, { state: { title: 'ค้นหาประกาศไม่สำเร็จ', description: 'กรุณากดค้นหาเพื่อลองอีกครั้ง', kind: 'error', name: 'warning' } });
     showMessage(jobBrowserMessage, error.message || "ค้นหาประกาศไม่สำเร็จ กรุณากดค้นหาอีกครั้ง", "error");
   } finally {
     if (sequence === jobBrowserSequence) {
       jobBrowserLoading = false;
       jobBrowserResults.setAttribute("aria-busy", "false");
-      setButtonLoading(searchButton, false, "กำลังค้นหา...", "ค้นหาประกาศ");
+      setButtonLoading(searchButton, false, "กำลังค้นหา...", "ค้นหา");
     }
   }
 }
@@ -2576,8 +2592,6 @@ for (const event of ["input", "change", "reset"]) jobBrowserForm?.addEventListen
   resetJobBrowser();
   showMessage(jobBrowserMessage, "ตัวกรองเปลี่ยนแล้ว กดค้นหาเพื่อดูประกาศจากหน้าแรก", "info");
 });
-jobBrowserPrevious?.addEventListener("click", () => { if (!jobBrowserLoading) loadJobBrowser(Math.max(1, jobBrowserPage - 1)); });
-jobBrowserNext?.addEventListener("click", () => { if (!jobBrowserLoading) loadJobBrowser(jobBrowserPage + 1); });
 
 // ==============================
 // Resume
@@ -3174,7 +3188,7 @@ function renderCoopRequests() {
   if (createRequestBtn) createRequestBtn.disabled = isBusy || unavailable;
   if (createAnotherCoopRequestBtn) createAnotherCoopRequestBtn.disabled = isBusy || unavailable;
   const refresh = document.getElementById('coopRequestsRefresh');
-  if (refresh) refresh.disabled = isBusy;
+  if (refresh) { refresh.disabled = isBusy; refresh.hidden = !coopRequestsLoadError || coopRequestsLoading; }
 
   if (currentCoopRequest) {
     const status = getCoopRequestStatusMeta(currentCoopRequest.status);
@@ -3269,7 +3283,7 @@ async function loadCoopRequests() {
     if (token !== getStudentToken()) return false;
     studentOverview.fail(token);
     coopRequestsLoadError = true;
-    showMessage(coopRequestMessage, `${getCoopRequestErrorMessage(error, "โหลด")} ${coopRequestsLoaded ? 'ยังแสดงข้อมูลครั้งล่าสุด กรุณากดรีเฟรชคำร้อง' : 'กรุณากดรีเฟรชคำร้องก่อนยื่นคำร้องใหม่'}`, "error");
+    showMessage(coopRequestMessage, `${getCoopRequestErrorMessage(error, "โหลด")} ${coopRequestsLoaded ? 'ยังแสดงข้อมูลครั้งล่าสุด กรุณาลองโหลดคำร้องอีกครั้ง' : 'กรุณาลองโหลดคำร้องอีกครั้งก่อนยื่นคำร้องใหม่'}`, "error");
     return false;
   } finally {
     coopRequestsLoading = false;
@@ -3349,7 +3363,7 @@ function applyCoopCompany(company, { preserveJob = false } = {}) {
 function openCoopRequestModal() {
   if (!canUseCoopFeatures(currentStudent)) return;
   if (!coopRequestsLoaded || coopRequestsLoadError) {
-    showToast('กรุณารีเฟรชคำร้องให้สำเร็จก่อนยื่นคำร้องใหม่', 'error');
+    showToast('กรุณาโหลดคำร้องให้สำเร็จก่อนยื่นคำร้องใหม่', 'error');
     return false;
   }
   if (currentCoopRequest) {
@@ -3979,7 +3993,7 @@ function hasUnsavedProjectTopic() {
   return !projectSessionRevoked && Boolean(projectTitle) && projectTitle.value !== (savedProjectTopic ?? "");
 }
 function hasUnsavedProjectWork() {
-  return hasUnsavedProjectTopic() || projectLinks.hasChanges();
+  return hasUnsavedProjectTopic() || projectLinks.hasChanges() || topicExams?.hasChanges();
 }
 
 function syncProjectControls() {
@@ -4078,6 +4092,7 @@ function loadCoopProject({ replaceDraft = false } = {}) {
   const context = projectContext();
   if (!context || isProjectSaving) return Promise.resolve(false);
   const sequence = ++projectLoadSequence;
+  let loadFailed = false;
   const titleBeforeRead = projectTitle?.value || "";
   const dirtyBeforeRead = hasUnsavedProjectTopic() || projectNeedsReconcile;
   if (retryProjectBtn) retryProjectBtn.hidden = true;
@@ -4106,13 +4121,14 @@ function loadCoopProject({ replaceDraft = false } = {}) {
       return true;
     } catch (error) {
       if (projectSessionError(error, context) || sequence !== projectLoadSequence) return false;
+      loadFailed = true;
       showMessage(projectMessage, `${projectErrorMessage(error)} ร่างหัวข้อยังคงอยู่`, "error");
       return false;
     } finally {
       if (projectSessionLive(context) && sequence === projectLoadSequence) {
         projectLoadPromise = null;
         projectMessage?.setAttribute("aria-busy", "false");
-        if (retryProjectBtn) retryProjectBtn.hidden = false;
+        if (retryProjectBtn) retryProjectBtn.hidden = !loadFailed && !projectNeedsReconcile;
         syncProjectControls();
       }
     }
@@ -4233,6 +4249,7 @@ async function saveCoopProjectTopic() {
     if (projectTitle) projectTitle.value = saved.topic;
     savedProjectTopic = latestProjectTopic = saved.topic;
     projectNeedsReconcile = false;
+    if (retryProjectBtn) retryProjectBtn.hidden = true;
     showMessage(projectMessage, "บันทึกหัวข้อโครงการสำเร็จ", "success");
     showToast("บันทึกหัวข้อโครงการสำเร็จ", "success");
   } catch (error) {

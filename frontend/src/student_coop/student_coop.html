@@ -64,11 +64,11 @@
          Sidebar
          ============================== -->
 
-      <aside class="dashboard-sidebar">
+      <aside class="dashboard-sidebar" id="studentSidebar">
         <div class="sidebar-header">
           <span class="sidebar-title">
-            <i class="fa-solid fa-bars"></i>
-            เมนูนักศึกษา
+            <button id="studentSidebarToggle" class="student-sidebar-toggle" type="button" aria-controls="studentSidebar" aria-expanded="true" aria-label="ย่อเมนู" title="ย่อเมนู" hidden><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
+            <span>เมนูนักศึกษา</span>
           </span>
 
           <small>ระบบสหกิจศึกษา</small>
@@ -138,14 +138,6 @@
             </span>
 
             <span class="sidebar-text"> บันทึกการปฏิบัติงาน </span>
-          </button>
-
-          <button type="button" class="sidebar-item" data-target="panel-mentor">
-            <span class="sidebar-icon">
-              <i class="fa-solid fa-user-tie"></i>
-            </span>
-
-            <span class="sidebar-text"> ข้อมูลพี่เลี้ยง </span>
           </button>
 
           <button
@@ -219,7 +211,7 @@
           </section>
           </div>
           <section id="studentAccountProfileOverview" class="account-overview" aria-labelledby="studentAccountProfileHeading" aria-busy="true">
-            <div class="account-overview-heading"><h3 id="studentAccountProfileHeading">รายละเอียดประวัติที่บันทึกแล้ว</h3><button id="studentAccountProfileEdit" type="button" class="btn-primary">ไปแก้ไขประวัตินักศึกษา</button><button id="studentAccountProfileReload" type="button" class="btn-secondary">โหลดประวัติอีกครั้ง</button></div>
+            <div class="account-overview-heading"><h3 id="studentAccountProfileHeading">รายละเอียดประวัติที่บันทึกแล้ว</h3><button id="studentAccountProfileEdit" type="button" class="btn-primary">ไปแก้ไขประวัตินักศึกษา</button><button id="studentAccountProfileReload" type="button" class="btn-secondary" hidden>ลองโหลดประวัติอีกครั้ง</button></div>
             <p id="studentAccountProfileStatus" role="status" aria-live="polite">กำลังโหลดประวัติที่บันทึกแล้ว...</p>
             <div id="studentAccountProfileGroups"></div>
           </section>
@@ -736,10 +728,11 @@
           </div>
 
           <section class="section-card" aria-labelledby="jobBrowserTitle">
-            <div class="section-card-header"><h3 id="jobBrowserTitle">ค้นหาประกาศทั้งหมด</h3></div>
+            <div class="section-card-header"><h3 id="jobBrowserTitle">ประกาศรับสมัครงานทั้งหมด</h3></div>
             <p class="job-matching-note">ค้นหาประกาศทั่วไปแยกจากอันดับงานแนะนำ ไม่มีคะแนนจากการวิเคราะห์ในส่วนนี้</p>
             <form id="jobBrowserForm" class="job-browser-form" role="search">
               <label>ตำแหน่ง บริษัท หรือทักษะ<input type="search" name="q" maxlength="255" placeholder="ค้นหาตำแหน่งหรือสถานประกอบการ" /></label>
+              <label>จังหวัด<select name="province" aria-label="จังหวัดของประกาศ"><option value="">ทุกจังหวัด</option></select></label>
               <label>หมวดหมู่<select name="category"><option value="">ทุกหมวดหมู่</option></select></label>
               <label>สายงาน IT / เทคโนโลยี<select name="specialization" aria-describedby="jobBrowserFilterHelp">
                 <option value="">ทุกสายงาน</option>
@@ -760,18 +753,13 @@
                 <option value="ui_ux">UI/UX และงานออกแบบดิจิทัล</option>
                 <option value="other">อื่น ๆ (ตามหมวดหลักที่บันทึก)</option>
               </select></label>
-              <label>จังหวัด<input type="search" name="province" list="jobProvinceOptions" maxlength="100" placeholder="ทุกจังหวัด" autocomplete="off" /><datalist id="jobProvinceOptions"></datalist></label>
-              <button type="submit" class="btn-secondary">ค้นหาประกาศ</button>
+              <button type="submit" class="btn-primary">ค้นหา</button>
               <button type="reset" class="btn-secondary">ล้างตัวกรอง</button>
             </form>
-            <p id="jobBrowserFilterHelp" class="job-matching-note">พิมพ์ค้นหาจังหวัดจากรายการ 77 จังหวัดได้ สายงานย่อยค้นจากคำในชื่อตำแหน่งและรายละเอียด จึงอาจไม่ครอบคลุมทุกประกาศและไม่ใช่การยืนยันคุณสมบัติ</p>
+            <p id="jobBrowserFilterHelp" class="job-matching-note">เลือกจังหวัดจากรายการ 77 จังหวัดได้ สายงานย่อยค้นจากคำในชื่อตำแหน่งและรายละเอียด จึงอาจไม่ครอบคลุมทุกประกาศและไม่ใช่การยืนยันคุณสมบัติ</p>
             <p id="jobBrowserMessage" class="message" role="status" aria-live="polite"></p>
-            <div id="jobBrowserResults" class="job-matching-results" aria-busy="false" aria-labelledby="jobBrowserTitle"></div>
-            <nav class="job-browser-pagination" aria-label="หน้าประกาศงาน">
-              <button type="button" class="btn-secondary" id="jobBrowserPrevious" disabled>ก่อนหน้า</button>
-              <span id="jobBrowserPage" aria-live="polite"></span>
-              <button type="button" class="btn-secondary" id="jobBrowserNext" disabled>ถัดไป</button>
-            </nav>
+            <div id="jobBrowserResults" aria-busy="false" aria-labelledby="jobBrowserTitle"></div>
+            <div id="jobBrowserPagination" class="coop-workspace-pager" aria-label="หน้าประกาศงาน"></div>
           </section>
 
           <div class="section-card">
@@ -813,7 +801,7 @@
           </div>
 
           <p class="message" id="coopRequestMessage" role="status" aria-live="polite"></p>
-          <button type="button" class="btn-secondary" id="coopRequestsRefresh">รีเฟรชคำร้อง</button>
+          <button type="button" class="btn-secondary coop-request-retry" id="coopRequestsRefresh" hidden><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> ลองโหลดคำร้องอีกครั้ง</button>
 
           <div class="section-card coop-request-current" id="coopRequestCurrent" tabindex="-1" hidden>
             <div class="request-card-head coop-current-card-head">
@@ -889,7 +877,7 @@
             <span class="daily-header-icon" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
             <div>
               <h2>บันทึกการปฏิบัติงาน</h2>
-              <p>บันทึกการปฏิบัติงานของนักศึกษาสหกิจศึกษา</p>
+              <p>จัดการข้อมูลการปฏิบัติงานและบันทึกผลการปฏิบัติงานสหกิจศึกษา</p>
             </div>
             <span class="daily-header-caption"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> บันทึกทุกวัน · ส่งทุกสัปดาห์</span>
           </div>
@@ -899,7 +887,7 @@
               <label for="dailyWeekDate">เลือกวันที่เพื่อดูสัปดาห์หรือประวัติ</label>
               <div class="daily-date-actions">
                 <input type="date" id="dailyWeekDate" aria-describedby="dailyWeekSummary" />
-                <button type="button" class="btn-secondary" id="dailyReload"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> โหลดใหม่</button>
+                <button type="button" class="btn-secondary" id="dailyReload" hidden><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> ลองโหลดอีกครั้ง</button>
               </div>
             </div>
             <div class="daily-submit-actions">
@@ -1041,8 +1029,9 @@
               </button>
 
               <p class="message" id="projectMessage" role="status"></p>
-              <button type="button" class="btn-secondary" id="retryProjectBtn" hidden>โหลดหัวข้อล่าสุด / ลองใหม่</button>
+              <button type="button" class="btn-secondary" id="retryProjectBtn" hidden>ลองโหลดหัวข้ออีกครั้ง</button>
             </div>
+            <section id="studentProjectExamSchedule" aria-label="กำหนดการสอบหัวข้อโครงการและคณะกรรมการ" aria-live="polite"><p class="coop-help">กำลังโหลดกำหนดการสอบ...</p></section>
           </section>
 
           <section id="co09Student" aria-label="การสอบหัวข้อโครงการสหกิจศึกษา CO-09"></section>
@@ -1128,9 +1117,9 @@
           <div class="section-card">
             <div class="request-card-head">
               <div>
-                <h4>
-                  <i class="fa-solid fa-user-tie"></i>
-                  ข้อมูลพี่เลี้ยงปัจจุบัน
+                <h4 id="studentWorkMentorHeading">
+                  <span class="student-work-section-icon"><i class="fa-solid fa-user-tie" aria-hidden="true"></i></span>
+                  ข้อมูลพี่เลี้ยง
                 </h4>
 
                 <p>ข้อมูลที่ใช้ติดต่อและประสานงานระหว่างสหกิจศึกษา</p>

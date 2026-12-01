@@ -272,6 +272,33 @@
 #panel-profile .profile-address-option:hover, #panel-profile .profile-address-option[aria-selected="true"] { background: var(--primary-soft); color: var(--primary); }
 #panel-profile .profile-address-help { margin: 6px 0 0; overflow-wrap: anywhere; }
 #panel-profile .profile-address-popup[hidden], #panel-profile #profileStructuredAddresses input[hidden] { display: none; }
+
+/* Compact address-copy controls share the profile's theme and native keyboard behavior. */
+#panel-profile .profile-address-copy { min-width: 0; margin-block: 0 var(--space-2); }
+#panel-profile .profile-address-copy > .profile-address-copy-control {
+  display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%;
+  margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--white); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; line-height: 1.6;
+  cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
+}
+#panel-profile .profile-address-copy-control > input[type="checkbox"] {
+  appearance: auto; flex: 0 0 18px; width: 18px; height: 18px; min-width: 18px; min-height: 18px;
+  margin: 0; padding: 0; border-radius: 0; accent-color: var(--primary); cursor: inherit;
+}
+#panel-profile .profile-address-copy-control > i { flex: 0 0 16px; width: 16px; font-size: 16px; color: var(--muted); text-align: center; }
+#panel-profile .profile-address-copy-control > span { min-width: 0; overflow-wrap: anywhere; }
+#panel-profile .profile-address-copy-control:hover:not(:has(:disabled)) { border-color: var(--primary); background: var(--hover-surface); }
+#panel-profile .profile-address-copy-control:has(:checked) { border-color: var(--primary); background: var(--primary-soft); }
+#panel-profile .profile-address-copy-control:has(:checked) > i { color: var(--primary); }
+#panel-profile .profile-address-copy-control:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+#panel-profile .profile-address-copy-control:has(:disabled) { color: var(--muted); cursor: not-allowed; }
+#panel-profile .profile-address-copy-help { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--font-size-sm); line-height: 1.6; overflow-wrap: anywhere; }
+#panel-profile .profile-address-copy:has(:checked) > .profile-address-copy-help { color: var(--primary); }
+#panel-profile .profile-address-copy-help[hidden] { display: none; }
+#panel-profile .profile-address-copy ~ textarea[readonly] { background: var(--bg); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  #panel-profile .profile-address-copy-control { transition: none; }
+}
 @media (max-width: 768px) {
   #panel-profile .profile-record-summary { grid-template-columns: minmax(0, 1fr); }
 }

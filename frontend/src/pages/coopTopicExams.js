@@ -45,17 +45,18 @@ export function mountTopicExams({ document, container, role = 'student', client 
       catch (error) { urlError(error.message); }
     });
   }
-  let current = null, teachers = [], page = 1, hasNext = false, busy = false, dirty = false, conflict = false, serial = 0, session = client.getToken(), revoked = false;
+  let current = null, teachers = [], page = 1, hasNext = false, busy = false, dirty = false, conflict = false, readFailed = false, serial = 0, session = client.getToken(), revoked = false;
   let previewUrl = null;
   const dirtyForms = new Set();
   const live = () => !revoked && !!session && client.getToken() === session;
   function clearPreview() { get('pdfPreview')?.remove(); if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null; }
-  function wipe() { revoked = true; ++serial; current = null; clearPreview(); get('detail').replaceChildren(); get('identity').replaceChildren(); get('list')?.replaceChildren(); get('workspace').hidden = true; if (!manager) { dirty = false; dirtyForms.clear(); documentControls.upload.reset(); documentControls.url.reset(); urlError(); controls(); } say('สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่', true); }
+  function wipe() { revoked = true; ++serial; current = null; clearPreview(); view?.clear?.(document); get('detail').replaceChildren(); get('identity').replaceChildren(); get('list')?.replaceChildren(); get('workspace').hidden = true; if (!manager) { dirty = false; dirtyForms.clear(); documentControls.upload.reset(); documentControls.url.reset(); urlError(); controls(); } say('สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่', true); }
   function say(message, error = false) { get('message').textContent = message; get('message').setAttribute('role', error ? 'alert' : 'status'); }
   function controls() {
     container.setAttribute('aria-busy', String(busy));
     for (const control of container.querySelectorAll('button,input,select,textarea')) control.disabled = busy || !live();
     if (!current) for (const control of get('workspace').querySelectorAll('button,input,select,textarea')) control.disabled = true;
+    if (!manager && view) get('refresh').hidden = !readFailed && !conflict;
     if (manager) { get('prev').disabled ||= page === 1; get('next').disabled ||= !hasNext; if (current?.exam.status === 'completed') get('schedule').querySelector('fieldset').disabled = true; }
   }
   function failure(error) {
@@ -99,13 +100,16 @@ export function mountTopicExams({ document, container, role = 'student', client 
     for (const [key,label] of Object.entries(roleLabels)) { const option = el('option',label); option.value = key; roles.append(option); } roles.value = member.role || 'member'; roleLabel.append(roles);
     const remove = el('button','ลบกรรมการ'); remove.type = 'button'; remove.addEventListener('click', () => { row.remove(); dirty = true; dirtyForms.add('schedule'); }); row.append(teacherLabel,roleLabel,remove); get('committee').append(row);
   }
-  async function readDetail(path) { const response = await client.call(path); if (!live()) return wipe(); current = response.data; conflict = false; dirty = false; dirtyForms.clear(); render(); say('โหลดข้อมูลล่าสุดแล้ว'); }
+  async function readDetail(path) { const response = await client.call(path); if (!live()) return wipe(); current = response.data; readFailed = false; conflict = false; dirty = false; dirtyForms.clear(); render(); say(manager ? 'โหลดข้อมูลล่าสุดแล้ว' : ''); }
   async function mayReload(action) {
     if (!dirty && !conflict) return run(action);
     confirm({ title: 'โหลดข้อมูลล่าสุด', message: 'ร่างที่ยังไม่บันทึกจะถูกแทนที่ กรุณาตรวจสอบข้อมูลล่าสุดก่อนแก้ไขหรือบันทึกอีกครั้ง', confirmLabel: 'โหลดข้อมูลล่าสุด', onConfirm: () => run(action) });
   }
   async function refresh() {
-    if (!manager) return readDetail('/me');
+    if (!manager) {
+      try { return await readDetail('/me'); }
+      catch (error) { readFailed = true; if (!current) view?.loadError?.(document); throw error; }
+    }
     const sequence = ++serial, result = await client.call(`/manage/students?page=${page}&search=${encodeURIComponent(input('search','search').value.trim())}`);
     if (!live() || sequence !== serial) return;
     hasNext = result.has_next; get('list').replaceChildren(); get('page').textContent = `หน้า ${page}`;
@@ -170,7 +174,7 @@ export function mountTopicExams({ document, container, role = 'student', client 
   target?.addEventListener('storage', () => { if (!live()) { wipe(); controls(); } });
   target?.addEventListener('pagehide',clearPreview);
   controls();
-  return { refresh: () => run(refresh), ready: manager ? run(refresh) : Promise.resolve(), revoke: wipe };
+  return { refresh: () => !manager && dirty ? Promise.resolve() : run(refresh), ready: manager ? run(refresh) : Promise.resolve(), revoke: wipe, hasChanges: () => dirty, isBusy: () => busy };
 }
 
 if (typeof document !== 'undefined') {

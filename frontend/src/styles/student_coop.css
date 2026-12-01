@@ -213,8 +213,11 @@ a {
    ============================== */
 
 .dashboard-layout {
+  --student-sidebar-expanded-width: 264px;
+  --student-sidebar-collapsed-width: 72px;
+  --student-sidebar-width: var(--student-sidebar-expanded-width);
   display: grid;
-  grid-template-columns: 255px minmax(0, 1fr);
+  grid-template-columns: var(--student-sidebar-width) minmax(0, 1fr);
   min-height: calc(100vh - 70px);
 }
 
@@ -2019,10 +2022,6 @@ a {
    ============================== */
 
 @media (max-width: 1000px) {
-  .dashboard-layout {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-
   .dashboard-content {
     padding: 22px;
   }
@@ -3999,7 +3998,6 @@ textarea::placeholder {
 /* Shared UI scale and responsive refinement; document/print layout is unchanged. */
 @media screen {
   .dashboard-layout, .dashboard-sidebar, .dashboard-content, .content-panel { min-width: 0; }
-  .dashboard-layout { grid-template-columns: 264px minmax(0, 1fr); }
   .dashboard-content { padding: 28px; overflow-wrap: anywhere; }
   .dashboard-content > .content-panel { max-width: 1240px; margin-inline: auto; }
   .nav-container { height: auto; flex-wrap: wrap; padding-block: 12px; }
@@ -4048,7 +4046,7 @@ textarea::placeholder {
   .modal-footer { flex-wrap: wrap; }
   #panel-profile .profile-tab, #profileEditModal .profile-tab { min-height: 44px; font-size: var(--ui-text-label); }
   @media (min-width: 768px) and (max-width: 1023px) {
-    .dashboard-layout { grid-template-columns: 224px minmax(0, 1fr); }
+    .dashboard-layout { --student-sidebar-expanded-width: 224px; }
     .dashboard-content { padding: 24px 18px; }
     .stat-row, .info-grid, .form-grid, .coop-request-summary, .coop-readonly-grid,
     .profile-form-grid, #panel-evaluate .evaluation-summary-grid { grid-template-columns: minmax(0, 1fr); }
@@ -4077,4 +4075,32 @@ textarea::placeholder {
     .modal-header, .modal-body, .modal-footer { padding: 16px; }
     .modal-footer > button { flex: 1 1 160px; }
   }
+}
+
+/* Student-only sidebar collapse; mobile keeps its existing scrolling menu. */
+#studentSidebar .student-sidebar-toggle { display:inline-flex; align-items:center; justify-content:center; flex:0 0 38px; width:38px; height:38px; padding:8px; border:1px solid transparent; border-radius:8px; color:var(--primary); background:var(--white); cursor:pointer; }
+#studentSidebar .student-sidebar-toggle > svg { width:20px; height:20px; }
+#studentSidebar .student-sidebar-toggle:hover { background:var(--primary-soft); }
+#studentSidebar .student-sidebar-toggle:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+#studentSidebar .student-sidebar-toggle[hidden] { display:none!important; }
+.student-sidebar-tooltip { position:fixed; z-index:1500; max-width:min(260px,calc(100vw - 16px)); padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--primary-dark); color:var(--white); box-shadow:var(--shadow-sm); font:inherit; font-size:14px; line-height:1.6; overflow-wrap:anywhere; pointer-events:none; }
+.student-sidebar-tooltip[hidden] { display:none; }
+@media (min-width:768px) {
+  .dashboard-layout { transition:grid-template-columns 200ms ease; }
+  .dashboard-layout.student-sidebar-collapsed { --student-sidebar-width:var(--student-sidebar-collapsed-width); }
+  #studentSidebar .sidebar-header { padding:0 4px 14px; }
+  #studentSidebar .sidebar-title { gap:8px; }
+  .student-sidebar-collapsed #studentSidebar { padding-inline:8px; }
+  .student-sidebar-collapsed #studentSidebar :is(.sidebar-text,.sidebar-title > span,.sidebar-header small,.sidebar-divider > span) { display:none; }
+  .student-sidebar-collapsed #studentSidebar .sidebar-header { padding:0 0 10px; margin-bottom:8px; }
+  .student-sidebar-collapsed #studentSidebar .sidebar-title { justify-content:center; }
+  .student-sidebar-collapsed #studentSidebar .student-sidebar-toggle > svg { transform:rotate(180deg); }
+  .student-sidebar-collapsed #studentSidebar .sidebar-item { justify-content:center; gap:0; padding:8px; }
+  .student-sidebar-collapsed #studentSidebar .sidebar-item:hover { transform:none; }
+  .student-sidebar-collapsed #studentSidebar .sidebar-divider { margin:8px 4px; }
+  #studentSidebar .sidebar-item:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .dashboard-layout { transition:none; }
+  #studentSidebar :is(button,.sidebar-icon) { transition:none; }
 }

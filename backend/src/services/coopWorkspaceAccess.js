@@ -16,13 +16,17 @@ async function authorizeWorkspace(m, context, permission, transaction, write = f
     p.requirePermission(principal, permission);
     return principal;
   }
-  if (!['department_staff', 'teacher'].includes(role) || claims.role !== role)
+  // T03 uses the existing Teacher context for a verified Head's Teacher account.
+  // The search service still applies the same advisor/student resource scope.
+  const headTeacher = role === 'teacher' && permission === 'coop-search.read' && claims.role === 'department_head'
+    && claims.actor_type === 'teacher' && claims.teacher_id === claims.id;
+  if (!['department_staff', 'teacher'].includes(role) || (claims.role !== role && !headTeacher))
     throw new WorkflowError('ไม่มีสิทธิ์เข้าพื้นที่ทำงานนี้', 403);
   uuid(claims.id);
   const Model = role === 'teacher' ? m.Teacher : m.DepartmentStaff;
   const actor = await Model.findOne({ where: { id: claims.id, ...(role === 'teacher' ? { status: 'active' } : { is_active: true }) },
-    attributes: ['id'], transaction, ...(lock ? { lock } : {}) });
-  if (!actor) throw new WorkflowError('บัญชีไม่พร้อมใช้งาน', 403);
+    attributes: headTeacher ? ['id', 'is_department_head'] : ['id'], transaction, ...(lock ? { lock } : {}) });
+  if (!actor || (headTeacher && actor.is_department_head !== true)) throw new WorkflowError('บัญชีไม่พร้อมใช้งาน', 403);
   await assertAccountAccess(m, role, actor.id, { transaction, issuedAt: claims.iat });
   return actor;
 }
