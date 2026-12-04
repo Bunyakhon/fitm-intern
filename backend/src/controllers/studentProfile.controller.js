@@ -64,6 +64,8 @@ const uploadResume = async (req, res) => {
 
     const { resume, previousStoragePath } = await sequelize.transaction(
       async (transaction) => {
+        // Serialize first uploads too, when there is no Resume row to lock yet.
+        await Student.findByPk(student.id, { attributes: ["id"], transaction, lock: transaction.LOCK.UPDATE });
         const existingResume = await StudentFile.findOne({
           where: {
             student_id: student.id,
@@ -140,12 +142,24 @@ const uploadResume = async (req, res) => {
     }
 
     const extractionStatus = extractionMethod ? "ready" : "failed";
-    await resume.update({
+    // Atomic compare-and-set: a replacement changes storage_path and resets
+    // status to pending. An older extraction may never update that new file.
+    const [updated] = await StudentFile.update({
       extracted_text: extractionMethod ? extracted.slice(0, 20_000) : null,
       extraction_method: extractionMethod,
       extraction_status: extractionStatus,
       extracted_at: extractionMethod ? new Date() : null,
-    });
+    }, { where: { id: resume.id, student_id: student.id, file_type: "resume",
+      storage_path: newStoragePath, extraction_status: "pending" } });
+
+    if (!updated) {
+      const latest = await StudentFile.findOne({ where: { student_id: student.id, file_type: "resume" },
+        attributes: ["original_name", "mime_type", "file_size", "extraction_status", "extraction_method"] });
+      return res.status(200).json({ message: "ผลอ่านข้อความนี้ถูกละเว้น เพราะ Resume หรือสถานะการประมวลผลเปลี่ยนแล้ว", superseded: true,
+        resume: latest ? { original_name: latest.original_name, mime_type: latest.mime_type,
+          file_size: Number(latest.file_size), extraction_status: latest.extraction_status,
+          extraction_method: latest.extraction_method } : null });
+    }
 
     return res.status(200).json({
       message: "อัปโหลด Resume สำเร็จ",

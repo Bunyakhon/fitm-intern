@@ -6,7 +6,7 @@ const { TABLES } = require('../services/coopPrerequisiteCatalog.service');
 const CHECKS = [
   ['coop_prerequisite_catalog_programs', 'coop_catalog_program_revision_check', "CHECK (program IN ('IT','INE') AND revision > 0)"],
   ['coop_prerequisite_catalog_courses', 'coop_catalog_course_values_check', "CHECK (program IN ('IT','INE') AND course_code ~ '^[0-9]{9}$' AND length(btrim(course_name)) > 0 AND display_order BETWEEN 0 AND 10000 AND version > 0)"],
-  ['coop_prerequisite_catalog_grants', 'coop_catalog_grant_permission_check', "CHECK (program IN ('IT','INE') AND permission = 'coop_prerequisite_catalog.manage')"],
+  ['coop_prerequisite_catalog_grants', 'coop_catalog_grant_permission_check', "CHECK (program IN ('IT','INE') AND permission IN ('coop_prerequisite_catalog.manage','coop_eligibility.review'))"],
 ];
 const SNAPSHOT_CHECK = "CHECK (program IN ('IT','INE') AND course_code ~ '^[0-9]{9}$')";
 async function installCatalog(models, { expectedDatabase, env = process.env } = {}) {

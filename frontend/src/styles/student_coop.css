@@ -1056,7 +1056,7 @@ a {
 #panel-job-matching .job-contact-details a { display: inline; overflow-wrap: anywhere; text-underline-offset: 3px; }
 #panel-job-matching .job-contact-synthetic-label { color: var(--muted); font-size: .85rem; }
 #panel-job-matching .job-contact-advice { color: var(--muted); font-size: .9rem; margin-bottom: 12px; }
-#panel-job-matching .job-browser-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; margin: 16px 0; }
+#panel-job-matching .job-browser-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 12px; align-items: end; margin: 16px 0; }
 #panel-job-matching .job-browser-form label { display: grid; gap: 6px; min-width: 0; font-size: .87rem; }
 #panel-job-matching .job-browser-form input,
 #panel-job-matching .job-browser-form select { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--card, #fff); color: var(--text); font: inherit; }
@@ -1077,7 +1077,7 @@ a {
   #panel-job-matching .job-contact-fields { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   #panel-job-matching .job-contact-fields dd + dt { margin-top: 6px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   #panel-job-matching .job-browser-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
@@ -1132,12 +1132,17 @@ a {
 
 .job-matching-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
+#panel-job-matching .job-matching-results-header { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+
 .job-matching-actions button {
   min-height: 44px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .job-matching-result-source {
@@ -1496,7 +1501,7 @@ a {
 }
 
 .upload-box {
-  padding: 40px 20px;
+  padding: var(--space-6);
 
   border: 2px dashed var(--border);
   border-radius: 12px;
@@ -1524,13 +1529,6 @@ a {
   color: var(--muted);
 }
 
-.upload-box input {
-  display: block;
-
-  max-width: 400px;
-
-  margin: 0 auto 14px;
-}
 
 /* ==============================
    Buttons
@@ -2445,8 +2443,33 @@ textarea::placeholder {
    ============================== */
 
 #panel-request > .message {
-  margin: 0 0 14px;
+  margin: 0;
 }
+
+/* Compact request workspace: own its spacing without changing other panels. */
+#panel-request.active { display: flex; flex-direction: column; gap: var(--space-4); }
+#panel-request > .panel-header { margin: 0; padding: var(--space-4) 20px; }
+#panel-request > .consent-documents { margin: 0; }
+#panel-request > .section-card { margin: 0; padding: var(--space-4) 20px; min-width: 0; }
+#panel-request > .message:empty, #panel-request > [hidden], #studentConsentDocuments:empty, #panel-request .coop-history-table-wrapper[hidden] { display: none; }
+#panel-request :is(.btn-primary, .btn-secondary, .btn-danger-outline) { min-height: 38px; padding: 7px 12px; border-radius: var(--radius-sm); font-size: .82rem; line-height: 1.5; }
+#panel-request .coop-request-empty-layout { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; align-items: center; gap: var(--space-3); min-height: 72px; }
+#panel-request .coop-request-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-md); color: var(--color-primary); background: var(--color-primary-soft); font-size: 1.3rem; }
+#panel-request .coop-request-empty-layout h4 { margin: 0; color: var(--text); font-size: 1rem; line-height: 1.5; }
+#panel-request .coop-request-empty-layout p { margin: var(--space-1) 0 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+#panel-request .coop-request-history .request-card-head { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-3); }
+#panel-request .coop-request-history .request-card-head h4 { margin: 0; font-size: 1rem; }
+#panel-request .coop-request-count { padding: 3px 9px; border-radius: 999px; background: var(--color-primary-soft); color: var(--color-primary); font-size: .78rem; }
+#panel-request .coop-history-table-wrapper { margin-top: var(--space-3); }
+#panel-request .coop-history-table-wrapper :is(th, td) { padding: 10px 12px; font-size: .85rem; line-height: 1.5; }
+#panel-request .coop-history-empty { padding: var(--space-4) 0 0; text-align: left; }
+@media(max-width:700px) {
+  #panel-request > .section-card, #panel-request > .panel-header { padding: var(--space-4); }
+  #panel-request :is(.btn-primary, .btn-secondary, .btn-danger-outline) { min-height: 44px; }
+  #panel-request .coop-request-empty-layout { grid-template-columns: 44px minmax(0,1fr); min-height: 0; }
+  #panel-request .coop-request-empty-layout > button { grid-column: 1 / -1; justify-self: end; }
+}
+@media(max-width:480px) { #panel-request .coop-request-empty-layout > button { width: 100%; } }
 
 .coop-request-current,
 .coop-request-history {
@@ -4103,4 +4126,82 @@ textarea::placeholder {
 @media (prefers-reduced-motion:reduce) {
   .dashboard-layout { transition:none; }
   #studentSidebar :is(button,.sidebar-icon) { transition:none; }
+}
+
+/* Week 3: Student overview and existing Resume uploader only. */
+#panel-overview { min-width: 0; overflow-wrap: anywhere; }
+#panel-overview .overview-welcome { min-height: 88px; padding: var(--space-4) var(--space-6); gap: var(--space-4); justify-content: space-between; flex-wrap: wrap; }
+#panel-overview .overview-welcome > div { min-width: 0; flex: 1 1 260px; }
+#panel-overview .overview-welcome b { font-size: var(--ui-text-lg, 1.125rem); }
+#overviewWelcomeStatus { margin-top: var(--space-2); }
+#panel-overview .section-card { padding: var(--space-6); min-width: 0; }
+#panel-overview .section-card-header { margin-bottom: var(--space-3); gap: var(--space-3); flex-wrap: wrap; }
+#panel-overview .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+#panel-overview .stat-box { min-width: 0; padding: var(--space-4); gap: var(--space-3); align-items: flex-start; }
+#panel-overview .stat-box > div:last-child { min-width: 0; }
+#panel-overview .stat-box b { font-size: var(--ui-text-body); margin-top: var(--space-2); }
+#panel-overview .stat-icon { width: 36px; height: 36px; flex-basis: 36px; border-radius: var(--radius-sm); }
+#panel-overview .overview-link { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; background: transparent; color: var(--primary); font: inherit; font-size: var(--ui-text-sm); font-weight: 600; text-align: start; cursor: pointer; padding: var(--space-1) 0; }
+#panel-overview .overview-link:hover { color: var(--primary-dark); text-decoration: underline; }
+#panel-overview :is(button, summary, a):focus-visible, #resumeUploadArea :is(button, label):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+#panel-overview .info-grid { gap: var(--space-4); }
+#panel-overview .info-item { min-width: 0; }
+#panel-overview .info-item strong { white-space: pre-wrap; overflow-wrap: anywhere; }
+#panel-overview .empty-state { padding: var(--space-6) var(--space-2); }
+#panel-overview .empty-state > i { font-size: 2rem; }
+#panel-overview .empty-state .btn-primary { margin-top: var(--space-4); }
+#panel-overview :is(.overview-muted, #overviewProgressHint, #coopOverviewStatus, #studentSupervisionStatus) { color: var(--muted); font-size: var(--ui-text-sm); line-height: 1.7; }
+#panel-overview .overview-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); list-style: none; gap: var(--space-3); margin-top: var(--space-4); }
+#panel-overview .overview-step { display: grid; align-content: start; gap: var(--space-2); min-width: 0; border-top: 2px solid var(--border); padding-top: var(--space-3); font-size: var(--ui-text-sm); }
+#panel-overview .overview-step-number { width: 28px; height: 28px; display: grid; place-items: center; background: var(--color-disabled-surface); color: var(--muted); border-radius: 50%; font-weight: 600; }
+#panel-overview .overview-step small { color: var(--muted); }
+#panel-overview .overview-step[data-state=completed] { border-color: var(--color-success); }
+#panel-overview .overview-step[data-state=completed] .overview-step-number { background: var(--color-success-soft); color: var(--color-success); }
+#panel-overview .overview-step[data-state=current] { border-color: var(--primary); }
+#panel-overview .overview-step[data-state=current] .overview-step-number { background: var(--primary); color: var(--white); }
+#panel-overview .overview-step[data-state=rejected] { border-color: var(--color-danger); }
+#panel-overview .overview-step[data-state=rejected] .overview-step-number { background: var(--color-danger-soft); color: var(--color-danger); }
+#panel-overview .coop-status-badge { display: inline-flex; max-width: 100%; margin-top: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: 999px; color: var(--muted); background: var(--color-disabled-surface); font-size: var(--ui-text-sm); line-height: 1.6; white-space: normal; opacity: 1; }
+#panel-overview .coop-status-badge[data-tone=warning] { color: var(--color-warning); background: var(--color-warning-soft); }
+#panel-overview .coop-status-badge[data-tone=success] { color: var(--color-success); background: var(--color-success-soft); }
+#panel-overview .coop-status-badge[data-tone=danger] { color: var(--color-danger); background: var(--color-danger-soft); }
+#panel-overview .coop-status-badge[data-tone=info] { color: var(--primary); background: var(--primary-soft); }
+#panel-overview .overview-work-location { grid-column: 1 / -1; min-width: 0; }
+#panel-overview .overview-supervision-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
+#panel-overview .overview-visit { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); min-width: 0; }
+#panel-overview .overview-visit .supervision-card { border: 0; margin: 0; padding: 0; }
+#panel-overview .overview-visit-date { font-weight: 600; }
+#panel-overview .overview-visit summary { min-height: 44px; align-content: center; color: var(--primary); cursor: pointer; }
+#panel-overview .overview-activity { list-style: none; margin-top: var(--space-3); }
+#panel-overview .overview-activity li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); font-size: var(--ui-text-sm); }
+#panel-overview .overview-activity time { color: var(--muted); }
+#resumeUploadArea { background: var(--bg); min-width: 0; }
+#resumeUploadArea .resume-file-picker { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); max-width: 680px; margin: var(--space-4) auto; padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); text-align: start; }
+#resumeUploadArea .resume-native-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#resumeUploadArea .resume-file-label { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); min-height: 44px; padding: 10px 16px; cursor: pointer; }
+#resumeUploadArea .resume-native-input:focus-visible + .resume-file-label { outline: 2px solid var(--primary); outline-offset: 3px; }
+#resumeUploadArea .resume-file-label:hover { border-color: var(--primary); background: var(--primary-soft); }
+#resumeUploadArea .resume-native-input:disabled + .resume-file-label { color: var(--color-disabled); background: var(--color-disabled-surface); cursor: not-allowed; }
+#resumeUploadArea .resume-file-summary { display: grid; gap: var(--space-1); flex: 1 1 180px; min-width: 0; }
+#resumeFileName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#resumeFileSize { color: var(--muted); font-size: var(--ui-text-sm); }
+#resumeMessage { overflow-wrap: anywhere; }
+#uploadResumeBtn { min-height: 44px; }
+#panel-job-matching .job-browser-form button { min-height: 44px; padding: 10px 16px; }
+@media (max-width: 1200px) {
+  #panel-overview .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #panel-overview .overview-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  #panel-overview .overview-welcome, #panel-overview .section-card { padding: var(--space-4); }
+  #panel-overview .overview-welcome > div { flex-basis: 100%; }
+  #overviewPrimaryAction { width: 100%; }
+  #panel-overview .stat-row, #panel-overview .overview-supervision-grid { grid-template-columns: minmax(0, 1fr); }
+  #panel-overview .overview-steps { grid-template-columns: minmax(0, 1fr); }
+  #panel-overview .overview-step { grid-template-columns: 28px minmax(0, 1fr); align-items: center; }
+  #panel-overview .overview-step-number { grid-row: span 2; }
+  #panel-overview .overview-step small { grid-column: 2; }
+  #panel-overview .overview-activity li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  #resumeUploadArea { padding: var(--space-4); }
+  #resumeUploadArea .resume-file-label, #uploadResumeBtn { width: 100%; }
 }

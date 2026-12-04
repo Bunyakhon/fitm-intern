@@ -118,5 +118,5 @@ export function createAccountDirectory({ document, openAccount, onClose, tab }) 
     if (![401, 403, 404].includes(failure?.status)) { const button = el('button', 'ลองโหลดรายละเอียดอีกครั้ง', 'admin-button secondary'); button.type = 'button'; button.addEventListener('click', retry); note.append(button); }
     get('adminDetailBody').replaceChildren(note);
   }
-  return { message, filterSummary, busy, loading, error, rows, detailLoading, detailReady, detailError, close: () => modal.close() };
+  return { message, filterSummary, busy, loading, error, rows, detailLoading, detailReady, detailError, modal, close: () => modal.close() };
 }

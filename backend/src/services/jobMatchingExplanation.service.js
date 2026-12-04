@@ -1,6 +1,8 @@
 // Read-only explanation of existing inputs/results. Never used to rank, filter
 // or score jobs, and never presented as TF-IDF feature attribution.
 const normalize = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().toLowerCase() : "";
+// Separate backend/NLP build contexts share this contract via focused regression cases.
+const COMBINED_WEIGHTS = Object.freeze({ profile: 0.30, resume: 0.70 });
 
 function containsLiteralName(text, name) {
   const literal = normalize(name);
@@ -21,17 +23,19 @@ const LIMITATIONS = [
   "คะแนนขึ้นกับชุดประกาศที่ใช้สร้าง TF-IDF ในรอบนั้น; การเพิ่มหรือลบงานอาจทำให้คะแนนเปลี่ยน",
 ];
 
-function describeAnalysis({ savedSource, candidate, usesProfile, mode, topK, minScore, jobCount }) {
+function describeAnalysis({ savedSource, candidate, usesProfile, mode, requestedMode = mode, resumeStatus, topK, minScore, jobCount }) {
   const computed = jobCount > 0;
   const profileText = usesProfile ? candidate.text : "";
   const resumeText = candidate.resume_text ?? (usesProfile ? "" : candidate.text);
   const usedComputerSkills = savedSource.computer_skills.filter((skill) => containsLiteralName(profileText, skill.skill_name));
   return {
-    mode, computed,
+    mode, computed, requested_mode: requestedMode, resume_status: resumeStatus,
+    fallback_reason: requestedMode === "combined" && mode !== "combined"
+      ? mode === "resume" ? "profile_missing" : `resume_${resumeStatus}` : null,
     algorithm: "TF-IDF + cosine similarity",
     similarity_type: "lexical_text_similarity_not_semantic_model",
     score_range: [0, 1], display_multiplier: 100,
-    weights: candidate.resume_text ? { profile: 0.65, resume: 0.35 } : { [usesProfile ? "profile" : "resume"]: 1 },
+    weights: candidate.resume_text ? { ...COMBINED_WEIGHTS } : { [usesProfile ? "profile" : "resume"]: 1 },
     top_k: topK, min_score: minScore, score_decimals: 4,
     ranking: "score descending, then job UUID ascending for tied rounded scores",
     candidate_job_count: jobCount,
@@ -86,4 +90,4 @@ function explainJob(job, analysis, { preview = false, jobText } = {}) {
   };
 }
 
-module.exports = { describeAnalysis, explainJob };
+module.exports = { describeAnalysis, explainJob, COMBINED_WEIGHTS };

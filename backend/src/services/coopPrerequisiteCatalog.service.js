@@ -21,7 +21,7 @@ async function readStudentCatalog(m, selectedProgram, transaction) {
     courses: CATALOG[selectedProgram].map(([course_code, course_name, english_name], display_order) => ({ course_code, course_name, english_name: english_name || null, display_order })) };
   const state = await m.CoopPrerequisiteCatalogProgram.findByPk(selectedProgram, { transaction, ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) });
   if (!state) fail('ยังไม่ได้ตั้งค่า Catalog ของสาขานี้ กรุณาติดต่อผู้ดูแล', 'COOP_PREREQUISITE_CATALOG_SCHEMA_REQUIRED');
-  const courses = await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: selectedProgram, is_active: true }, attributes: COURSE_FIELDS, transaction, order: [['display_order', 'ASC'], ['course_code', 'ASC']] });
+  const courses = await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: selectedProgram, is_active: true, ...await legacyScope(m, transaction) }, attributes: COURSE_FIELDS, transaction, order: [['display_order', 'ASC'], ['course_code', 'ASC']] });
   return { program: selectedProgram, revision: String(state.revision), source: 'database', grade_options: GRADE_OPTIONS,
     courses: courses.map(row => ({ course_code: row.course_code, course_name: row.course_name, english_name: row.english_name, display_order: row.display_order })) };
 }
@@ -37,10 +37,14 @@ function courseValues(body, partial) {
   }
   return values;
 }
+async function legacyScope(m, transaction) {
+  const [[r]] = await m.sequelize.query("SELECT to_regclass('public.coop_eligibility_criteria_sets') IS NOT NULL AS installed", { transaction });
+  return r.installed ? { criteria_set_id: null } : {};
+}
 function createCatalogService(m) {
   async function activeStaff(id, transaction) {
     uuid(id, 'staff id');
-    const staff = await m.DepartmentStaff.findOne({ where: { id, is_active: true }, attributes: ['id'], transaction, ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) });
+    const staff = await m.DepartmentStaff.findOne({ where: { id, is_active: true }, attributes: ['id', 'department'], transaction, ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) });
     if (!staff) throw new WorkflowError('Staff is no longer authorized', 403);
     return staff;
   }
@@ -61,7 +65,7 @@ function createCatalogService(m) {
       await activeStaff(id, transaction); await ready(transaction); await scope(id, selectedProgram, transaction);
       const state = await m.CoopPrerequisiteCatalogProgram.findByPk(selectedProgram, { transaction, lock: transaction.LOCK.SHARE });
       if (!state) fail('ยังไม่ได้ตั้งค่า Catalog', 'COOP_PREREQUISITE_CATALOG_SCHEMA_REQUIRED');
-      return { program: selectedProgram, revision: String(state.revision), courses: await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: selectedProgram }, attributes: COURSE_FIELDS, transaction, order: [['display_order', 'ASC'], ['course_code', 'ASC']] }) };
+      return { program: selectedProgram, revision: String(state.revision), courses: await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: selectedProgram, ...await legacyScope(m, transaction) }, attributes: COURSE_FIELDS, transaction, order: [['display_order', 'ASC'], ['course_code', 'ASC']] }) };
     });
   }
   async function save(id, courseId, body) {
@@ -73,6 +77,7 @@ function createCatalogService(m) {
       await activeStaff(id, transaction); await ready(transaction);
       const reference = courseId ? await m.CoopPrerequisiteCatalogCourse.findByPk(courseId, { transaction }) : null;
       if (courseId && !reference) throw new WorkflowError('ไม่พบรายวิชา', 404);
+      if (reference?.criteria_set_id) throw new WorkflowError('กรุณาจัดการรายวิชาผ่านชุดเกณฑ์รายปี', 409);
       const sourceProgram = reference?.program || targetProgram;
       const affected = [...new Set([sourceProgram, targetProgram])].sort();
       // Explicit program grants only. Department free text never grants authority.
@@ -84,6 +89,7 @@ function createCatalogService(m) {
       }
       if (String(states.get(sourceProgram).revision) !== String(body.expected_catalog_revision)) fail('Catalog เปลี่ยนแปลงแล้ว กรุณาโหลดข้อมูลล่าสุด');
       let course;
+      const before = reference ? Object.fromEntries(COURSE_FIELDS.map(key => [key, reference[key]])) : null;
       if (courseId) {
         course = await m.CoopPrerequisiteCatalogCourse.findByPk(courseId, { transaction, lock: transaction.LOCK.UPDATE });
         if (!course || course.program !== sourceProgram || course.version !== body.version) fail('รายวิชาเปลี่ยนแปลงแล้ว กรุณาโหลดข้อมูลล่าสุด');
@@ -91,9 +97,15 @@ function createCatalogService(m) {
       } else course = await m.CoopPrerequisiteCatalogCourse.create({ ...values, program: targetProgram, updated_by: id }, { transaction });
       const revisions = {};
       for (const [p, state] of states) { const revision = (BigInt(state.revision) + 1n).toString(); await state.update({ revision }, { transaction }); revisions[p] = revision; }
+      if (Object.hasOwn(await legacyScope(m, transaction), 'criteria_set_id')) {
+        const actor = await activeStaff(id, transaction);
+        await require('./audit.service').createAuditService(m).write('staff_account', { actor: { id, role: 'department_staff' },
+          action: 'C04_CATALOG_CHANGE', resource: { id: course.id }, department: actor.department, requestId: require('node:crypto').randomUUID(), result: 'SUCCESS', reason: 'STAFF_REQUEST',
+          changes: { operation: courseId ? 'UPDATE_LEGACY_COURSE' : 'CREATE_LEGACY_COURSE', before, after: Object.fromEntries(COURSE_FIELDS.map(key => [key, course[key]])), catalog_revisions: revisions } }, transaction);
+      }
       return { course: Object.fromEntries(COURSE_FIELDS.map(key => [key, course[key]])), catalog_revisions: revisions };
     });
   }
   return { capabilities, list, save };
 }
-module.exports = { PERMISSION, PROGRAMS, TABLES, schemaReady, readStudentCatalog, createCatalogService };
+module.exports = { PERMISSION, PROGRAMS, TABLES, schemaReady, readStudentCatalog, createCatalogService, courseValues, legacyScope };

@@ -1,5 +1,8 @@
 const { WorkflowError } = require('../validators/roleWorkflow.validator');
 const GRADE_OPTIONS = Object.freeze(['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F']);
+// C04 thresholds only. Actual grades and S05 normalization keep all eight existing options.
+const MINIMUM_GRADE_OPTIONS = Object.freeze(GRADE_OPTIONS.slice(0, GRADE_OPTIONS.indexOf('C') + 1));
+const DEFAULT_MINIMUM_GRADE = 'C';
 function normalizeNewCourseGrade(status, rawGrade) {
   if (!['passed', 'studying', 'failed', 'unselected'].includes(status)) throw new WorkflowError('Invalid prerequisite status');
   if (rawGrade != null && typeof rawGrade !== 'string') throw new WorkflowError('Grade must be text');
@@ -50,4 +53,4 @@ const PREREQUISITE_ATTRIBUTES = ['program', 'course_code', 'course_name', 'engli
 function prerequisiteInclude(models) {
   return { model: models.CoopRequestPrerequisiteCourse, as: 'prerequisite_courses', attributes: PREREQUISITE_ATTRIBUTES, separate: true, order: [['course_code', 'ASC']] };
 }
-module.exports = { CATALOG, GRADE_OPTIONS, normalizeNewCourseGrade, normalizePrerequisites, prerequisiteInclude };
+module.exports = { CATALOG, GRADE_OPTIONS, MINIMUM_GRADE_OPTIONS, DEFAULT_MINIMUM_GRADE, normalizeNewCourseGrade, normalizePrerequisites, prerequisiteInclude };

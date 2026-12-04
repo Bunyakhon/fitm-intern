@@ -23,7 +23,7 @@ END;`;
 module.exports = {
   guardBody, revisionBody,
   constraints: [
-    { table_name: tables[0], name: 'staff_account_audit_values', type: 'c', definition: "CHECK (actor_type='department_staff' AND action IN ('CREATE_TEACHER','UPDATE_TEACHER','RESET_PASSWORD','DEACTIVATE_TEACHER','REACTIVATE_TEACHER','DELETE_TEACHER') AND result='SUCCESS' AND reason IN ('STAFF_REQUEST','RETENTION_CLEARED') AND length(btrim(department))>0 AND jsonb_typeof(changes)='object')" },
+    { table_name: tables[0], name: 'staff_account_audit_values', type: 'c', definition: "CHECK (actor_type='department_staff' AND ((action IN ('CREATE_TEACHER','UPDATE_TEACHER','RESET_PASSWORD','DEACTIVATE_TEACHER','REACTIVATE_TEACHER','DELETE_TEACHER') AND department IS NOT NULL AND length(btrim(department))>0) OR (action='C04_CATALOG_CHANGE' AND (department IS NULL OR length(btrim(department))>0))) AND result='SUCCESS' AND reason IN ('STAFF_REQUEST','RETENTION_CLEARED') AND jsonb_typeof(changes)='object')" },
     { table_name: tables[1], name: 'staff_teacher_retention_values', type: 'c', definition: "CHECK (policy_code='NO_RETAINED_DEPENDENCIES_V1' AND control_version>=0 AND control_revoked_before>=0 AND length(btrim(department))>0 AND dependency_revision ~ '^[0-9a-f]{64}$')" },
   ],
   functions: [{ name: 'staff_account_history_guard', definition: `CREATE OR REPLACE FUNCTION public.staff_account_history_guard() RETURNS trigger LANGUAGE plpgsql AS $$ ${guardBody} $$` },

@@ -39,6 +39,7 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
     }
   };
   router.get('/me', handle(null, req => service.own(req.user)));
+  router.use('/coop-prerequisite-catalog/criteria', require('./coopEligibilityCriteria.routes').createCriteriaRouter(require('../models'), 'super_admin'));
   router.use('/f05', require('./coopWorkspace.routes').createCompanyDirectoryRouter(require('../models'), 'super_admin'));
   router.use('/t03', require('./coopWorkspace.routes').createCoopSearchRouter(require('../models'), 'super_admin'));
   router.get('/overview', handle('overview.read', () => service.overview()));
@@ -55,6 +56,7 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
   router.put('/accounts/super_admin/:id/permissions', handle('permissions.write', req => service.changePermissions(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.put('/accounts/teacher/:id/permissions', handle('permissions.write', req => service.changePermissions(req.user, req.params.id, req.body, req.get('If-Match'), 'teacher')));
   router.put('/accounts/department_staff/:id/f05-permissions', handle('permissions.write', req => service.changeF05StaffPermissions(req.user,req.params.id,req.body,req.get('If-Match'))));
+  router.put('/accounts/department_staff/:id/catalog-permissions', handle('permissions.write', req => service.changeCatalogStaffPermissions(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.post('/memberships/teacher/:id/status', handle('accounts.status', req => service.membershipStatus(req.user, req.params.id, req.body, req.get('If-Match'))));
   router.get('/permissions', handle(null, req => ({ permissions: p.PERMISSIONS, own: req.superAdmin.permissions, roles: ['student', 'teacher', 'project_advisor', 'department_head', 'department_staff', 'super_admin'], workspace_read: ['accounts.read', 'overview.read'], pending: 'จัดการ Head flag / Teacher Admin membership และที่ปรึกษาชั้นเรียนผ่าน Backend ที่ตรวจสิทธิ์และความสัมพันธ์; ที่ปรึกษาโครงการคง Student request + Teacher acceptance ไม่ย้าย Actor; Workspace อ่านข้ามบทบาทต้องมี accounts.read และ overview.read ร่วมกัน' })));
   const workspace = () => workspaceService ||= require('../services/superAdminWorkspaces.service').createSuperAdminWorkspaces();

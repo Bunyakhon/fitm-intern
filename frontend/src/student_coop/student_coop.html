@@ -221,47 +221,27 @@
            ============================== -->
 
         <section class="content-panel active" id="panel-overview">
-          <div class="dashboard-banner">
+          <div class="dashboard-banner overview-welcome">
             <div>
               <b id="overviewGreeting"> กำลังโหลดข้อมูล... </b>
 
               <span> ภาพรวมสถานะสหกิจศึกษาของคุณ </span>
+              <div id="overviewWelcomeStatus" aria-live="polite"></div>
             </div>
+            <button id="overviewPrimaryAction" type="button" class="btn-secondary" disabled>กำลังโหลดสถานะ</button>
           </div>
 
+          <section class="section-card overview-progress" aria-labelledby="overviewProgressHeading">
+            <h3 id="overviewProgressHeading">เส้นทางสหกิจศึกษาของคุณ</h3>
+            <p id="overviewProgressHint">กำลังโหลดความคืบหน้าจากคำร้อง</p>
+            <ol id="overviewProgress" class="overview-steps" aria-label="ความคืบหน้าสหกิจศึกษา"></ol>
+          </section>
+
           <div class="stat-row">
-            <div class="stat-box">
-              <div class="stat-icon">
-                <i class="fa-solid fa-file-signature"></i>
-              </div>
-
-              <div>
-                <b id="requestCount">—</b>
-                <span>คำร้องที่ยื่นแล้ว</span>
-              </div>
-            </div>
-
-            <div class="stat-box">
-              <div class="stat-icon">
-                <i class="fa-solid fa-book-open"></i>
-              </div>
-
-              <div>
-                <b id="dailyCount">0</b>
-                <span>บันทึกการปฏิบัติงาน</span>
-              </div>
-            </div>
-
-            <div class="stat-box">
-              <div class="stat-icon">
-                <i class="fa-solid fa-circle-info"></i>
-              </div>
-
-              <div>
-                <b id="studentStatus">-</b>
-                <span>สถานะปัจจุบัน</span>
-              </div>
-            </div>
+            <article class="stat-box"><div class="stat-icon"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></div><div><span>สถานะสหกิจศึกษาปัจจุบัน</span><div id="overviewCurrentStatus">—</div><span id="studentStatus">—</span><button type="button" class="overview-link" data-overview-panel="panel-request">ดูสถานะคำร้อง</button></div></article>
+            <article class="stat-box"><div class="stat-icon"><i class="fa-solid fa-file-signature" aria-hidden="true"></i></div><div><span>คำร้องสหกิจศึกษาล่าสุด</span><b id="overviewLatestRequest">—</b><span id="requestCount">—</span><button type="button" class="overview-link" data-overview-panel="panel-request">ดูคำร้องทั้งหมด</button></div></article>
+            <article class="stat-box"><div class="stat-icon"><i class="fa-solid fa-building" aria-hidden="true"></i></div><div><span>สถานประกอบการ / ตำแหน่งงาน</span><b id="overviewCompany">—</b><span id="overviewJob">—</span><button type="button" class="overview-link" data-overview-panel="panel-request">ดูรายละเอียดคำร้อง</button></div></article>
+            <article class="stat-box"><div class="stat-icon"><i class="fa-solid fa-book-open" aria-hidden="true"></i></div><div><span>บันทึกการปฏิบัติงาน</span><b id="dailyCount">—</b><span id="overviewLogHint">ยังไม่ได้โหลดข้อมูล</span><button type="button" class="overview-link" data-overview-panel="panel-daily">ดูบันทึกการปฏิบัติงาน</button></div></article>
           </div>
 
           <div class="section-card" id="coopOverview" aria-busy="true">
@@ -285,16 +265,17 @@
               <h4>ยังไม่มีข้อมูลสหกิจศึกษา</h4>
 
               <p>
-                เมื่อมีข้อมูลสถานประกอบการและการปฏิบัติงาน
-                ระบบจะแสดงข้อมูลในส่วนนี้
+                ตรวจสอบประวัตินักศึกษา ค้นหาสถานประกอบการที่สนใจ แล้วเตรียมยื่นคำร้องเมื่อพร้อม
               </p>
+              <button type="button" class="btn-primary" data-overview-panel="panel-job-matching">ค้นหาสถานประกอบการ</button>
             </div>
           </div>
           <section class="section-card" id="studentSupervisionSection" aria-labelledby="studentSupervisionHeading">
-            <div class="section-card-header"><h3 id="studentSupervisionHeading">นัดนิเทศครั้งที่ 1–2</h3><button id="studentSupervisionReload" type="button" class="btn-secondary">โหลดนัดล่าสุด</button></div>
+            <div class="section-card-header"><h3 id="studentSupervisionHeading">นัดนิเทศครั้งที่ 1–2</h3><button id="studentSupervisionReload" type="button" class="btn-secondary" hidden>ลองโหลดนัดอีกครั้ง</button></div>
             <p id="studentSupervisionStatus" role="status" aria-live="polite"></p>
             <div id="studentSupervisionAppointments"></div>
           </section>
+          <section class="section-card" id="overviewRecentSection" aria-labelledby="overviewRecentHeading" hidden><h3 id="overviewRecentHeading">กิจกรรมล่าสุด</h3><p class="overview-muted">จากคำร้องและข้อมูลที่โหลดแล้ว ไม่ใช่ประวัติกิจกรรมทั้งหมด</p><ul id="overviewRecentActivity" class="overview-activity"></ul></section>
         </section>
 
         <!-- ==============================
@@ -691,13 +672,15 @@
           </div>
 
           <div class="section-card">
-            <div class="section-card-header">
+            <div class="section-card-header job-matching-results-header">
               <h3 id="jobMatchingResultsTitle">งานแนะนำสำหรับคุณ · สูงสุด 10 อันดับ</h3>
               <div class="job-matching-actions">
-                <button type="button" class="btn-primary" id="jobMatchingSkillsBtn">วิเคราะห์จากทักษะ</button>
-                <button type="button" class="btn-secondary" id="jobMatchingResumeBtn">วิเคราะห์จาก Resume</button>
+                <button type="button" class="btn-primary" id="jobMatchingSkillsBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จากทักษะ</button>
+                <button type="button" class="btn-secondary" id="jobMatchingResumeBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จาก Resume</button>
+                <button type="button" class="btn-secondary" id="jobMatchingCombinedBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จากทักษะและ Resume</button>
               </div>
             </div>
+            <p id="jobMatchingModeHelp" class="job-matching-note">ทักษะ: ใช้ข้อมูลทักษะ 100% · Resume: ใช้ข้อความ Resume 100% · ทักษะและ Resume: ทักษะ 30% + Resume 70% เมื่อมีข้อมูลครบ หากมีแหล่งเดียวจะใช้แหล่งนั้น 100%</p>
             <p class="job-contact-advice">กรุณาติดต่อสถานประกอบการก่อนเขียนคำร้อง</p>
             <p class="message" id="jobMatchingMessage" role="status" aria-live="polite" aria-atomic="true">กดค้นหาเพื่อดูตำแหน่งงานที่เหมาะกับคุณ</p>
             <button type="button" class="btn-secondary" id="jobMatchingRetry" hidden>ลองวิเคราะห์อีกครั้ง</button>
@@ -734,29 +717,9 @@
               <label>ตำแหน่ง บริษัท หรือทักษะ<input type="search" name="q" maxlength="255" placeholder="ค้นหาตำแหน่งหรือสถานประกอบการ" /></label>
               <label>จังหวัด<select name="province" aria-label="จังหวัดของประกาศ"><option value="">ทุกจังหวัด</option></select></label>
               <label>หมวดหมู่<select name="category"><option value="">ทุกหมวดหมู่</option></select></label>
-              <label>สายงาน IT / เทคโนโลยี<select name="specialization" aria-describedby="jobBrowserFilterHelp">
-                <option value="">ทุกสายงาน</option>
-                <option value="software_development">Software Development / Programming</option>
-                <option value="frontend">Frontend Development</option>
-                <option value="backend">Backend Development</option>
-                <option value="full_stack">Full Stack Development</option>
-                <option value="it_support">IT Support / Helpdesk</option>
-                <option value="network">Network Engineering / Network Administration</option>
-                <option value="system_administration">System Administration / IT Infrastructure</option>
-                <option value="cloud_devops">Cloud Computing / DevOps</option>
-                <option value="cybersecurity">Cybersecurity / Network Security</option>
-                <option value="database_data_engineering">Database / Data Engineering</option>
-                <option value="data_analysis">Data Analyst / Data Science</option>
-                <option value="ai_ml">AI / Machine Learning</option>
-                <option value="software_testing">Software Testing / QA</option>
-                <option value="mobile">Mobile Application Development</option>
-                <option value="ui_ux">UI/UX และงานออกแบบดิจิทัล</option>
-                <option value="other">อื่น ๆ (ตามหมวดหลักที่บันทึก)</option>
-              </select></label>
               <button type="submit" class="btn-primary">ค้นหา</button>
               <button type="reset" class="btn-secondary">ล้างตัวกรอง</button>
             </form>
-            <p id="jobBrowserFilterHelp" class="job-matching-note">เลือกจังหวัดจากรายการ 77 จังหวัดได้ สายงานย่อยค้นจากคำในชื่อตำแหน่งและรายละเอียด จึงอาจไม่ครอบคลุมทุกประกาศและไม่ใช่การยืนยันคุณสมบัติ</p>
             <p id="jobBrowserMessage" class="message" role="status" aria-live="polite"></p>
             <div id="jobBrowserResults" aria-busy="false" aria-labelledby="jobBrowserTitle"></div>
             <div id="jobBrowserPagination" class="coop-workspace-pager" aria-label="หน้าประกาศงาน"></div>
@@ -764,28 +727,33 @@
 
           <div class="section-card">
             <p class="job-matching-note" id="resumeMatchingNotice">วิเคราะห์จาก Resume เมื่อระบบสามารถอ่านข้อความจากไฟล์ได้</p>
-            <div class="upload-box">
-              <i class="fa-solid fa-cloud-arrow-up"></i>
+            <div class="upload-box" id="resumeUploadArea" aria-busy="false">
+              <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
 
               <h3>อัปโหลดเรซูเม่</h3>
 
-              <p>รองรับไฟล์ PDF ขนาดไม่เกิน 10 MB ระบบจะบันทึกไฟล์เรซูเม่ของคุณ</p>
+              <p id="resumeFileHelp">PDF เท่านั้น · สูงสุด 10 MB · อัปโหลดใหม่เพื่อแทนที่ไฟล์เดิม</p>
 
+              <div class="resume-file-picker">
               <input
                 type="file"
                 id="resumeFile"
                 accept=".pdf,application/pdf"
-                aria-describedby="resumeMessage resumeMatchingNotice"
+                class="resume-native-input"
+                aria-describedby="resumeFileHelp resumeFileName resumeFileSize resumeMessage resumeMatchingNotice"
                 aria-label="เลือกไฟล์เรซูเม่ PDF"
               />
+              <label for="resumeFile" class="btn-secondary resume-file-label"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i>เลือกไฟล์ PDF</label>
+              <div class="resume-file-summary" role="status" aria-live="polite"><strong id="resumeFileName">ยังไม่ได้เลือกไฟล์</strong><span id="resumeFileSize">เลือกไฟล์ PDF จากอุปกรณ์ของคุณ</span></div>
+              </div>
 
-              <button type="button" class="btn-primary" id="uploadResumeBtn">
+              <button type="button" class="btn-primary" id="uploadResumeBtn" disabled>
                 <i class="fa-solid fa-upload"></i>
                 อัปโหลดเรซูเม่
               </button>
             </div>
 
-            <p class="message" id="resumeMessage"></p>
+            <p class="message" id="resumeMessage" role="status" aria-live="polite"></p>
           </div>
         </section>
 
@@ -797,9 +765,10 @@
           <div class="panel-header">
             <h2>คำร้องสหกิจศึกษา</h2>
 
-            <p>ยื่นและติดตามสถานะคำร้องสหกิจศึกษา</p>
+            <p>จัดเตรียมเอกสาร ยื่นและติดตามสถานะคำร้องสหกิจศึกษา</p>
           </div>
 
+          <section id="studentConsentDocuments" aria-label="เอกสารประกอบสหกิจศึกษา"></section>
           <p class="message" id="coopRequestMessage" role="status" aria-live="polite"></p>
           <button type="button" class="btn-secondary coop-request-retry" id="coopRequestsRefresh" hidden><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> ลองโหลดคำร้องอีกครั้ง</button>
 
@@ -837,15 +806,14 @@
           </div>
 
           <div class="section-card coop-request-empty" id="coopRequestEmpty">
-            <div class="empty-state">
-              <i class="fa-solid fa-file-circle-plus"></i>
-
-              <h4>ยังไม่มีคำร้องสหกิจศึกษา</h4>
-
-              <p>เมื่อมีการยื่นคำร้อง รายการจะปรากฏในส่วนนี้</p>
-
+            <div class="coop-request-empty-layout">
+              <span class="coop-request-empty-icon"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i></span>
+              <div>
+                <h4>ยังไม่มีคำร้องสหกิจศึกษา</h4>
+                <p>สร้างคำร้องเพื่อเริ่มดำเนินการออกฝึกสหกิจศึกษา</p>
+              </div>
               <button type="button" class="btn-primary" id="createRequestBtn">
-                <i class="fa-solid fa-plus"></i>
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 สร้างคำร้อง
               </button>
             </div>
@@ -854,11 +822,11 @@
           <div class="section-card coop-request-history" id="coopRequestHistory" tabindex="-1" hidden>
             <div class="request-card-head">
               <div>
-                <h4><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ประวัติคำร้องสหกิจศึกษาทั้งหมด</h4>
-                <p>แสดงคำร้องทั้งหมดของคุณ เรียงตามวันที่ยื่นล่าสุด</p>
+                <h4><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ประวัติคำร้องสหกิจศึกษา</h4>
               </div>
+              <span class="coop-request-count" id="coopRequestHistoryCount" aria-live="polite"></span>
             </div>
-            <div class="table-wrapper coop-history-table-wrapper" tabindex="0" role="region" aria-label="ตารางข้อมูล เลื่อนแนวนอนเพื่อดูคอลัมน์ทั้งหมด">
+            <div class="table-wrapper coop-history-table-wrapper" id="coopRequestHistoryTable" tabindex="0" role="region" aria-label="ตารางข้อมูล เลื่อนแนวนอนเพื่อดูคอลัมน์ทั้งหมด" hidden>
               <table class="data-table">
                 <thead><tr><th>สถานประกอบการ</th><th>จังหวัด</th><th>วันที่ยื่น</th><th>สถานะ</th><th>การดำเนินการ</th></tr></thead>
                 <tbody id="coopRequestHistoryBody"></tbody>

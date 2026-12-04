@@ -6,7 +6,7 @@ module.exports = sequelize => {
     actor_id: { type: DataTypes.UUID, allowNull: false, references: { model: 'department_staffs', key: 'id' }, onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
     actor_type: { type: DataTypes.STRING(32), allowNull: false },
     target_id: { type: DataTypes.UUID, allowNull: false }, // Deliberately no Teacher FK: survives deletion.
-    department: { type: DataTypes.STRING(255), allowNull: false },
+    department: { type: DataTypes.STRING(255), allowNull: true }, // C04 uses explicit program grants; legacy Teacher audit still requires a department by CHECK.
     action: { type: DataTypes.STRING(80), allowNull: false },
     request_id: { type: DataTypes.UUID, allowNull: false },
     result: { type: DataTypes.STRING(16), allowNull: false },

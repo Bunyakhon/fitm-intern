@@ -6,6 +6,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { Sequelize, Op, QueryTypes } = require('sequelize');
 const S = require('./teacherDashboardDemoSafety');
 const { periodSchemaState, applyAcademicPeriodSchema } = require('../db/addCoopAcademicPeriods');
+const { legacyScope } = require('../services/coopPrerequisiteCatalog.service');
 const TEACHER = 'e9876862-0d5b-4641-8d5f-990ea3f0b146';
 const MARKER = 'fitm.teacher-search.v1';
 const ROOT = path.resolve(__dirname, '../../..');
@@ -162,7 +163,7 @@ async function context(m, transaction) {
     // The runtime submission catalog reader takes FOR SHARE; discovery must be
     // strictly read-only. The writer locks catalog tables before its final read.
     const state = await m.CoopPrerequisiteCatalogProgram.findByPk(major,{transaction});
-    const courses = await m.CoopPrerequisiteCatalogCourse.findAll({where:{program:major,is_active:true},
+    const courses = await m.CoopPrerequisiteCatalogCourse.findAll({where:{program:major,is_active:true,...await legacyScope(m,transaction)},
       attributes:['course_code','course_name','english_name','display_order'],order:[['display_order','ASC'],['course_code','ASC']],transaction});
     if(!state||!courses.length) S.fail('EMPTY_OR_MISSING_LIVE_CATALOG_STOP');
     catalogs[major]={program:major,revision:String(state.revision),source:'database',courses:courses.map(row=>row.toJSON())};

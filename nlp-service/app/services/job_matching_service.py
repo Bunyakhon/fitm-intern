@@ -1,6 +1,9 @@
 from app.nlp.matching.similarity import rank_jobs
 from app.schemas.job_matching import JobMatchRequest, JobMatchResult
 
+PROFILE_WEIGHT = 0.30
+RESUME_WEIGHT = 0.70
+
 
 def _rank_or_zero(candidate_text: str, job_texts: list[str]) -> list[float]:
     try:
@@ -22,7 +25,7 @@ def match_jobs(request: JobMatchRequest) -> list[JobMatchResult]:
         scores = profile_scores
     else:
         resume_scores = _rank_or_zero(request.candidate.resume_text, job_texts)
-        scores = [0.65 * profile + 0.35 * resume for profile, resume in zip(profile_scores, resume_scores)]
+        scores = [PROFILE_WEIGHT * profile + RESUME_WEIGHT * resume for profile, resume in zip(profile_scores, resume_scores)]
 
     matches = [
         (str(job.job_posting_id), round(float(score), 4))

@@ -4,6 +4,30 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## CO-03-1 PDF Documents — 4 ธันวาคม 2026
+
+เพิ่มโมดูลเอกสารยินยอมผู้ปกครองในเมนูคำร้อง Student เดิม: เปิด actual university PDF ผ่าน PDF.js → Auto Fill จากข้อมูลจริง/กรอก overlay → Backend pdf-lib + fontkit ฝังฟอนต์ไทยและบันทึก Filled PDF → เปิด saved bytes → ผู้ปกครองวาดและยืนยันเจตนา → Signed PDF revision ใหม่. ไม่สร้าง HTML-to-PDF ไม่เปลี่ยนเนื้อหาทางการ ไม่สร้าง document approval หรือ consent gate และไม่เปลี่ยน Week3 workflow.
+
+Runtime Template: `backend/resources/pdf-templates/IT-FITM-CO-03-1.v1.pdf` คัดลอก bytes จาก Source ใน docs/requirements โดย SHA-256 ตรงกัน `e7a1c9f783f2392c22416c78eb7b0b36855ee3914fc34626ac58b68a2a0bb2bd`. ใช้ private STORAGE_ROOT/Compose volume เดิม; ไม่เปิด public static. เอกสาร/metadata/history เก็บแยก Student UUID พร้อม immutable revisions/hash/operation guards. ลายเซ็นมีสถานะ **บันทึกภาพแล้ว แต่ยังไม่ยืนยันตัวตนผู้ปกครอง** ไม่ใช่ certificate signature.
+
+Staff ค้นหา/อ่านเอกสารในหน้าคำร้องเดิม รวมผู้ที่ยังไม่ยื่นคำร้อง; Class Advisor อ่านผ่าน Student Detail เมื่อ advisor_teacher_id ตรงจริง; Super Admin Student Detail ต้อง explicit `student-consent-documents.read` และ live membership เดิม. ทุก preview/download ตรวจ Backend scope; ทั้งสามบทบาทอ่านอย่างเดียว. API base `/api/student-documents` ไม่เปิด Prepared Admin Approval.
+
+**Source implemented / Dependencies + lockfiles pending / SQL activation required / Manual acceptance pending.** ประกาศ `pdf-lib1.17.1`, `@pdf-lib/fontkit1.1.1`, `pdfjs-dist5.4.296`, `signature_pad5.0.4`; npm ติดตั้งไม่สำเร็จเพราะ offline cache ไม่มี package จึงยังไม่อัปเดต lockfiles. Docker อ่าน Schema ถูกปฏิเสธ; ไม่ข้ามสิทธิ์. จัดทำ SQL ใหม่ `20261204_student_consent_{preflight,forward,postflight}.sql` ให้ผู้ใช้ตรวจ/Apply เอง; ห้ามแก้/Reapply C04 SQL6ไฟล์. ขั้นตอนติดตั้ง/SQL/Auto Fill mapping/23กลุ่มตรวจรับอยู่ใน [PDF Manual Acceptance](docs/testing/STUDENT_CONSENT_PDF_MANUAL_ACCEPTANCE.md). **Tests: NOT RUN — USER-OWNED TESTING.**
+
+## Week 3 Final — 4 ธันวาคม 2026
+
+C04 เป็นการคัดกรองคุณสมบัติอัตโนมัติ: S05 ต้องผ่าน Active Criteria ตาม Academic Period/ปี/สาขา IT หรือ INE ก่อนสร้างคำร้อง โดยใช้ GPAX จริงจาก Backend (ค่าเริ่มต้น >2.50) และผ่านขั้นต่ำทุกวิชา (ค่าเริ่มต้น C); กำลังเรียน/ขาด/เกรดผิดไม่ผ่าน. ไม่มีเกณฑ์ที่สมบูรณ์เป็น configuration_required และส่งไม่ได้. Backend ตรวจ revision/scope แล้วบันทึก immutable Criteria Snapshot พร้อมคำร้องใน transaction เดิม; UI แสดง GPAX/ผลรายวิชา/เหตุผลและปิดปุ่มส่งจนผลผ่าน โดยคงข้อมูลในฟอร์ม.
+
+T16/H06 ตรวจผลคุณสมบัติจาก Snapshot และผลการเรียนล่าสุดก่อนอนุมัติ C04 โดยใช้ authorization และขั้น advisor_review → department_head_review → approved เดิม; ผ่านคุณสมบัติไม่อนุมัติอัตโนมัติ. Reject/Cancel คงเดิม. Legacy ที่ไม่มี Snapshot/Set ID ทั้งคู่ใช้ workflow เดิม ไม่เดาเกณฑ์ย้อนหลัง; การเปลี่ยนนโยบาย Legacy ยัง Pending Decision.
+
+Staff ดูผล/รายละเอียด/สถานะ/ประวัติ C04 แบบอ่านอย่างเดียว ไม่มี Verify/Return/Approve หรือ write API; ปุ่มรายละเอียดเชื่อม Cancel เดิมพร้อม safeguards. คงตารางและประวัติ Review ที่ deploy แล้ว. ชื่อ permission เดิม `coop_eligibility.review` และ `review_programs` คงไว้เพื่อ compatibility ของสิทธิ์อ่านรายสาขาเท่านั้น ไม่ให้สิทธิ์เขียนผลคุณสมบัติ. Staff/Admin ใช้ shared Criteria Workspace เดิมพร้อมปี/IT–INE/GPAX/Course CRUD/Minimum Grade/Legacy Preview/Search/Filter/จำนวนจริง/Modal/Toast/Audit/Responsive; เพิ่มจำนวนรายวิชาที่ตรงตัวกรอง.
+
+**Migration Phase1 และ Phase2–4 ทั้ง 6 ไฟล์ Apply สำเร็จตามผลผู้ใช้ ห้ามแก้หรือรันซ้ำ. ไม่ต้องมี SQL ใหม่สำหรับรอบนี้.** ไม่มี C04 Human Approval แยก และไม่เปิด Admin Approval. S03/S04 เดิมคงไว้. Source scope ครบ; Permissions/Criteria Configuration/ข้อมูลจริงสำหรับ Matching และ Manual Acceptance ยังรอผู้ใช้. [Week 3 Manual Acceptance ทั้ง 6 Requirements](docs/testing/C04_PHASE1_MANUAL_ACCEPTANCE.md). **Tests: NOT RUN — USER-OWNED TESTING.**
+
+## Student Matching — 2 ธันวาคม 2026
+
+Student Job Recommendations มี 3 โหมด: Skills 100%, Resume 100% และ Combined **Skills 30% + Resume 70%** เมื่อข้อมูลครบ; Combined ใช้แหล่งเดียว 100% เมื่ออีกแหล่งไม่มีข้อมูลพร้อมใช้ พร้อมแสดง actual mode/weights/fallback. ใช้ API เดิมโดย Combined ไม่ส่ง `source`; คะแนนคือ TF-IDF/Cosine text similarity. Matching รักษา Technical Tokens แยกจาก Chatbot และ Resume Extraction ผูกผลกับ file identity ปัจจุบัน. [Manual Acceptance/Focused Regression Cases](docs/testing/JOB_MATCHING_MANUAL_RETEST.md) ยัง PENDING USER RESULTS; ไม่มี Database/SQL/Dependency ใหม่.
+
 ## Project Development Standard — 30 พฤศจิกายน 2026
 
 ข้อตกลงใหม่แทนข้อจำกัดเดิมเฉพาะ Static/Syntax, Schema/Migration และลำดับพัฒนา: **Requirement → Design → Implementation → Activation → Manual Acceptance → Final Fix**. อ่าน [มาตรฐานกลาง DEV-01–DEV-11](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md) และ [Current Handoff](HANDOFF_fitm-intern.md) ก่อนใช้คำสั่งในประวัติ.

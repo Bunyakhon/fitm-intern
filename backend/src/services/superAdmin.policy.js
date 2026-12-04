@@ -1,6 +1,9 @@
 const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
 const { hasPermission } = require('./permissionPolicy');
 const PERMISSIONS = Object.freeze({
+  'student-consent-documents.read': 'อ่านเอกสารยินยอมผู้ปกครองของนักศึกษาเท่านั้น ไม่แก้ไขหรือลงนามแทน',
+  'coop-prerequisite-catalog.IT.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา IT แยกตามปีการศึกษา',
+  'coop-prerequisite-catalog.INE.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา INE แยกตามปีการศึกษา',
   'companies.read': 'อ่านทะเบียนบริษัทและประกาศงาน F05',
   'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัท F05 และตรวจความคิดเห็นขอเผยแพร่ S19 (ใช้ Workspace ร่วมกับ companies.read)',
   'job-postings.review': 'พิจารณาประกาศ F05 ด้วยผู้กระทำจริง',

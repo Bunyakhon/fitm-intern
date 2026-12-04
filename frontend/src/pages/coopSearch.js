@@ -6,6 +6,7 @@ import { renderWorkLocation } from './workLocationView.js';
 import {renderRecommendationSummary,mountPublishedRecommendations} from './recommendationView.js';
 import { teacherIcon, decorateTeacherButton } from './teacherUi.js';
 import { teacherStatusBadge } from './teacherStatus.js';
+import { mountConsentDocuments } from './studentConsentDocuments.js';
 import { createTeacherListPresentation } from './teacherListPresentation.js';
 
 let instance = 0;
@@ -13,7 +14,7 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
   const document = root.ownerDocument, ui = workspaceUi(document), { node, button, grid, table, pager } = ui, token = getToken();
   const teacher = document.body.dataset.workflowRole === 'teacher';
   let disposed = false, active = false, serial = 0, detailSerial = 0, busy = false, tab = 'students', page = 1, data = null;
-  let phase = 'loading', overview = null, presentation;
+  let phase = 'loading', overview = null, presentation, consentDetails;
   const live = () => !disposed && !!token && getToken() === token;
   root.classList.add('coop-workspace'); root.replaceChildren(node('h1', 'ค้นหาข้อมูลสหกิจศึกษา'), node('p', 'ค้นหานักศึกษาและสถานประกอบการตามขอบเขตสิทธิ์ · อ่านอย่างเดียว'));
   if (teacher) {
@@ -204,7 +205,7 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
     return group;
   }
   async function openStudent(row, opener) {
-    dialog.open('รายละเอียดนักศึกษาสหกิจศึกษา', opener, () => ++detailSerial); const ticket = ++detailSerial; dialog.message.textContent = 'กำลังโหลดรายละเอียด...';
+    dialog.open('รายละเอียดนักศึกษาสหกิจศึกษา', opener, () => { ++detailSerial; consentDetails?.dispose(); consentDetails = null; }); const ticket = ++detailSerial; dialog.message.textContent = 'กำลังโหลดรายละเอียด...';
     try {
       const result = await api(`/students/${row.student_uuid}${row.request_id ? `?${new URLSearchParams({ request_id: row.request_id })}` : ''}`);
       if (!live() || ticket !== detailSerial || !dialog.isOpen) return;
@@ -213,8 +214,11 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
       const sections = { general: [['รหัสนักศึกษา', s.student_id], ['ชื่อ-นามสกุล', `${s.first_name} ${s.last_name}`], ['สาขา', s.major], ['ที่ปรึกษาชั้นเรียน', s.class_advisor], ['ที่ปรึกษาโครงการ/นิเทศ', s.project_advisor]],
         company: [['ชื่อบริษัทปัจจุบัน', s.company_name], ['ชื่อบริษัทตามคำร้อง', s.snapshot_company_name], ['จังหวัด', s.province], ['โทรศัพท์', s.company_phone], ['อีเมล', s.company_email], ['ที่อยู่', s.company_address], ['ตำแหน่ง', s.job_title]],
         placement: [['ปี/ภาคเรียน', period(s)], ['สถานะ', coopStatuses[s.status]], ['ช่วงปฏิบัติงาน', s.work_start_date && s.work_end_date ? `${s.work_start_date} – ${s.work_end_date}` : null]] };
-      function show(which) { body.replaceChildren(); if (which === 'location') renderWorkLocation(body, result.work_location); else grid(body, sections[which]); for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which)); }
-      for (const [key, label] of [['general', 'ข้อมูลทั่วไป'], ['company', 'สถานประกอบการ'], ['placement', 'ข้อมูลการฝึกงาน'], ['location', 'สถานที่ปฏิบัติงาน']]) { const b = button(label, () => show(key)); b.dataset.tab = key; nav.append(b); }
+      function show(which) { consentDetails?.dispose(); consentDetails = null; body.replaceChildren();
+        if (which === 'documents') { const target = node('section'); body.append(target); consentDetails = mountConsentDocuments({ root: target, role: teacher ? 'teacher' : 'admin', studentId: s.student_uuid, isLive: () => live() && dialog.isOpen, parentModal: dialog.parent }); consentDetails.load(); }
+        else if (which === 'location') renderWorkLocation(body, result.work_location); else grid(body, sections[which]);
+        for (const b of nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which)); }
+      for (const [key, label] of [['general', 'ข้อมูลทั่วไป'], ['company', 'สถานประกอบการ'], ['placement', 'ข้อมูลการฝึกงาน'], ['location', 'สถานที่ปฏิบัติงาน'], ['documents', 'เอกสารประกอบสหกิจศึกษา']]) { const b = button(label, () => show(key)); b.dataset.tab = key; nav.append(b); }
       show('general'); dialog.body.append(node('p', result.notice, 'coop-workspace-note'));
       if (s.company_key) dialog.footer.append(button('ดูข้อมูลสถานประกอบการ', () => openCompany(s.company_key, opener)));
       dialog.footer.append(button('ปิด', () => dialog.close()));
@@ -239,7 +243,7 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
     }
     await roster();
   }
-  function dispose() { disposed = true; active = false; ++serial; ++detailSerial; dialog.dispose(); root.replaceChildren(); }
+  function dispose() { disposed = true; active = false; ++serial; ++detailSerial; consentDetails?.dispose(); dialog.dispose(); root.replaceChildren(); }
   syncTabs(); controls();
   return { load, dispose, setActive(value) { active = value; if (!value) { ++serial; busy = false; data = null; rows.replaceChildren(); pages.replaceChildren(); cards.replaceChildren(); toolbar.loading(); } else return load(); }, canLeave: () => !dialog.isOpen };
 }

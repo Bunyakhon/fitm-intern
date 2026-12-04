@@ -14,7 +14,7 @@ def rank_jobs(resume_text: str, job_texts: list[str]) -> list[float]:
     if not job_texts:
         return []
 
-    vectorizer = build_vectorizer()
+    vectorizer = build_vectorizer(matching=True)
     corpus = [resume_text] + job_texts
     tfidf_matrix = vectorizer.fit_transform(corpus)
 

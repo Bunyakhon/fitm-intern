@@ -54,10 +54,12 @@ import {
   getPublishedJobPostingForCoopRequest,
   getCoopRequestById,
   getCoopPrerequisiteCatalog,
+  previewCoopEligibility,
   getMyCoopRequests,
   getClassAdvisorReadiness,
   getDepartmentHead,
 } from "../api/coopRequest.api.js";
+import { renderEligibility, ELIGIBILITY_LABELS } from './coopEligibilityView.js';
 import { setButtonLoading, showActionModal, showConfirmModal, showToast } from "../ui/feedback.js";
 import { academicSummaryNode, mountAcademicCourses } from './coopAcademicCourses.js';
 import '../styles/coop_academic.css';
@@ -66,7 +68,7 @@ console.log("KIWI student cooperative dashboard loaded");
 
 const companyEvaluation = initCompanyEvaluation({ document, getEvaluation: getMyCompanyEvaluation, saveEvaluation: saveMyCompanyEvaluation, showToast, setButtonLoading, formatDate });
 const topicExams = mountTopicExams({ document, container: document.getElementById('co09Student'), view: studentTopicExamView });
-const studentOverview = mountStudentOverview({ document, list: getMyCoopRequests, getToken: getStudentToken, statusLabel: value => getCoopRequestStatusMeta(value).label, formatDate });
+const studentOverview = mountStudentOverview({ document, list: getMyCoopRequests, getToken: getStudentToken, statusLabel: value => getCoopRequestStatusMeta(value).label, formatDate, navigate: id => navigateDashboardPanel(id) });
 let jobBrowserCompanyId = null;
 const placementUnauthorized = () => { clearAuthentication(); redirectToLogin(); };
 const placementWorkspaces = {
@@ -81,7 +83,7 @@ const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request
   onJobRequest: button => handleJobRequestClick({ target: button }, { fallbackFocus: document.querySelector('#panel-job-matching h2') }),
 });
 function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()) || dailyLogWorkspace?.hasChanges() || mentorModal?.classList.contains('open'); }
-function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); }
+function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); resetResumeSelection(); }
 
 // ==============================
 // Elements
@@ -137,8 +139,6 @@ const profileGpa =
 const profileTrack =
   document.getElementById("profileTrack");
 
-const studentStatus =
-  document.getElementById("studentStatus");
 
 // ==============================
 // Profile - StudentProfile
@@ -257,7 +257,7 @@ let isProfileImageUploading = false;
 let isStudentProfileSaving = false;
 let studentGoogleAccount;
 let coopWidgetsInitialized = false;
-let dailyLogWorkspace = null;
+let dailyLogWorkspace = null, studentSupervisionWorkspace = null;
 
 // ==============================
 // Authentication
@@ -317,8 +317,10 @@ async function checkAuthentication() {
       if (!startStudentProjectSession(token)) return;
       if (!coopWidgetsInitialized) {
         coopWidgetsInitialized = true;
-        dailyLogWorkspace = initStudentInternshipLog();
-        initStudentSupervision();
+        dailyLogWorkspace = initStudentInternshipLog({ onOverview: (data, token) => studentOverview.acceptLogs(data, token) });
+        studentSupervisionWorkspace = initStudentSupervision({ onOverview: (data, token) => studentOverview.acceptSupervision(data, token) });
+      } else {
+        studentSupervisionWorkspace?.load({ force: true });
       }
       await loadStudentCoopProjectSections();
     }
@@ -1260,6 +1262,7 @@ function renderStudent(student) {
   );
   setText(document.getElementById("profileSummaryMajor"), [student.major, student.year_level ? "ชั้นปี " + student.year_level : null].filter(Boolean).join(" · ") || "ยังไม่ระบุ");
   setText(document.getElementById("profileSummaryStatus"), status);
+  setText(document.getElementById("studentStatus"), `สถานะนักศึกษา: ${status}`);
 
   renderStudentAccountInfo(student);
 
@@ -1304,10 +1307,6 @@ function renderStudent(student) {
     student.track === "internship" ? "ฝึกงาน" : "สหกิจศึกษา"
   );
 
-  setText(
-    studentStatus,
-    status
-  );
 }
 
 // ==============================
@@ -1930,6 +1929,7 @@ function hasUnsavedStudentProfile() {
   return Boolean(studentProfileDraft?.hasChanges(readProfileInputs(document)) || captureStudentInfoDraft() || selectedProfileImageFile || profileWorkspace?.hasChanges() || profilePdfImport?.hasChanges());
 }
 function completeStudentLogout(expectedToken) {
+  if (consentDocuments?.isBusy()) { showToast('กรุณารอให้บันทึกเอกสารเสร็จก่อนออกจากระบบ', 'warning'); return; }
   if (studentLogoutInProgress || studentLogoutCompleted) return;
   studentLogoutInProgress = true;
   logoutBtn.disabled = true;
@@ -1939,6 +1939,7 @@ function completeStudentLogout(expectedToken) {
       throw new Error("ยังล้างสถานะเข้าสู่ระบบไม่ได้ หรือบัญชีเข้าสู่ระบบเปลี่ยนแล้ว กรุณาลองออกจากระบบอีกครั้ง");
     }
     studentLogoutCompleted = true;
+    consentDocuments?.dispose();
     // Stop cached/pending work and discard only this Student page's UI state.
     ++studentProfileLoadSequence;
     currentStudent = currentStudentProfile = studentProfileDraft = null;
@@ -1974,9 +1975,9 @@ function completeStudentLogout(expectedToken) {
 function logout(event) {
   event?.preventDefault();
   if (studentLogoutInProgress || studentLogoutCompleted || studentLogoutConfirmationOpen) return;
-  if (dailyLogWorkspace?.isBusy() || Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
+  if (consentDocuments?.isBusy() || dailyLogWorkspace?.isBusy() || Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
   const expectedToken = getStudentToken();
-  if (hasUnsavedStudentProfile() || hasUnsavedProjectWork() || hasUnsavedPlacementWork()) {
+  if (hasUnsavedStudentProfile() || hasUnsavedProjectWork() || hasUnsavedPlacementWork() || consentDocuments?.hasChanges()) {
     studentLogoutConfirmationOpen = true;
     showConfirmModal({ title: "ออกจากระบบโดยยังไม่บันทึก?", message: "ข้อมูลและร่างที่ยังไม่ได้บันทึกจะหายเมื่อออกจากระบบ", confirmLabel: "ออกจากระบบ", onClose: () => { studentLogoutConfirmationOpen = false; }, onConfirm: () => completeStudentLogout(expectedToken) });
     return;
@@ -2080,8 +2081,20 @@ const contentPanels =
     ".content-panel"
   );
 
-let dashboardRoute = 'panel-overview', evaluationTabVisited = false;
+let dashboardRoute = 'panel-overview', evaluationTabVisited = false, consentDocuments, consentDocumentsMount;
+async function loadStudentConsentDocuments() {
+  try {
+    const session = getStudentToken();
+    if (!consentDocuments && !consentDocumentsMount) consentDocumentsMount = import('./studentConsentDocuments.js').then(({ mountConsentDocuments }) => {
+      if (!session || getStudentToken() !== session) return;
+      consentDocuments = mountConsentDocuments({ root: document.getElementById('studentConsentDocuments'), role: 'student' });
+    }).finally(() => { consentDocumentsMount = null; });
+    if (consentDocumentsMount) await consentDocumentsMount;
+    if (getStudentToken() === session) await consentDocuments?.load();
+  } catch { const root = document.getElementById('studentConsentDocuments'); if (root) root.textContent = 'เปิดเอกสารประกอบไม่สำเร็จ กรุณาลองเปิดเมนูคำร้องอีกครั้ง'; }
+}
 function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false } = {}) {
+  if (targetId !== 'panel-request' && consentDocuments?.canLeave() === false) { showToast('กรุณาปิดพื้นที่เอกสารก่อนเปลี่ยนหน้า ร่างที่ยังไม่บันทึกยังอยู่', 'warning'); return Promise.resolve(false); }
   if (dailyLogWorkspace?.isBusy() || mentorModal?.classList.contains('open')) { showToast('กรุณาบันทึกหรือปิดฟอร์มที่กำลังใช้งานก่อนเปลี่ยนแท็บ', 'warning'); return Promise.resolve(false); }
   if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนเปลี่ยนหน้า', 'warning'); return Promise.resolve(false); }
   if (targetId !== 'panel-job-matching' && !studentCompanyWorkspace.canLeave()) return Promise.resolve(false);
@@ -2111,8 +2124,9 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
     return location.load({ force: !location.hasChanges() });
   }
   if (placementWorkspaces[requestedId]) return placementWorkspaces[requestedId].load({ force: requestedId === 'panel-work-location' && !placementWorkspaces[requestedId].hasChanges() });
+  if (targetId === 'panel-overview') studentSupervisionWorkspace?.load({ force: !samePanel });
   if (requestedId === 'panel-daily') return dailyLogWorkspace?.load();
-  if (targetId === "panel-request") return loadCoopRequests();
+  if (targetId === "panel-request") { loadStudentConsentDocuments(); return loadCoopRequests(); }
   if (targetId === "panel-coop") loadStudentCoopProjectSections();
   if (targetId === "panel-job-matching") refreshJobMatchingSource();
   if (targetId === "panel-google-account") studentGoogleAccount?.load();
@@ -2199,6 +2213,7 @@ sidebarItems.forEach(
 
 const jobMatchingSkillsBtn = document.getElementById("jobMatchingSkillsBtn");
 const jobMatchingResumeBtn = document.getElementById("jobMatchingResumeBtn");
+const jobMatchingCombinedBtn = document.getElementById("jobMatchingCombinedBtn");
 const jobMatchingMessage = document.getElementById("jobMatchingMessage");
 const jobMatchingLoading = document.getElementById("jobMatchingLoading");
 const jobMatchingLoadingTitle = document.getElementById("jobMatchingLoadingTitle");
@@ -2318,7 +2333,7 @@ function renderJobMatchingSource() {
     }
   }
   if (jobMatchingSkillsBtn) jobMatchingSkillsBtn.disabled = isJobMatchingLoading || jobMatchingSourceState !== "ready";
-  [[jobMatchingSkillsBtn, "fa-wand-magic-sparkles"], [jobMatchingResumeBtn, "fa-file-lines"]].forEach(([button, iconName]) => {
+  [[jobMatchingSkillsBtn, "fa-wand-magic-sparkles"], [jobMatchingResumeBtn, "fa-file-lines"], [jobMatchingCombinedBtn, "fa-layer-group"]].forEach(([button, iconName]) => {
     if (!button) return;
     const label = button.textContent;
     const icon = document.createElement("i");
@@ -2396,12 +2411,20 @@ const JOB_MATCHING_ERRORS = {
 const JOB_MATCHING_SOURCE_LABELS = {
   skills: "ทักษะ",
   resume: "Resume",
+  combined: "ทักษะและ Resume",
 };
 
 const JOB_MATCHING_CODE_ERRORS = {
   MATCH_PROFILE_TEXT_REQUIRED: "กรุณาบันทึกทักษะคอมพิวเตอร์หรือทักษะที่เกี่ยวข้องก่อนวิเคราะห์จากทักษะ",
   MATCH_RESUME_TEXT_REQUIRED: "กรุณาอัปโหลด Resume ที่ระบบสามารถอ่านข้อความได้ก่อนวิเคราะห์จาก Resume",
   MATCH_SOURCE_INVALID: "เลือกแหล่งข้อมูลสำหรับวิเคราะห์ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง",
+  MATCH_CANDIDATE_TEXT_REQUIRED: "ยังไม่มีทักษะที่บันทึกหรือ Resume ที่อ่านได้ กรุณาเพิ่มข้อมูลก่อนวิเคราะห์",
+};
+const RESUME_MATCHING_STATUS = {
+  missing: "ยังไม่มี Resume กรุณาอัปโหลดไฟล์ก่อนวิเคราะห์จาก Resume",
+  pending: "Resume ยังอยู่ระหว่างอ่านข้อความ กรุณารอแล้วลองวิเคราะห์อีกครั้ง",
+  failed: "อ่านข้อความ Resume ไม่สำเร็จ กรุณาอัปโหลด PDF ที่อ่านข้อความได้แล้วลองอีกครั้ง",
+  invalid: "ข้อความ Resume ยังไม่ผ่านเกณฑ์พร้อมใช้ กรุณาตรวจสอบไฟล์แล้วอัปโหลดใหม่",
 };
 
 async function loadJobMatches(source) {
@@ -2424,27 +2447,30 @@ async function loadJobMatches(source) {
   jobMatchingMessage.classList.remove("job-matching-content-in");
   jobMatchingLoading.hidden = false;
   stopJobMatchingProgress();
-  const sourceLabel = JOB_MATCHING_SOURCE_LABELS[source];
-  const loadingText = source === "resume"
-    ? "กำลังวิเคราะห์จาก Resume..."
-    : "กำลังวิเคราะห์จากทักษะ...";
+  let sourceLabel = JOB_MATCHING_SOURCE_LABELS[source];
+  const loadingText = `กำลังวิเคราะห์จาก${sourceLabel}...`;
   jobMatchingLoadingTitle.textContent = loadingText;
-  jobMatchingLoadingCaption.textContent = source === "resume"
+  jobMatchingLoadingCaption.textContent = source === "combined"
+    ? "กำลังใช้ทักษะและข้อความ Resume ที่พร้อมใช้งาน โดยแสดงน้ำหนักจริงเมื่อวิเคราะห์เสร็จ"
+    : source === "resume"
     ? "กำลังใช้ข้อความที่อ่านได้จาก Resume เพื่อจับคู่ตำแหน่งงาน"
     : "กำลังใช้ทักษะที่บันทึกไว้ในประวัตินักศึกษา";
   jobMatchingEmpty.hidden = true;
   jobMatchingResults.setAttribute("aria-busy", "true");
   setButtonLoading(jobMatchingSkillsBtn, true, source === "skills" ? "กำลังวิเคราะห์ทักษะ..." : "วิเคราะห์จากทักษะ");
   setButtonLoading(jobMatchingResumeBtn, true, source === "resume" ? "กำลังวิเคราะห์ Resume..." : "วิเคราะห์จาก Resume");
+  setButtonLoading(jobMatchingCombinedBtn, true, source === "combined" ? "กำลังวิเคราะห์ทักษะและ Resume..." : "วิเคราะห์จากทักษะและ Resume");
   renderJobMatchingSource();
   showMessage(jobMatchingMessage, loadingText, "loading");
 
   try {
-    const result = await getMyJobMatches({ source });
+    // Combined is the existing default API context; never send source=combined.
+    const result = await getMyJobMatches({ source: source === "combined" ? undefined : source });
     if (sourceChanged()) return;
     if (!Array.isArray(result?.matches)) {
       throw new Error("Invalid matching response");
     }
+    if (!["skills", "resume", "combined"].includes(result.matching_analysis?.mode)) throw new Error("Invalid matching mode");
     if (sourceChanged()) return;
     if (result.matching_source) {
       if (!Array.isArray(result.matching_source?.computer_skills)) throw new Error("Invalid matching source");
@@ -2455,8 +2481,9 @@ async function loadJobMatches(source) {
       jobMatchingSourceState = "ready";
       renderJobMatchingSource();
     }
-    lastMatchingSource = source;
-    jobMatchingResultSource.textContent = `วิเคราะห์จาก: ${sourceLabel}`;
+    lastMatchingSource = result.matching_analysis.mode;
+    sourceLabel = JOB_MATCHING_SOURCE_LABELS[lastMatchingSource];
+    jobMatchingResultSource.textContent = `${result.matching_analysis.computed ? "วิเคราะห์จาก" : "เตรียมวิเคราะห์จาก"}: ${sourceLabel}`;
     jobMatchingResultSource.hidden = false;
     renderMatchingAnalysis(jobMatchingAnalysis, result.matching_analysis);
     renderJobMatches(result.matches);
@@ -2496,7 +2523,8 @@ async function loadJobMatches(source) {
     }
     showMessage(
       jobMatchingMessage,
-      JOB_MATCHING_CODE_ERRORS[error.data?.code] || JOB_MATCHING_ERRORS[error.status] || "การวิเคราะห์เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง",
+      (error.data?.code === "MATCH_RESUME_TEXT_REQUIRED" ? RESUME_MATCHING_STATUS[error.data?.resume_status] : null)
+        || JOB_MATCHING_CODE_ERRORS[error.data?.code] || JOB_MATCHING_ERRORS[error.status] || "การวิเคราะห์เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง",
       "error",
     );
     jobMatchingMessage.classList.add("job-matching-content-in");
@@ -2507,12 +2535,14 @@ async function loadJobMatches(source) {
     jobMatchingResults.setAttribute("aria-busy", "false");
     setButtonLoading(jobMatchingSkillsBtn, false, "กำลังวิเคราะห์ทักษะ...");
     setButtonLoading(jobMatchingResumeBtn, false, "กำลังวิเคราะห์ Resume...");
+    setButtonLoading(jobMatchingCombinedBtn, false, "กำลังวิเคราะห์ทักษะและ Resume...");
     renderJobMatchingSource();
   }
 }
 
 jobMatchingSkillsBtn?.addEventListener("click", () => loadJobMatches("skills"));
 jobMatchingResumeBtn?.addEventListener("click", () => loadJobMatches("resume"));
+jobMatchingCombinedBtn?.addEventListener("click", () => loadJobMatches("combined"));
 jobMatchingRetry?.addEventListener("click", async () => {
   if (jobMatchingRetrySource === "skills" && jobMatchingSourceState !== "ready") await refreshJobMatchingSource();
   if (jobMatchingRetrySource !== "skills" || jobMatchingSourceState === "ready") loadJobMatches(jobMatchingRetrySource);
@@ -2527,7 +2557,7 @@ let jobBrowserLoading = false;
 let jobBrowserApplied = null;
 const jobBrowserForm = document.getElementById("jobBrowserForm");
 const jobCategoryFilter = jobBrowserForm?.elements.namedItem('category');
-if (jobCategoryFilter) populateJobCategorySelect(jobCategoryFilter, { includeLegacy: true });
+if (jobCategoryFilter) populateJobCategorySelect(jobCategoryFilter);
 const jobBrowserResults = document.getElementById("jobBrowserResults");
 const jobBrowserMessage = document.getElementById("jobBrowserMessage");
 const jobBrowserPagination = document.getElementById("jobBrowserPagination");
@@ -2560,7 +2590,7 @@ async function loadJobBrowser(page = 1) {
     return;
   }
   jobBrowserLoading = true;
-  jobBrowserApplied = { q: String(filters.get('q') || '').trim(), category: filters.get('category') || '', specialization: filters.get('specialization') || '', province };
+  jobBrowserApplied = { q: String(filters.get('q') || '').trim(), category: filters.get('category') || '', province };
   studentCompanyWorkspace.renderJobBrowser(jobBrowserResults, null, { state: { title: 'กำลังค้นหาประกาศ', description: 'กรุณารอสักครู่', kind: 'loading', name: 'refresh' } });
   jobBrowserResults.setAttribute("aria-busy", "true");
   jobBrowserPagination.replaceChildren();
@@ -2613,6 +2643,35 @@ const resumeMessage =
   );
 
 let isResumeUploading = false;
+const resumeUploadArea = document.getElementById("resumeUploadArea");
+const resumeFileName = document.getElementById("resumeFileName"), resumeFileSize = document.getElementById("resumeFileSize");
+function resumeValidation(file) {
+  if (!file) return "กรุณาเลือกไฟล์เรซูเม่";
+  if (file.size > 10 * 1024 * 1024) return "ไฟล์ Resume ต้องไม่เกิน 10MB";
+  if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf")) return "รองรับเฉพาะไฟล์ PDF";
+  return "";
+}
+function syncResumeSelection(uploaded = null) {
+  const file = resumeFile?.files?.[0];
+  resumeFileName.textContent = uploaded ? `อัปโหลดแล้ว: ${uploaded.name}` : file?.name || "ยังไม่ได้เลือกไฟล์";
+  resumeFileName.title = resumeFileName.textContent;
+  resumeFileSize.textContent = file || uploaded ? `${((file || uploaded).size / (1024 * 1024)).toFixed(2)} MB` : "เลือกไฟล์ PDF จากอุปกรณ์ของคุณ";
+  uploadResumeBtn.disabled = isResumeUploading || !!resumeValidation(file);
+  resumeFile.disabled = isResumeUploading;
+  resumeUploadArea.setAttribute("aria-busy", String(isResumeUploading));
+  resumeFile.setAttribute("aria-invalid", String(!!file && !!resumeValidation(file)));
+}
+function resetResumeSelection() {
+  resumeFile.value = ""; isResumeUploading = false;
+  setButtonLoading(uploadResumeBtn, false, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
+  clearMessage(resumeMessage); syncResumeSelection();
+}
+resumeFile?.addEventListener("change", () => {
+  clearMessage(resumeMessage); syncResumeSelection();
+  const file = resumeFile.files?.[0], error = file && resumeValidation(file);
+  if (error) showMessage(resumeMessage, error, "error");
+});
+syncResumeSelection();
 
 uploadResumeBtn?.addEventListener(
   "click",
@@ -2628,55 +2687,39 @@ uploadResumeBtn?.addEventListener(
     const file =
       resumeFile?.files?.[0];
 
-    if (!file) {
-      showMessage(
-        resumeMessage,
-        "กรุณาเลือกไฟล์เรซูเม่",
-        "error"
-      );
-
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      showMessage(resumeMessage, "ไฟล์ Resume ต้องไม่เกิน 10MB", "error");
-      return;
-    }
-
-    if (
-      file.type !== "application/pdf" ||
-      !file.name.toLowerCase().endsWith(".pdf")
-    ) {
-      showMessage(
-        resumeMessage,
-        "รองรับเฉพาะไฟล์ PDF",
-        "error"
-      );
-
-      return;
-    }
-
+    const validation = resumeValidation(file);
+    if (validation) { showMessage(resumeMessage, validation, "error"); return; }
+    const token = getStudentToken();
+    if (!token) return;
+    let uploadedSummary = null;
     isResumeUploading = true;
-    resumeFile.disabled = true;
+    invalidateJobMatchingSource();
     setButtonLoading(uploadResumeBtn, true, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
+    syncResumeSelection();
 
     try {
       const result = await uploadStudentResume(file);
+      if (token !== getStudentToken()) return;
+      invalidateJobMatchingSource();
       const resume = result?.resume || result?.data || result || {};
       const details = [];
       if (resume.original_name) details.push(resume.original_name);
       if (Number.isFinite(Number(resume.file_size))) {
         details.push(`${(Number(resume.file_size) / (1024 * 1024)).toFixed(2)} MB`);
       }
-      const message = "อัปโหลดเรซูเม่เรียบร้อยแล้ว";
+      const message = result?.superseded ? "Resume หรือสถานะการประมวลผลเปลี่ยนแล้ว ระบบละเว้นผลอ่านข้อความเดิม" : "อัปโหลดเรซูเม่เรียบร้อยแล้ว";
       const extractionMessage = resume.extraction_status === "ready"
         ? resume.extraction_method === "ocr"
           ? "อ่านข้อความด้วย OCR สำเร็จ"
           : "อ่านข้อความจาก PDF สำเร็จ"
-        : "ไม่สามารถอ่านข้อความจากไฟล์ได้ ระบบจะวิเคราะห์จากสาขาและทักษะที่เกี่ยวข้อง";
-      showMessage(resumeMessage, [message, extractionMessage, ...details].join(" · "), "success");
-      showToast(message, "success");
+        : resume.extraction_status === "pending" ? "Resume ล่าสุดยังอยู่ระหว่างอ่านข้อความ"
+          : "อ่านข้อความ Resume ไม่สำเร็จ โหมดทักษะยังใช้ได้ และโหมดรวมจะใช้ทักษะเมื่อมีข้อมูลที่บันทึกไว้";
+      showMessage(resumeMessage, [message, extractionMessage, ...details].join(" · "), result?.superseded ? "info" : "success");
+      showToast(message, result?.superseded ? "warning" : "success");
+      resumeFile.value = "";
+      uploadedSummary = result?.superseded ? null : file;
     } catch (error) {
+      if (token !== getStudentToken()) return;
       if (error?.status === 401) {
         clearAuthentication();
         redirectToLogin();
@@ -2697,9 +2740,12 @@ uploadResumeBtn?.addEventListener(
         "error"
       );
     } finally {
-      isResumeUploading = false;
-      resumeFile.disabled = false;
-      setButtonLoading(uploadResumeBtn, false, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
+      if (token === getStudentToken()) {
+        isResumeUploading = false;
+        setButtonLoading(uploadResumeBtn, false, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
+        syncResumeSelection(uploadedSummary);
+        if (document.getElementById("panel-job-matching")?.classList.contains("active")) refreshJobMatchingSource();
+      }
     }
   }
 );
@@ -2863,6 +2909,43 @@ let coopCatalogLoading = false;
 let coopCatalogError = null;
 let coopCatalogRevision = null;
 let coopCatalogSequence = 0;
+let coopCriteriaContext = null, coopPeriodId = '', coopPreviewSequence = 0, coopPreviewTimer, coopEligibilityResult = null;
+const coopPeriodSelect = document.createElement('select'), coopEligibilityPreview = document.createElement('section');
+const coopPeriodLabel = document.createElement('label'); coopPeriodLabel.textContent = 'ภาคการศึกษาของคำร้อง'; coopPeriodLabel.append(coopPeriodSelect);
+coopPrerequisiteContext?.after(coopPeriodLabel, coopEligibilityPreview);
+coopPeriodSelect.setAttribute('aria-label', 'ภาคการศึกษาของคำร้องจาก Academic Period');
+coopPeriodSelect.addEventListener('change', () => {
+  coopPeriodId = coopPeriodSelect.value; coopPrerequisiteState = new Map(); coopCatalogRevision = null;
+  loadCoopPrerequisiteCatalog();
+});
+async function refreshCoopEligibilityPreview() {
+  const ticket = ++coopPreviewSequence, token = getStudentToken(), revision = coopCatalogRevision;
+  coopEligibilityResult = null; renderCoopClassAdvisor();
+  if (!revision || coopCatalogLoading || coopCatalogError) { coopEligibilityPreview.textContent = 'เลือกภาคการศึกษาเพื่อโหลดเกณฑ์ที่ตรงกับคำร้อง'; return; }
+  renderEligibility(coopEligibilityPreview, null, { courses: false });
+  try {
+    const result = await previewCoopEligibility({ academic_period_id: coopPeriodId, prerequisite_catalog_revision: revision,
+      prerequisite_courses: getCoopPrerequisiteData().map(({ course_code, status, grade }) => ({ course_code, status: status || 'unselected', grade })) });
+    if (ticket !== coopPreviewSequence || token !== getStudentToken() || revision !== coopCatalogRevision) return;
+    coopEligibilityResult = result.data;
+    renderCoopClassAdvisor();
+    renderEligibility(coopEligibilityPreview, result.data, { courses: false });
+    for (const course of result.data.courses || []) {
+      const resultNode = document.getElementById(`coop-criteria-result-${course.course_code}`);
+      if (resultNode) resultNode.textContent = ELIGIBILITY_LABELS[course.status];
+    }
+  } catch (error) {
+    if (ticket === coopPreviewSequence && token === getStudentToken()) {
+      coopEligibilityPreview.textContent = error.message || 'ประเมินไม่ได้ กรุณาโหลดรายวิชาใหม่ ข้อมูลที่กรอกยังอยู่';
+      const retry = document.getElementById('coopCatalogRetry');
+      if (retry) { retry.hidden = false; retry.disabled = coopRequestSubmitting; }
+    }
+  }
+}
+function scheduleCoopEligibilityPreview() {
+  ++coopPreviewSequence; clearTimeout(coopPreviewTimer); coopEligibilityResult = null;
+  renderCoopClassAdvisor(); coopPreviewTimer = setTimeout(refreshCoopEligibilityPreview, 300);
+}
 let coopClassAdvisor = null;
 let coopClassAdvisorLoading = false;
 let coopClassAdvisorSequence = 0;
@@ -2909,7 +2992,7 @@ function renderCoopClassAdvisor() {
   if (status) status.hidden = !warning;
   const retry = document.getElementById('coopClassAdvisorRetry');
   if (retry) { retry.hidden = Boolean(coopClassAdvisor?.ready); retry.disabled = coopClassAdvisorLoading || coopRequestSubmitting; }
-  if (saveCoopRequestBtn) saveCoopRequestBtn.disabled = coopRequestSubmitting || Boolean(coopAdvisorWarning()) || coopCatalogLoading || Boolean(coopCatalogError) || !coopCatalogRevision;
+  if (saveCoopRequestBtn) saveCoopRequestBtn.disabled = coopRequestSubmitting || Boolean(coopAdvisorWarning()) || coopCatalogLoading || Boolean(coopCatalogError) || !coopCatalogRevision || coopCriteriaContext?.schema_ready === false || coopEligibilityResult?.status !== 'eligible';
 }
 
 async function loadCoopClassAdvisor() {
@@ -2931,20 +3014,26 @@ async function loadCoopClassAdvisor() {
 document.getElementById('coopClassAdvisorRetry')?.addEventListener('click', loadCoopClassAdvisor);
 
 async function loadCoopPrerequisiteCatalog() {
-  const selectedProgram = coopPrerequisiteProgram, sequence = ++coopCatalogSequence;
+  ++coopPreviewSequence; clearTimeout(coopPreviewTimer); coopEligibilityResult = null;
+  const selectedProgram = coopPrerequisiteProgram, sequence = ++coopCatalogSequence, session = getStudentToken();
   if (!selectedProgram) { coopCatalogLoading = false; coopCatalogRevision = null; coopCatalogError = "กรุณาตรวจสอบสาขา IT / INE ในประวัตินักศึกษา"; renderCoopPrerequisiteCourses(); return; }
   coopCatalogLoading = true; coopCatalogError = null; renderCoopPrerequisiteCourses();
   try {
-    const result = await getCoopPrerequisiteCatalog(), catalog = result?.data;
-    if (sequence !== coopCatalogSequence || selectedProgram !== coopPrerequisiteProgram) return;
+    const result = await getCoopPrerequisiteCatalog(coopPeriodId), catalog = result?.data;
+    if (sequence !== coopCatalogSequence || selectedProgram !== coopPrerequisiteProgram || session !== getStudentToken()) return;
     if (catalog?.program !== selectedProgram || !Array.isArray(catalog.courses) || typeof catalog.revision !== "string") throw new Error("ข้อมูลรายวิชาไม่ตรงกับสาขาปัจจุบัน กรุณาโหลดประวัติใหม่");
     COOP_PREREQUISITE_COURSES[selectedProgram] = catalog.courses;
     coopCatalogRevision = catalog.revision;
+    coopCriteriaContext = catalog;
+    coopPeriodSelect.replaceChildren();
+    const empty = document.createElement('option'); empty.value = ''; empty.textContent = 'เลือกภาคการศึกษา'; coopPeriodSelect.append(empty);
+    for (const period of catalog.periods || []) { const o = document.createElement('option'); o.value = period.id; o.textContent = `${period.academic_year} / ภาค ${period.semester}`; coopPeriodSelect.append(o); }
+    coopPeriodSelect.value = coopPeriodId;
   } catch (error) {
-    if (sequence !== coopCatalogSequence) return;
+    if (sequence !== coopCatalogSequence || session !== getStudentToken()) return;
     coopCatalogError = error.message || "ไม่สามารถโหลดรายวิชาได้ กรุณาลองอีกครั้ง";
   } finally {
-    if (sequence === coopCatalogSequence) { coopCatalogLoading = false; renderCoopPrerequisiteCourses(); }
+    if (sequence === coopCatalogSequence && session === getStudentToken()) { coopCatalogLoading = false; renderCoopPrerequisiteCourses(); scheduleCoopEligibilityPreview(); }
   }
 }
 
@@ -2983,6 +3072,8 @@ function renderCoopPrerequisiteCourses() {
   if (retry) { retry.hidden = !coopCatalogError; retry.disabled = coopCatalogLoading || coopRequestSubmitting; }
   renderCoopClassAdvisor();
   coopPrerequisiteCourses.setAttribute("aria-busy", String(coopCatalogLoading));
+  coopPeriodSelect.disabled = coopCatalogLoading || coopRequestSubmitting;
+  if (coopCriteriaContext && !coopCriteriaContext.schema_ready) coopEligibilityPreview.textContent = 'ระบบบันทึกเกณฑ์ยังไม่พร้อม กรุณาติดต่อเจ้าหน้าที่ คำร้องเดิมยังอ่านได้';
   setText(coopPrerequisiteContext, coopPrerequisiteProgram === "IT"
     ? "สำหรับหลักสูตรวิทยาศาสตรบัณฑิต (IT)"
     : coopPrerequisiteProgram === "INE" ? "สำหรับหลักสูตรวิศวกรรมศาสตรบัณฑิต (INE)" : "ไม่พบสาขา IT / INE ในข้อมูลประวัตินักศึกษา");
@@ -3003,6 +3094,7 @@ function renderCoopPrerequisiteCourses() {
     row.dataset.courseCode = code;
     const name = document.createElement("td");
     name.textContent = `${code} ${course.course_name}${course.english_name ? ` (${course.english_name})` : ""}`;
+    const minimum = document.createElement('p'); minimum.textContent = `เกรดขั้นต่ำ ${course.minimum_grade || 'ยังไม่กำหนด'}`; name.append(minimum);
     const gradeCell = document.createElement("td");
     const grade = document.createElement("select");
     grade.id = `coop-grade-${code}`;
@@ -3025,7 +3117,7 @@ function renderCoopPrerequisiteCourses() {
     const status = document.createElement("select");
     status.id = `coop-status-${code}`;
     status.setAttribute("aria-label", `สถานะ ${code}`);
-    [["unselected", "ยังไม่ระบุ"], ["passed", "ผ่านแล้ว"], ["studying", "กำลังศึกษา"], ["failed", "ไม่ผ่าน"]].forEach(([value, label]) => {
+    [["unselected", "ยังไม่ระบุ"], ["passed", "มีผลการเรียน (ไม่ใช่ F)"], ["studying", "กำลังศึกษา / รอเกรด"], ["failed", "มีผลการเรียน F"]].forEach(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
@@ -3042,20 +3134,23 @@ function renderCoopPrerequisiteCourses() {
       state.status = status.value || null;
       if (!['passed', 'failed'].includes(state.status) || state.status === 'passed' && state.grade === 'F' || state.status === 'failed' && state.grade !== 'F') { state.grade = null; grade.value = ""; }
       updateGrade();
+      scheduleCoopEligibilityPreview();
     });
     grade.addEventListener("change", () => {
-      if (coopPrerequisiteState.get(code) === state && ['passed', 'failed'].includes(state.status)) state.grade = grade.value;
+      if (coopPrerequisiteState.get(code) === state && ['passed', 'failed'].includes(state.status)) { state.grade = grade.value; scheduleCoopEligibilityPreview(); }
     });
     status.disabled = coopRequestSubmitting;
     updateGrade();
     gradeCell.append(grade);
     statusCell.append(status);
+    const evaluation = document.createElement('p'); evaluation.id = `coop-criteria-result-${code}`; evaluation.textContent = 'รอประเมิน'; statusCell.append(evaluation);
     row.append(name, gradeCell, statusCell);
     coopPrerequisiteCourses.append(row);
   });
 }
 
 function validateCoopPrerequisites(courses) {
+  if (coopCriteriaContext?.schema_ready === false) return 'ระบบบันทึกเกณฑ์ยังไม่พร้อม กรุณาติดต่อเจ้าหน้าที่';
   if (coopCatalogLoading || coopCatalogError || !coopCatalogRevision) return coopCatalogError || "กรุณารอให้โหลดรายวิชาสำเร็จก่อนยื่นคำร้อง";
   if (courses.some(course => course.status === 'failed' && course.grade !== 'F')) return 'สถานะไม่ผ่านต้องระบุผลการเรียน F';
   const missingGrade = courses.find((course) => course.status === "passed" && !course.grade?.trim());
@@ -3185,6 +3280,10 @@ function renderCoopRequests() {
   if (coopRequestEmpty) coopRequestEmpty.hidden = Boolean(currentCoopRequest) || coopRequestsLoading || unavailable;
   if (coopRequestCurrent) coopRequestCurrent.hidden = !currentCoopRequest;
   if (coopRequestHistory) coopRequestHistory.hidden = !coopRequestsLoaded;
+  const historyTable = document.getElementById('coopRequestHistoryTable');
+  if (historyTable) historyTable.hidden = history.length === 0;
+  const historyCount = document.getElementById('coopRequestHistoryCount');
+  if (historyCount) historyCount.textContent = `${history.length} รายการ`;
   if (createRequestBtn) createRequestBtn.disabled = isBusy || unavailable;
   if (createAnotherCoopRequestBtn) createAnotherCoopRequestBtn.disabled = isBusy || unavailable;
   const refresh = document.getElementById('coopRequestsRefresh');
@@ -3421,6 +3520,7 @@ function getCoopRequestFormData() {
   return {
     prerequisite_courses: getCoopPrerequisiteData(),
     prerequisite_catalog_revision: coopCatalogRevision,
+    academic_period_id: coopPeriodId,
     company_id: selectedCoopCompanyId,
     job_posting_id: selectedCoopJobPostingId,
     company_name: document.getElementById("coopCompanyName").value.trim(),
@@ -3447,6 +3547,9 @@ async function submitCoopRequestForm(event) {
   if (coopRequestSubmitting) return;
   const advisorWarning = coopAdvisorWarning();
   if (advisorWarning) { renderCoopClassAdvisor(); showMessage(coopRequestFormMessage, advisorWarning, 'error'); return; }
+  if (coopEligibilityResult?.status !== 'eligible') {
+    showMessage(coopRequestFormMessage, 'ยังส่งคำร้องไม่ได้ กรุณาตรวจสอบผลคุณสมบัติ GPAX และรายวิชาให้ผ่านครบก่อน ข้อมูลในฟอร์มยังอยู่', 'error'); return;
+  }
   const data = getCoopRequestFormData();
   const validationError = validateCoopRequestForm(data);
   if (validationError) {
@@ -3472,6 +3575,12 @@ async function submitCoopRequestForm(event) {
       currentCard?.focus?.({ preventScroll: true });
     }
   } catch (error) {
+    if (error.data?.code === 'C04_ELIGIBILITY_REQUIRED' || error.data?.code === 'C04_SCHEMA_REQUIRED') {
+      coopEligibilityResult = null;
+      showMessage(coopRequestFormMessage, error.message, 'error');
+      await loadCoopPrerequisiteCatalog();
+      return;
+    }
     if (error.data?.code?.startsWith('CLASS_ADVISOR_')) {
       coopClassAdvisor = { ready: false, code: error.data.code, message: error.message };
       renderCoopClassAdvisor();

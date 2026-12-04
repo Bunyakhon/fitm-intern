@@ -254,7 +254,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       });
       if (!student) throw new WorkflowError("Student was not found", 404);
       await authorizeRequest(role, currentActor, student, transaction);
-      const request = await m.CoopRequest.findByPk(id, {
+      const request = await (decision === 'approve' ? m.CoopRequest.unscoped() : m.CoopRequest).findByPk(id, {
         transaction,
         lock: transaction.LOCK.UPDATE,
       });
@@ -267,6 +267,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
           409,
         );
       const fromStatus = request.status;
+      if (decision === 'approve') await require('./coopEligibility.service').createEligibilityService(m).approval(request, student, transaction);
       const toStatus = decision === "reject" ? 'rejected' : stage.next;
       await request.update({ status: toStatus, ...(decision === 'cancel' ? {cancelled_at: new Date()} : {}) }, { transaction });
       const review = await m.CoopRequestReview.create(

@@ -1,5 +1,6 @@
 import { mountCompanyDirectory } from './companyDirectory.js';
 import { mountCoopSearch } from './coopSearch.js';
+import { mountEligibilityCriteria } from './coopEligibilityCriteria.js';
 
 export function mountAdminWorkspaces({ document, target, request, failure, has, getToken }) {
   const get = id => document.getElementById(id);
@@ -16,7 +17,7 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   function clearFiles() { for (const url of urls) target.URL.revokeObjectURL(url); urls.clear(); }
   const run = action => Promise.resolve().then(action).catch(failure);
   function reset() { ++serial; ++detailSerial; clearFiles(); closeShared(); sharedControls(false); resource = null; page = 1; get('adminWorkspaceRows').replaceChildren(); get('adminWorkspaceDetail').replaceChildren(); get('adminWorkspaceModules').replaceChildren(); get('adminWorkspacePrevious').disabled = get('adminWorkspaceNext').disabled = true; get('adminWorkspacePage').textContent = ''; }
-  function controls() { get('adminWorkspace').disabled = !(has('accounts.read') && has('overview.read')) && !has('companies.read') && !has('coop-search.read'); }
+  function controls() { get('adminWorkspace').disabled = !(has('accounts.read') && has('overview.read')) && !has('companies.read') && !has('coop-search.read') && !['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`)); }
   async function detail(id, ticket) {
     const current = resource, detailTicket = ++detailSerial;
     get('adminWorkspaceDetail').replaceChildren(node('p', 'กำลังโหลดรายละเอียด...'));
@@ -64,12 +65,12 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   }
   async function rows() {
     if (!resource) return;
-    if (resource === 'f05' || resource === 't03') {
+    if (resource === 'f05' || resource === 't03' || resource === 'criteria') {
       ++serial; ++detailSerial; clearFiles(); sharedControls(true); get('adminWorkspaceRows').replaceChildren(); get('adminWorkspaceDetail').replaceChildren();
       if (sharedModule !== resource) {
         closeShared(); sharedModule = resource;
-        const adapter = (path, options) => request(`/${resource}` + path, options);
-        shared = resource === 'f05' ? mountCompanyDirectory({ root: sharedRoot, request: adapter, getToken, role: 'super_admin', canManage: () => has('companies.manage'), onUnauthorized: failure })
+        const adapter = (path, options) => request((resource === 'criteria' ? '/coop-prerequisite-catalog/criteria' : `/${resource}`) + path, options);
+        shared = resource === 'criteria' ? mountEligibilityCriteria({ root: sharedRoot, request: adapter, getToken, onUnauthorized: failure }) : resource === 'f05' ? mountCompanyDirectory({ root: sharedRoot, request: adapter, getToken, role: 'super_admin', canManage: () => has('companies.manage'), onUnauthorized: failure })
           : mountCoopSearch({ root: sharedRoot, request: adapter, getToken, onUnauthorized: failure });
         shared.setActive(true);
       } else await shared.load();
@@ -92,7 +93,8 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   }
   async function load() {
     if (shared && !shared.canLeave()) return;
-    workspace = get('adminWorkspace').value === 'system' ? (has('coop-search.read') || !has('companies.read') ? 'teacher' : 'department_staff') : get('adminWorkspace').value;
+    const criteriaAccess = ['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`));
+    workspace = get('adminWorkspace').value === 'system' ? (criteriaAccess ? 'department_staff' : has('coop-search.read') || !has('companies.read') ? 'teacher' : 'department_staff') : get('adminWorkspace').value;
     get('adminWorkspace').value = workspace;
     const ticket = ++serial; get('adminWorkspaceModules').replaceChildren(node('p', 'กำลังโหลดพื้นที่ทำงาน...'));
     let result;

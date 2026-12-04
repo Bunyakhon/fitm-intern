@@ -2,13 +2,14 @@ import { getLogOverview, saveDailyLog, submitLogWeek, resendMentorLink } from ".
 import { getMyMentor } from "../api/mentor.api.js";
 import { showToast, showConfirmModal, setButtonLoading } from "../ui/feedback.js";
 import { fields, displayDate, renderEntries } from "./internshipLogView.js";
+import { getStudentToken } from "../auth/studentAuthStorage.js";
 
 // Presentation only: the API continues to validate dates, versions and permissions.
 const weekLabels = { draft: "ร่างบันทึก", submitted: "รอพี่เลี้ยงตรวจ", reviewed: "พี่เลี้ยงตรวจแล้ว", revision_requested: "ขอให้แก้ไข" };
 const dateTime = value => new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" }).format(new Date(value));
 const validTime = value => value && Number.isFinite(new Date(value).getTime());
 
-export function initStudentInternshipLog() {
+export function initStudentInternshipLog({ onOverview = () => {} } = {}) {
   const $ = id => document.getElementById(id), panel = $("panel-daily");
   if (!panel || !$("dailyWeekDate") || panel.dataset.logInitialized) return;
   panel.dataset.logInitialized = "true";
@@ -58,7 +59,7 @@ export function initStudentInternshipLog() {
   function clearPrivateData(message) {
     data = null; mentor = null; selected = null;
     $("dailyEditor").hidden = true; $("dailyLogTableBody").replaceChildren(); $("dailyHistory").replaceChildren();
-    $("dailyCount").textContent = "0";
+    $("dailyCount").textContent = "—";
     for (const id of ["dailyWeekSummary", "dailySubmissionStatus", "dailyMentorName", "dailyLastUpdated"]) $(id).textContent = message;
     for (const id of ["dailyCompletion", "dailyMentorHint", "dailyUpdatedHint"]) $(id).textContent = "";
     syncControls();
@@ -146,17 +147,17 @@ export function initStudentInternshipLog() {
   async function load({ discard = false } = {}) {
     // Returning to this tab must never clear an editor that still has a draft.
     if (loading || dirty() && !discard) return;
-    const request = ++sequence; loading = true; loadError = false; mentorUnavailable = false; loadedDate = $("dailyWeekDate").value;
+    const request = ++sequence, token = getStudentToken(); loading = true; loadError = false; mentorUnavailable = false; loadedDate = $("dailyWeekDate").value;
     clearPrivateData("กำลังโหลด…"); $("dailyTableWrapper").hidden = true; $("dailyEmpty").hidden = true;
     $("dailyActionHelp").textContent = "กำลังตรวจสอบข้อมูลสำหรับการส่งบันทึก";
     status("กำลังโหลดบันทึก..."); buttonLoading("dailyReload", true, "กำลังโหลด..."); syncControls();
     try {
-      const result = await getLogOverview(loadedDate); if (request !== sequence) return;
+      const result = await getLogOverview(loadedDate); if (request !== sequence || token !== getStudentToken()) return;
       // Overview has no mentor fields. Reuse the existing read-only mentor API.
       mentorUnavailable = false;
       try { mentor = (await getMyMentor())?.data || null; }
       catch (error) { if ([401, 403].includes(error.status)) throw error; mentor = null; mentorUnavailable = true; }
-      if (request !== sequence) return; data = result; $("dailyCount").textContent = result.total_logs;
+      if (request !== sequence || token !== getStudentToken()) return; data = result; onOverview(result, token);
       renderSummary(); renderDailyRows(); renderStudentHistory();
       const message = result.missing_dates.length ? `วันที่ยังขาด: ${result.missing_dates.map(displayDate).join(", ")}` : result.required_dates.length ? "บันทึกครบวันที่ต้องมีแล้ว" : "สัปดาห์นี้อยู่นอกช่วงฝึกงาน";
       status(`${message}${!mentorVerified() && result.required_dates.length ? mentorUnavailable ? " · ยังตรวจสอบข้อมูลพี่เลี้ยงไม่ได้" : " · ต้องมีพี่เลี้ยงที่ยืนยันข้อมูลแล้วก่อนส่งบันทึก" : ""}`, data.submission?.status === "revision_requested" || !mentorVerified() ? "warning" : "info");

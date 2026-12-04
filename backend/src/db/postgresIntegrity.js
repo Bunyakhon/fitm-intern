@@ -7,6 +7,7 @@ const jobCategoryCheck =
 
 module.exports = {
   "constraints": [
+    ...require('./coopEligibilityCriteriaIntegrity').constraints,
     { table_name: 'coop_academic_periods', name: 'coop_academic_periods_values', type: 'c', definition: 'CHECK (academic_year BETWEEN 1 AND 9999 AND semester IN (1,2))' },
     ...require('./coopPrerequisiteCatalog').CHECKS.map(([table_name, name, definition]) => ({ table_name, name, definition, type: 'c' })),
     {
@@ -877,5 +878,7 @@ for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopTopicExamIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopProjectLinksIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopAcademicIntegrity')[key]);
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./coopEligibilityReviewIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./staffTeacherAuditIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./f05MutationIntegrity')[key]);
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./studentConsentIntegrity')[key]);

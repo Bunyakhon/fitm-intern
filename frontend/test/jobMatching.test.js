@@ -14,7 +14,7 @@ const savedSource = () => ({ major: 'INE', related_skills: null, computer_skills
 const job = { job_posting_id: '00000000-0000-4000-8000-000000000001', title: 'Frontend', description: 'JavaScript',
   company: { id: 'company', name: 'Company' }, selectable: true, development_data: true,
   contact: { synthetic: true, samples_visible: false }, explanation: { exact_skill_matches: [{ skill_name: 'JavaScript' }] } };
-const result = (matches = [], count = 18) => ({ matches, matching_source: savedSource(), matching_analysis: { computed: count > 0, candidate_job_count: count, min_score: 0.05, top_k: 10 } });
+const result = (matches = [], count = 18, mode = 'skills') => ({ matches, matching_source: savedSource(), matching_analysis: { mode, weights: mode === 'combined' ? { profile: 0.3, resume: 0.7 } : { [mode === 'resume' ? 'resume' : 'profile']: 1 }, computed: count > 0, candidate_job_count: count, min_score: 0.05, top_k: 10 } });
 const walk = node => [node, ...node.children.flatMap(walk)];
 
 function frontend({ match = async () => result(), source = async () => ({ matching_source: savedSource() }), browse = async () => ({ jobs: [job], total: 18, page: 1, limit: 12 }), canWrite = true } = {}) {
@@ -102,7 +102,7 @@ test('session changes, saved profile refreshes and stale responses cannot render
 });
 
 test('browse filters, resume source and write permission remain separate from scored recommendations', async () => {
-  let filters; const h = frontend({ canWrite: false, browse: async query => { filters = query; return { jobs: [job], total: 18, page: query.page, limit: 12 }; }, match: async () => result([{ ...job, score: 0.5, rank: 1 }]) });
+  let filters; const h = frontend({ canWrite: false, browse: async query => { filters = query; return { jobs: [job], total: 18, page: query.page, limit: 12 }; }, match: async () => result([{ ...job, score: 0.5, rank: 1 }], 18, 'resume') });
   h.node('jobBrowserForm').filters.category = 'information_technology'; await h.context.loadJobBrowser(2);
   assert.equal(filters.category, 'information_technology'); assert.equal(filters.page, 2);
   assert.equal(walk(h.node('jobBrowserResults')).some(node => node.attributes.role === 'progressbar'), false);

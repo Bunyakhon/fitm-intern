@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { Sequelize, Op } = require('sequelize');
 const S = require('./teacherDashboardDemoSafety');
-const { readStudentCatalog } = require('../services/coopPrerequisiteCatalog.service');
+const { readStudentCatalog, legacyScope } = require('../services/coopPrerequisiteCatalog.service');
 const { academicSummary } = require('../services/coopAcademic.rules');
 const { prerequisiteInclude } = require('../services/coopPrerequisites');
 const VERSION = 1;
@@ -229,7 +229,7 @@ async function run(base, options, idFor, { apply = false } = {}) {
       if (apply) catalog = await readStudentCatalog(m, 'IT', transaction);
       else {
         const state = await m.CoopPrerequisiteCatalogProgram.findByPk('IT', { transaction });
-        const courses = await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: 'IT', is_active: true }, transaction,
+        const courses = await m.CoopPrerequisiteCatalogCourse.findAll({ where: { program: 'IT', is_active: true, ...await legacyScope(m, transaction) }, transaction,
           attributes: ['course_code', 'course_name', 'english_name', 'display_order'], order: [['display_order', 'ASC'], ['course_code', 'ASC']] });
         if (!state) S.fail('CURRENT_IT_CATALOG_MISSING');
         catalog = { program: 'IT', revision: String(state.revision), source: 'database',

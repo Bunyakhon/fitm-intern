@@ -1,6 +1,6 @@
 const { Op } = require('sequelize');
 const { WorkflowError, uuid } = require('../validators/roleWorkflow.validator');
-const { normalizeAcademicUpdate, academicSummary, updateWindow } = require('./coopAcademic.rules');
+const { normalizeAcademicUpdate, academicSummary, updateWindow, evaluateEligibility } = require('./coopAcademic.rules');
 const TABLES = ['coop_request_academic_states', 'coop_request_academic_history'];
 const plain = row => row?.toJSON ? row.toJSON() : row;
 const conflict = (message, code = 'COOP_ACADEMIC_CHANGED') => { throw Object.assign(new WorkflowError(message, 409), { code }); };
@@ -20,8 +20,17 @@ function createAcademicService(m) {
       states = await m.CoopRequestAcademicState.findAll({ where: { coop_request_id: { [Op.in]: ids } }, transaction });
       events = await m.CoopRequestAcademicHistory.findAll({ where: { coop_request_id: { [Op.in]: ids } }, order: [['revision', 'ASC']], transaction });
     }
-    return data.map(request => ({ ...request, academic: academicSummary(request, request.prerequisite_courses || [], events.filter(e => e.coop_request_id === request.id).map(plain), {
-      available, revision: states.find(s => s.coop_request_id === request.id)?.revision ?? 0, history }) }));
+    // Composite-row extraction keeps legacy reads working before the optional SQL is applied.
+    const [snapshots] = await m.sequelize.query("SELECT id, to_jsonb(r)->'eligibility_criteria_snapshot' AS snapshot FROM public.coop_requests r WHERE id IN (:ids)", { replacements: { ids }, transaction });
+    return data.map(request => {
+      const academic = academicSummary(request, request.prerequisite_courses || [], events.filter(e => e.coop_request_id === request.id).map(plain), {
+        available, revision: states.find(s => s.coop_request_id === request.id)?.revision ?? 0, history });
+      const snapshot = snapshots.find(s => s.id === request.id)?.snapshot ?? null;
+      academic.eligibility = evaluateEligibility(snapshot, academic.latest_courses);
+      academic.criteria_snapshot = snapshot;
+      academic.verification.criteria_confirmed = Boolean(snapshot);
+      return { ...request, academic };
+    });
   }
   async function owned(studentId, requestId, transaction, lock) {
     uuid(studentId); uuid(requestId);

@@ -1,5 +1,6 @@
 import { updateCoopAcademicCourse } from '../api/coopRequest.api.js';
 import { showConfirmModal, showToast } from '../ui/feedback.js';
+import { renderEligibility } from './coopEligibilityView.js';
 export const COURSE_STATUS_LABELS = { passed: 'ผ่านแล้ว', studying: 'กำลังศึกษา', failed: 'ไม่ผ่าน', unselected: 'ยังไม่ระบุ' };
 const GRADES = ['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F'];
 const WAITING_NOTICE = 'นักศึกษายังอยู่ระหว่างศึกษาบางรายวิชา ผลการเรียนยังไม่ครบ การอนุมัติคำร้องไม่ใช่การรับรองคุณสมบัติออกฝึกปฏิบัติงาน';
@@ -15,7 +16,9 @@ export function academicSummaryNode(doc, academic) {
   if (academic?.counts?.studying) root.append(node(doc, 'p', WAITING_NOTICE, 'coop-academic-notice'));
   else root.append(node(doc, 'p', 'การอนุมัติคำร้องและการมีเกรดครบไม่ใช่การรับรองคุณสมบัติออกฝึกปฏิบัติงาน'));
   if (academic?.counts?.legacy_unconfirmed) root.append(node(doc, 'p', `มีข้อมูลเดิม ${academic.counts.legacy_unconfirmed} วิชาที่ต้องตรวจสอบ ระบบยังคงแสดงค่าที่บันทึกไว้`));
-  root.append(node(doc, 'p', 'รอยืนยันเกณฑ์ทางวิชาการและผู้มีอำนาจรับรองคุณสมบัติ ระบบยังไม่เปิดการรับรองโดยอัตโนมัติ', 'coop-academic-policy'));
+  root.append(node(doc, 'p', academic?.verification?.criteria_confirmed
+    ? 'ใช้เกณฑ์ Snapshot ณวันยื่นสำหรับคำนวณ C04 ผลคำนวณไม่ใช่การรับรองของผู้มีอำนาจ'
+    : 'คำร้องนี้ยังไม่มี Snapshot เกณฑ์รายปี จึงไม่สรุปว่าผ่าน C04 โดยอัตโนมัติ', 'coop-academic-policy'));
   return root;
 }
 function operationId() {
@@ -33,6 +36,7 @@ export function mountAcademicCourses({ document: doc, root, request, editable = 
     root.replaceChildren(); root.classList.add('coop-academic');
     const heading = node(doc, 'h4', 'สถานะคุณสมบัติและผลการเรียนล่าสุด'); heading.tabIndex = -1;
     root.append(heading, academicSummaryNode(doc, academic), node(doc, 'p', `อัปเดตผลการเรียนล่าสุด: ${date(academic?.last_updated_at)}`));
+    const eligibility = node(doc, 'section'); renderEligibility(eligibility, academic?.eligibility); root.append(eligibility);
     const list = node(doc, 'div', undefined, 'coop-academic-grid');
     for (const course of academic?.latest_courses || []) {
       const card = node(doc, 'article', undefined, 'coop-academic-course');

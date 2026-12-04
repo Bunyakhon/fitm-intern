@@ -3,6 +3,8 @@ const { DataTypes, Model } = require("sequelize");
 module.exports = (sequelize) => {
   class CoopRequest extends Model {
     static associate(models) {
+      CoopRequest.belongsTo(models.CoopEligibilityCriteriaSet, { foreignKey: 'eligibility_criteria_set_id', as: 'eligibilityCriteria', onDelete: 'RESTRICT', onUpdate: 'RESTRICT' });
+      CoopRequest.hasMany(models.CoopRequestEligibilityReview, { foreignKey: 'coop_request_id', as: 'eligibilityReviews', onDelete: 'RESTRICT', onUpdate: 'RESTRICT' });
       CoopRequest.belongsTo(models.CoopAcademicPeriod, { foreignKey: 'academic_period_id', as: 'academicPeriod', onDelete: 'RESTRICT', onUpdate: 'CASCADE' });
       CoopRequest.hasMany(models.CoopRequestPrerequisiteCourse, {foreignKey: 'coop_request_id', as: 'prerequisite_courses', onDelete: 'CASCADE', onUpdate: 'CASCADE'});
       CoopRequest.hasMany(models.CoopRequestReview, {foreignKey: 'coop_request_id', as: 'reviews', onDelete: 'RESTRICT'});
@@ -41,6 +43,8 @@ module.exports = (sequelize) => {
       },
       company_id: { type: DataTypes.UUID, allowNull: true },
       academic_period_id: { type: DataTypes.UUID, allowNull: true },
+      eligibility_criteria_snapshot: { type: DataTypes.JSONB, allowNull: true },
+      eligibility_criteria_set_id: { type: DataTypes.UUID, allowNull: true, references: { model: 'coop_eligibility_criteria_sets', key: 'id' }, onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
       job_posting_id: { type: DataTypes.UUID, allowNull: true },
       company_name: {
         type: DataTypes.STRING(255),
@@ -109,6 +113,8 @@ module.exports = (sequelize) => {
       tableName: "coop_requests",
       underscored: true,
       timestamps: true,
+      // Optional before C04 Phase 2 activation; readers use the compatibility accessor.
+      defaultScope: { attributes: { exclude: ['eligibility_criteria_snapshot', 'eligibility_criteria_set_id'] } },
       validate: {
         workPeriodIsValid() {
           if (

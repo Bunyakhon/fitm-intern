@@ -79,6 +79,9 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
     const result = { ...data, actor_type: type, role: type === 'teacher' && row.is_department_head ? 'department_head' : type, active: !!nativeActive && control?.enabled !== false };
     if (grant) Object.assign(result, { teacher_id: row.id, admin_grant_id: grant.id, admin_enabled: grant.is_active, permissions: grant.permissions });
     if (type === 'department_staff') {
+      const catalogGrants = await models.CoopPrerequisiteCatalogGrant.findAll({ where: { department_staff_id: id },
+        attributes: ['program', 'permission', 'is_active'], order: [['program', 'ASC'], ['permission', 'ASC']], transaction });
+      result.catalog_grants = catalogGrants.map(g => g.toJSON());
       const readiness = await require('./f05MutationReadiness').f05MutationReady(models,transaction);
       const f05 = readiness.ready ? await models.F05StaffPermission.findByPk(id,{transaction}) : null;
       Object.assign(result,{ f05_schema_ready:readiness.ready, f05_permissions:f05?.permissions || [], f05_scope:f05?.scope || 'directory', f05_version:f05?.version || 0 });
@@ -279,6 +282,30 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
       return publicDetail(await detail('department_staff',id,transaction));
     });
   }
+  async function changeCatalogStaffPermissions(claims, id, body, version) {
+    // review_programs / deployed coop_eligibility.review key grant read access only.
+    // No Staff eligibility decision service or write route consumes this grant.
+    return privileged(claims, 'permissions.write', body, ['programs', 'review_programs'], async (admin, transaction) => {
+      p.requirePermission(admin, 'accounts.read');
+      if (!Array.isArray(body.programs) || new Set(body.programs).size !== body.programs.length || body.programs.some(v => !['IT', 'INE'].includes(v))) p.fail('สาขาไม่ถูกต้อง');
+      if (!Array.isArray(body.review_programs) || new Set(body.review_programs).size !== body.review_programs.length || body.review_programs.some(v => !['IT', 'INE'].includes(v))) p.fail('สาขาสำหรับตรวจ C04 ไม่ถูกต้อง');
+      if (body.review_programs.length) {
+        const [[ready]] = await db.query("SELECT to_regclass('public.coop_request_eligibility_reviews') IS NOT NULL AS ready", { transaction });
+        if (!ready.ready) p.fail('สิทธิ์ตรวจ C04 รอเปิดใช้ SQL ส่วนใหม่', 503);
+      }
+      const current = await detail('department_staff', id, transaction); expected(current.version, version);
+      if (!current.data.active && (body.programs.length || body.review_programs.length)) p.fail('ต้องเปิดใช้งานบัญชีก่อนมอบสิทธิ์', 409);
+      const before = current.data.catalog_grants;
+      for (const permission of ['coop_prerequisite_catalog.manage', 'coop_eligibility.review']) for (const program of ['IT', 'INE']) {
+        const row = await models.CoopPrerequisiteCatalogGrant.findOne({ where: { department_staff_id: id, permission, program }, transaction, lock: transaction.LOCK.UPDATE });
+        const is_active = (permission === 'coop_eligibility.review' ? body.review_programs : body.programs).includes(program);
+        if (row) await row.update({ is_active }, { transaction });
+        else if (is_active) await models.CoopPrerequisiteCatalogGrant.create({ department_staff_id: id, permission, program, is_active }, { transaction });
+      }
+      await audit(admin, 'c04.staff_permissions', 'department_staff', id, { before, after: { manage: body.programs, review: body.review_programs } }, transaction);
+      return publicDetail(await detail('department_staff', id, transaction));
+    });
+  }
   async function settings() {
     const rows = await settingRows();
     return Object.entries(p.SETTINGS).map(([key, spec]) => { const row = rows.find(r => r.key === key); return { key, ...spec, value: row?.value ?? spec.default, version: String(row?.version ?? 0) }; });
@@ -361,6 +388,6 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   const management = require('./superAdminManagement.service').createSuperAdminManagement({ models, privileged, detail, publicDetail, expected, audit, protectGovernance, revokeTeacher });
   const deletion = require('./superAdminDeletion.service').createSuperAdminDeletion({ models, privileged, detail, expected, audit, protectGovernance, notSelf: management.notSelf });
-  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, teacherRecoveryPlan, recoverTeacher, changePermissions, changeF05StaffPermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
+  return { overview, accounts, own, detail: async (type, id) => publicDetail(await detail(type, id)), update, status, teacherRecoveryPlan, recoverTeacher, changePermissions, changeF05StaffPermissions, changeCatalogStaffPermissions, membershipStatus, settings, updateSetting, logs, ownPassword, logout, create: management.create, roles: management.roles, ...deletion };
 }
 module.exports = { createSuperAdminService, ADMIN_LOCK };

@@ -11,7 +11,8 @@ const {
   sequelize,
 } = require("../models");
 const {normalizePrerequisites, prerequisiteInclude} = require('../services/coopPrerequisites');
-const { readStudentCatalog } = require('../services/coopPrerequisiteCatalog.service');
+const { evaluateEligibility } = require('../services/coopAcademic.rules');
+const eligibility = require('../services/coopEligibility.service').createEligibilityService(require('../models'));
 const academic = require('../services/coopAcademic.service').createAcademicService(require('../models'));
 const PREREQUISITE_INCLUDE = prerequisiteInclude(require('../models'));
 const REVIEW_INCLUDE = {model: CoopRequestReview, as: 'reviews', attributes: ['actor_role','student_id','teacher_id','department_staff_id','decision','from_status','to_status','reason','created_at'],
@@ -56,6 +57,7 @@ const INPUT_FIELDS = new Set([
   "job_posting_id",
   "prerequisite_courses",
   "prerequisite_catalog_revision",
+  "academic_period_id",
 ]);
 
 const DELIVERY_METHOD_INCLUDE = {
@@ -203,6 +205,9 @@ function normalizeRequestPayload(body) {
 }
 
 function toErrorResponse(error, res, fallbackMessage) {
+  if (error.code === 'C04_ELIGIBILITY_REQUIRED') return res.status(409).json({ success: false, code: error.code, message: error.message, eligibility: error.eligibility });
+  if (error.status === 503 && error.code === 'C04_SCHEMA_REQUIRED') return res.status(503).json({ success: false, code: error.code, message: error.message });
+  if ([404, 409].includes(error.status) && !error.code) return res.status(error.status).json({ success: false, message: error.message });
   if (error.status === 400 && error.code?.startsWith('CLASS_ADVISOR_')) return res.status(400).json({ success: false, code: error.code, message: error.message });
   if (error.status === 403 && error.code === 'ACCOUNT_UNAUTHORIZED') return res.status(403).json({ success: false, code: error.code, message: error.message });
   if (error.status === 409 && (error.code?.startsWith('COOP_PREREQUISITE_') || error.code?.startsWith('COOP_ACADEMIC_'))) return res.status(409).json({ success: false, code: error.code, message: error.message });
@@ -319,12 +324,8 @@ exports.createCoopRequest = async (req, res) => {
     // including changes committed while this submission was waiting.
     authorizeActor(student, 'student');
     await requireClassAdvisor(require('../models'), student, transaction);
-    const catalog = await readStudentCatalog(require('../models'), student.major, transaction);
-    if (req.body.prerequisite_catalog_revision !== undefined && String(req.body.prerequisite_catalog_revision) !== catalog.revision) {
-      throw Object.assign(new Error('รายการรายวิชาเปลี่ยนแปลงแล้ว กรุณาตรวจสอบ Catalog ล่าสุดก่อนยื่นคำร้อง'), { status: 409, code: 'COOP_PREREQUISITE_CATALOG_CHANGED' });
-    }
-    const prerequisiteRows = normalizePrerequisites(student.major, req.body.prerequisite_courses,
-      catalog.courses.map(course => [course.course_code, course.course_name, course.english_name]));
+    const criteria = await eligibility.submission(student, req.body, transaction);
+    const prerequisiteRows = criteria.courses;
     if (prerequisiteRows.some(row => row.status === 'failed') && !await academic.ready(transaction)) {
       throw Object.assign(new Error('ยังไม่เปิดใช้การบันทึกสถานะไม่ผ่าน กรุณาติดต่อเจ้าหน้าที่'), { status: 409, code: 'COOP_ACADEMIC_SCHEMA_REQUIRED' });
     }
@@ -351,6 +352,9 @@ exports.createCoopRequest = async (req, res) => {
     const request = await CoopRequest.create(
       {
         ...payload,
+        academic_period_id: criteria.periodId,
+        eligibility_criteria_snapshot: criteria.snapshot,
+        eligibility_criteria_set_id: criteria.snapshot?.id ?? null,
         student_id: req.user.id,
         status: "advisor_review",
         submitted_at: new Date(),
@@ -425,10 +429,35 @@ exports.getClassAdvisorReadiness = async (req, res) => {
 exports.getPrerequisiteCatalog = async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
-    const student = await Student.findByPk(req.user.id, { attributes: ['id', 'major'] });
+    const student = await Student.findByPk(req.user.id, { attributes: ['id', 'major', 'gpa'] });
     if (!student) return res.status(404).json({ success: false, message: 'ไม่พบข้อมูลนักศึกษา' });
-    return res.json({ success: true, data: await readStudentCatalog(require('../models'), student.major) });
+    return res.json({ success: true, data: await eligibility.catalog(student, req.query.academic_period_id) });
   } catch (error) { return toErrorResponse(error, res, 'ไม่สามารถโหลดรายวิชาที่ต้องผ่านเกณฑ์ได้'); }
+};
+
+exports.previewEligibility = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    require('../validators/roleWorkflow.validator').object(req.body, ['academic_period_id', 'prerequisite_catalog_revision', 'prerequisite_courses']);
+    const data = await sequelize.transaction(async transaction => {
+      const student = await Student.findByPk(req.user.id, { transaction, lock: transaction.LOCK.SHARE });
+      if (!student) throw Object.assign(new Error('ไม่พบข้อมูลนักศึกษา'), { status: 404 });
+      authorizeActor(student, 'student');
+      const catalog = await eligibility.catalog(student, req.body.academic_period_id, transaction);
+      if (catalog.revision !== req.body.prerequisite_catalog_revision) throw Object.assign(new Error('เกณฑ์เปลี่ยนแล้ว กรุณาโหลดรายวิชาใหม่'), { status: 409 });
+      const { object } = require('../validators/roleWorkflow.validator');
+      const input = req.body.prerequisite_courses;
+      if (!Array.isArray(input) || input.length !== catalog.courses.length || new Set(input.map(c => c?.course_code)).size !== input.length) throw validationError('รายการวิชาไม่ตรงกับชุดเกณฑ์');
+      const rows = input.map(c => {
+        object(c, ['course_code', 'status', 'grade']);
+        if (!catalog.courses.some(required => required.course_code === c.course_code) || !['passed', 'failed', 'studying', 'unselected'].includes(c.status)
+          || c.grade != null && (typeof c.grade !== 'string' || c.grade.length > 10)) throw validationError('ข้อมูลผลการเรียนไม่ถูกต้อง');
+        return { ...c, program: student.major };
+      });
+      return evaluateEligibility(catalog.criteria, rows);
+    });
+    return res.json({ success: true, data });
+  } catch (error) { return toErrorResponse(error, res, 'ไม่สามารถประเมินคุณสมบัติได้'); }
 };
 
 exports.searchCompanies = async (req, res) => {

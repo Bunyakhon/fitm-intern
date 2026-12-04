@@ -9,7 +9,7 @@ module.exports = sequelize => {
   CoopPrerequisiteCatalogGrant.init({
     id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
     department_staff_id: { type: DataTypes.UUID, allowNull: false },
-    permission: { type: DataTypes.STRING(64), allowNull: false, validate: { isIn: [['coop_prerequisite_catalog.manage']] } },
+    permission: { type: DataTypes.STRING(64), allowNull: false, validate: { isIn: [['coop_prerequisite_catalog.manage', 'coop_eligibility.review']] } },
     program: { type: DataTypes.STRING(3), allowNull: false, validate: { isIn: [['IT', 'INE']] } },
     is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   }, { sequelize, modelName: 'CoopPrerequisiteCatalogGrant', tableName: 'coop_prerequisite_catalog_grants', underscored: true, timestamps: true,

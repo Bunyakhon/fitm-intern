@@ -76,8 +76,25 @@ export function renderMatchingAnalysis(target, analysis) {
   if (!target) return;
   target.replaceChildren();
   target.hidden = !analysis;
-  if (analysis) target.append(element("p", analysis.computed
-    ? "คะแนนแสดงความสอดคล้องของข้อความ ไม่ใช่โอกาสได้รับงาน ระดับทักษะใช้แสดงข้อมูลเท่านั้น"
+  if (!analysis) return;
+  const modes = { skills: "ทักษะ", resume: "Resume", combined: "ทักษะและ Resume" };
+  const weights = Object.entries(analysis.weights || {}).map(([source, weight]) => `${source === "profile" ? "ทักษะ" : "Resume"} ${Math.round(weight * 100)}%`).join(" + ");
+  target.append(element("p", `${analysis.computed ? "โหมดที่ใช้จริง" : "โหมดที่เตรียมไว้ ยังไม่ได้คำนวณ"}: ${modes[analysis.mode] || "ยังไม่มีข้อมูล"} · ${analysis.algorithm} · ${weights}`, "job-matching-note"));
+  const reasons = {
+    profile_missing: "ยังไม่มีทักษะที่บันทึกไว้ จึงใช้ Resume 100%",
+    resume_missing: "ยังไม่มี Resume จึงใช้ข้อมูลทักษะ 100%",
+    resume_pending: "Resume ยังอยู่ระหว่างอ่านข้อความ จึงใช้ข้อมูลทักษะ 100%",
+    resume_failed: "อ่านข้อความ Resume ไม่สำเร็จ จึงใช้ข้อมูลทักษะ 100%",
+    resume_invalid: "ข้อความ Resume ยังไม่ผ่านเกณฑ์พร้อมใช้ จึงใช้ข้อมูลทักษะ 100%",
+  };
+  if (analysis.fallback_reason) target.append(element("p", reasons[analysis.fallback_reason] || "ใช้เฉพาะแหล่งข้อมูลที่พร้อมใช้งานตามผลจากระบบ", "job-matching-note"));
+  const sources = [];
+  if (Object.hasOwn(analysis.weights || {}, "profile")) sources.push("ทักษะที่บันทึกในประวัตินักศึกษา");
+  if (Object.hasOwn(analysis.weights || {}, "resume")) sources.push("ข้อความ Resume ที่พร้อมใช้งาน");
+  sources.push("ชื่อตำแหน่ง หมวดหมู่ และรายละเอียดประกาศ");
+  target.append(element("p", `แหล่งข้อมูล${analysis.computed ? "ที่ใช้" : "ที่เตรียมไว้"}: ${sources.join(" · ")}`, "job-matching-note"));
+  target.append(element("p", analysis.computed
+    ? "คะแนนเป็นความคล้ายคลึงของข้อความ ไม่ใช่เปอร์เซ็นต์โอกาสได้งานหรือผลตรวจคุณสมบัติ ระดับทักษะใช้แสดงข้อมูลเท่านั้น"
     : "ยังไม่มีประกาศที่พร้อมใช้วิเคราะห์ ลองค้นหาประกาศทั้งหมดด้านล่าง", "job-matching-note"));
 }
 
@@ -121,6 +138,7 @@ export function createJobCard(job, { recommendation = true, canWrite = false, on
     skills.forEach((skill) => chips.append(element("span", skill.skill_name, "job-skill-chip")));
     if (skills.length) card.append(element("p", "ทักษะที่ตรวจพบในประกาศ", "job-card-label"), chips);
     else card.append(element("p", "ยังไม่พบชื่อทักษะที่ตรงแบบชัดเจน ไม่ใช่การตัดสินคุณสมบัติ", "job-matching-note"));
+    if (job.explanation?.reason) card.append(element("p", job.explanation.reason, "job-matching-note"));
   }
   const details = element("details", null, "job-card-details");
   details.append(element("summary", "รายละเอียดงาน"), element("p", job.display_description || job.description || "ยังไม่มีรายละเอียด"));

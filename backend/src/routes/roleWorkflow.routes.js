@@ -83,6 +83,7 @@ function createRoleWorkflowRouter(role, registry = models) {
     controller.reviewRequest(role, "reject"),
   );
   if (role === "department_staff") {
+    router.use('/eligibility-reviews', require('./coopEligibilityReview.routes').createEligibilityReviewRouter(registry));
     router.use('/companies', require('./coopWorkspace.routes').createCompanyDirectoryRouter(registry, role));
     const account = require('../controllers/staffAccount.controller').createStaffAccountController(
       require('../services/staffAccount.service').createStaffAccountService(registry));

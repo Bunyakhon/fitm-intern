@@ -1,6 +1,17 @@
 # Top 10 Job Matching / Contact / Coop Request — คู่มือผู้ใช้ตรวจรับ
 
-อัปเดต 8 พฤศจิกายน 2026 (Asia/Bangkok). **PENDING USER RESULTS. Tests: NOT RUN — USER-OWNED TESTING.** เอกสารนี้เป็นขั้นตอนให้ผู้ใช้ทดสอบเอง ไม่มีผลทดสอบหรือการรับรองความแม่นยำจาก Codex.
+อัปเดต 2 ธันวาคม 2026 (Asia/Bangkok). **PENDING USER RESULTS. Tests: NOT RUN — USER-OWNED TESTING.** เอกสารนี้เป็นขั้นตอนให้ผู้ใช้ทดสอบเอง ไม่มีผลทดสอบหรือการรับรองความแม่นยำจาก Codex. สูตร 30/70 และสามโหมดด้านล่างแทนสูตร 65/35 ของรอบก่อนเฉพาะ Matching; ไม่เปลี่ยนเกณฑ์ตรวจรับหรือ Workflow คำร้อง.
+
+## S03/S04 Matching Improvements — Focused Acceptance
+
+- ตรวจสามปุ่ม Skills/Resume/Combined; Skills 100%, Resume 100%, Combined มีครบใช้ Skills 30% + Resume 70%. Combined ต้องส่ง POST เดิมโดยไม่มี source query; UI แสดง mode/weights จริงจาก `matching_analysis`.
+- Combined มีเพียง Skills → Skills 100%; มีเพียง readable Resume → Resume 100%; ทั้งสองไม่มี → 422. Explicit Skills ไม่มีข้อมูล → 422; Explicit Resume แยก missing/pending/failed/invalid และไม่แอบใช้ Skills. มีข้อมูลทั้งสองแต่ Similarity แหล่งหนึ่งเป็น 0 ต้องยังใช้ 30/70 ไม่ถือว่าข้อมูลหาย.
+- เทียบชื่อ C, C++, C#, .NET, ASP.NET, Node.js, Next.js, Vue.js, React.js, CI/CD ใน Skills/Resume/Job; ต้องรักษาความต่างของ feature และ case normalization. ตรวจภาษาไทย/อังกฤษ/stopwords; Chatbot ต้องยังใช้ common preprocessor เดิม.
+- ใช้ Resume ของผู้ตรวจเองไม่เกิน 10 MB: เปิดสองแท็บ Replace A→B ระหว่าง native extraction/OCR ทั้งกรณี A เสร็จหลัง B และ B ยัง pending. PDF/metadata/extracted text/method/status ต้องเป็นไฟล์ B; ผล A ไม่ทับ ready/failed/pending ของ B. คำตอบที่ superseded ต้องไม่แสดงว่าไฟล์เก่าคือ Resume ล่าสุด. ตรวจ first uploads พร้อมกันโดยไม่สร้างบัญชีหรือข้อมูลสิทธิ์เพื่อทดสอบ.
+- ตรวจ actual mode/Algorithm/source/weights/score/พบชื่อทักษะ/fallback reason, no fake per-source/per-skill scores; ไม่มีข้อมูลกับไม่มี score ถึง 0.05 ต้องแยกกัน. รักษา Top 10/round 4 decimals/score desc + UUID asc tie-break.
+- Loading disable ทั้งสามปุ่ม, double-click ส่งครั้งเดียว, source/profile/Resume/session เปลี่ยนระหว่างรอไม่รับผลเก่า; retry ยังใช้โหมดที่ร้องขอ. ตรวจ mobile 390/320 และ desktop 1280, keyboard/focus/ชื่อยาว และตัวกรอง 77 จังหวัด/หมวดหมู่/reset เดิม.
+
+Focused Regression Cases เตรียมไว้แต่ **ยังไม่ Execute**: `backend/test/matchingImprovements.test.js`, `frontend/test/matchingImprovements.test.js`, `nlp-service/tests/test_matching_improvements.py`; ปรับ Response fixture ของ `frontend/test/jobMatching.test.js` ให้มี actual mode/weights. ไม่ถือเป็นผลตรวจ Runtime หรือผลทดสอบ SQL/หลาย connections จริง.
 
 ## ก่อนตรวจ
 
@@ -16,8 +27,8 @@
 
 1. เปิดหน้าค้นหาสถานประกอบการ ตรวจ Computer Skills/ระดับและ Related Skills ที่บันทึกจริง. Draft ที่ยังไม่ Save ต้องไม่ปรากฏเป็น Input ใหม่.
 2. กดวิเคราะห์จากทักษะ ตรวจchipsของComputer Skills/ระดับและRelated Skillsที่บันทึกแล้ว. สาขาIT/INEแสดงเป็นข้อมูลการศึกษาเท่านั้น ไม่เติมmajorเข้าcandidate.text. กรณีมีเพียงสาขาและไม่มีทักษะต้องแสดงerrorจริง ไม่คำนวณจากสาขาเพื่อให้ได้คะแนน.
-3. กดวิเคราะห์จาก Resume: ใช้ข้อความไฟล์ตามเดิม ไม่แทรกmajor. รายละเอียดTechnical/Raw InputถูกถอดจากUIทั่วไปแล้ว; ผู้ตรวจด้านเทคนิคตรวจowner response matching_analysisในBrowser Networkเองได้.
-4. ตรวจแต่ละJob Card: อันดับ/ตำแหน่ง/บริษัท/Internth/เปอร์เซ็นต์/แถบคะแนน/ชื่อทักษะที่พบ. “รายละเอียดงาน” แสดงข้อมูลประกาศแบบอ่านง่าย ไม่อ้างว่าเป็นRequired Skillsทั้งหมด. ส่วนคำอธิบายTechnicalเก็บในBackend/เอกสาร ไม่แสดงสูตร/raw textในหน้าปกติ.
+3. กดวิเคราะห์จาก Resume: ใช้ข้อความไฟล์ที่ ready และผ่าน validation ไม่แทรก major. กด Combined เพื่อใช้ 30/70 เมื่อมีข้อมูลครบ หรือใช้แหล่งเดียว 100% พร้อมเหตุผล. UI แสดง actual mode/Algorithm/sources/weights/fallback; Raw Input ตรวจ owner response ใน Browser Network ได้ตามสิทธิ์ของเจ้าของ.
+4. ตรวจแต่ละ Job Card: อันดับ/ตำแหน่ง/บริษัท/Internth/เปอร์เซ็นต์/แถบคะแนน/ชื่อทักษะที่พบและเหตุผลตาม API. “รายละเอียดงาน” แสดงข้อมูลประกาศแบบอ่านง่าย ไม่อ้างว่าเป็น Required Skills ทั้งหมด. ส่วนวิเคราะห์แสดง Algorithm/actual weights/sources/fallback แต่ไม่สร้างคะแนนแยกรายทักษะหรือแสดง raw Resume text ในหน้าปกติ.
 5. เทียบUIกับ `score` จากผล `POST /api/job-matches/me` ในBrowser Networkด้วยตนเอง: UI=score×100ปัด1ตำแหน่ง เช่น0.7825→78.3%; scoreอยู่0–1 ไม่ใช่โอกาสได้งาน. NLPกรองขั้นต่ำ0.05ก่อนround4decimal เรียงscoredesc/UUIDascเมื่อเท่ากัน และคืนสูงสุด10. ถ้าได้4งานต้องแสดง4 ไม่เติมBrowsing/งานคะแนนต่ำให้ครบ10. ไม่กำหนดคะแนนคาดหวังโดยเดาหรือเทียบรอบที่Input/ชุดงานต่างกันเสมือนเป็นรอบเดียว.
 6. ตรวจ `matching_source`/`matching_analysis`/`matches[].explanation` ในowner responseถ้าจำเป็น; program.used_as_text=false, ระดับไม่เพิ่มWeight, development_listings=[]เพื่อcompatibility. Browsingใช้GET `/api/job-matches/me/jobs` แยก มีsearch/category/province/page ไม่มีคะแนน; ถ้าcomputed=falseไม่มีคะแนนสำรอง.
 7. Save แก้ไข/ลบทักษะแล้วกลับเมนูและวิเคราะห์ใหม่ ตรวจว่า snapshot ล่าสุดถูกใช้. ลองเปิดอีกแท็บ/Saveระหว่างรอผล/เปลี่ยนบัญชีเพื่อดูว่า responseเก่าไม่ทับข้อมูลใหม่. ทดสอบ Keyboard เปิด/ปิด details และ Desktop/Mobile โดยเฉพาะชื่อยาวและข้อความ Resume.
@@ -40,8 +51,8 @@
 
 ## ข้อจำกัดที่ต้องคงไว้
 
-TF-IDF + cosine similarity เป็นความคล้ายของคำหลัง lowercasing/ลบอักขระพิเศษ/ตัดคำไทยอังกฤษ/กรอง stopwords; ไม่ใช่ Semantic Model/LLM. C++/C# อาจเสียสัญลักษณ์ระหว่าง preprocessing แม้ตัวตรวจชื่อแบบตรงรักษาสัญลักษณ์. การพบชื่อไม่บอกบริบทบังคับ/ปฏิเสธหรือระดับที่บริษัทต้องการ. Skills/Work summary จากประกาศเป็นข้อความสรุป ไม่รับรองว่าเป็นข้อบังคับทั้งหมด.
+TF-IDF + cosine similarity เป็นความคล้ายของคำหลัง matching-specific technical token preservation และ common Thai/English/stopword processing; ไม่ใช่ Semantic Model/LLM. Technical names ที่รองรับรักษาสัญลักษณ์ไว้ แต่ยังไม่มี semantic alias หรือ negation handling. การพบชื่อไม่บอกบริบทบังคับ/ปฏิเสธหรือระดับที่บริษัทต้องการ. Skills/Work summary จากประกาศเป็นข้อความสรุป ไม่รับรองว่าเป็นข้อบังคับทั้งหมด.
 
-แบบเลือกทักษะหรือResumeใช้cosineรอบนั้นโดยตรง; APIไม่ระบุsourceและมีทั้งsaved skills/Resumeยังใช้0.65×Profile +0.35×Resumeตามเดิม แต่Profile inputไม่เติมmajorแล้ว. TF-IDF fitกับcandidateและประกาศทั้งหมดต่อรอบ ชุดงานเปลี่ยนคะแนนได้. ยังไม่มีper-skill/token contribution/proficiency weighting/semantic alias. ข้อความtechnicalอยู่ในเอกสารนี้/Backend ไม่แสดงซ้ำบนการ์ดทั่วไป. การมีคำอธิบายไม่พิสูจน์Rankingแม่นยำ; รอผลจริงจากผู้ใช้.
+แบบเลือกทักษะหรือ Resume ใช้ Cosine รอบนั้น 100%; Combined ที่มีทั้ง Saved Skills/Readable Resume ใช้ 0.30×Profile +0.70×Resume และใช้แหล่งเดียว 100% เมื่ออีกแหล่งไม่มีข้อมูลพร้อมใช้. ไม่เปลี่ยน weights เพราะ Similarity เป็น 0 และไม่เติม major เข้า Profile. TF-IDF fit กับ candidate และประกาศทั้งหมดแยกตาม Source; ชุดงานเปลี่ยนคะแนนได้. ยังไม่มี per-skill/token contribution/proficiency weighting/semantic alias. UI แสดง metadata และเหตุผล Fallback จริงโดยไม่สร้าง component score. การมีคำอธิบายไม่พิสูจน์ Ranking แม่นยำ; รอผลจริงจากผู้ใช้.
 
 **NEXT TASK: USER MANUAL RETEST — TOP 10 JOB MATCHING / CONTACT / COOP REQUEST.**

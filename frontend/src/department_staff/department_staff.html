@@ -21,6 +21,8 @@
 </section>
 <section id="staffPrerequisiteCatalog" class="teacher-detail prerequisite-catalog" data-staff-panel hidden aria-labelledby="staffCatalogHeading">
   <h1 id="staffCatalogHeading" tabindex="-1">รายวิชาก่อนออกสหกิจศึกษา</h1>
+  <div id="staffEligibilityCriteria"></div>
+  <details><summary>Catalog เดิมที่ยังไม่ระบุปีการศึกษา (ใช้กับคำร้องปัจจุบัน)</summary>
   <p>เพิ่ม แก้ไข และเปิด/ปิดรายวิชาเฉพาะสาขาที่ได้รับสิทธิ์ คำร้องที่ยื่นแล้วเก็บรายการเดิม</p>
   <div class="catalog-toolbar"><label for="staffCatalogProgram">สาขาที่ได้รับมอบหมาย<select id="staffCatalogProgram" disabled></select></label><button id="staffCatalogRefresh" class="teacher-button" type="button">โหลดรายการ / สิทธิ์ใหม่</button></div>
   <p id="staffCatalogMessage" role="status" aria-live="polite"></p><div id="staffCatalogCourses"></div>
@@ -36,6 +38,7 @@
     </div>
     <button id="staffCatalogSave" class="teacher-button teacher-button--primary" type="submit">บันทึกรายวิชา</button><button id="staffCatalogNew" class="teacher-button" type="button">เริ่มเพิ่มรายวิชาใหม่</button>
   </form>
+  </details>
 </section>
 <section id="documents" data-staff-panel hidden aria-labelledby="staffDocumentsHeading">
 <div class="teacher-heading"><div><h1 id="staffDocumentsHeading" tabindex="-1">จัดการเอกสารสหกิจศึกษา</h1><p>คำร้องที่ผ่าน Class Advisor และหัวหน้าภาควิชาแล้ว</p></div><button class="teacher-button" id="staffRefresh" type="button" disabled>รีเฟรช</button></div>

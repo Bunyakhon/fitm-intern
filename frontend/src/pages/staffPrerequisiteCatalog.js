@@ -1,8 +1,17 @@
 import { getCatalogPermissions, getStaffPrerequisiteCatalog, saveStaffPrerequisiteCourse } from '../api/coopPrerequisiteCatalog.api.js';
 import { setButtonLoading, showConfirmModal, showToast } from '../ui/feedback.js';
+import { mountEligibilityCriteria } from './coopEligibilityCriteria.js';
+import { staffRequest } from '../api/staffDocuments.api.js';
+import { getRoleToken } from '../auth/roleAuthStorage.js';
 
 const root = document.getElementById('staffPrerequisiteCatalog');
 if (root) {
+  const criteriaRoot = document.getElementById('staffEligibilityCriteria');
+  if (criteriaRoot) {
+    const criteria = mountEligibilityCriteria({ root: criteriaRoot, request: (path, options) => staffRequest('/api/staff/coop-prerequisite-catalog/criteria' + path, options), getToken: () => getRoleToken('department_staff') });
+    root.staffCanLeave = () => criteria.canLeave();
+    criteria.load();
+  }
   const get = id => document.getElementById(id), form = get('staffCatalogForm'), list = get('staffCatalogCourses'), message = get('staffCatalogMessage');
   let programs = [], revision = null, courses = [], editing = null, busy = false, permissionsKnown = false;
   const say = (text, error = false) => { message.textContent = text; message.setAttribute('role', error ? 'alert' : 'status'); };

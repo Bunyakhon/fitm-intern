@@ -51,23 +51,28 @@ function createCandidateText(student, resumeText = "") {
   return [profile, resume].filter(Boolean).join(" ");
 }
 
-async function readStudentResume(studentId, StudentFileModel) {
-  if (!StudentFileModel) return "";
+async function readStudentResumeState(studentId, StudentFileModel) {
+  if (!StudentFileModel) return { text: "", status: "missing" };
   const file = await StudentFileModel.findOne({
     where: { student_id: studentId, file_type: "resume" },
     attributes: ["extracted_text", "extraction_status"],
+    order: [["updatedAt", "DESC"], ["id", "DESC"]],
   });
-  if (!file) return "";
+  if (!file) return { text: "", status: "missing" };
 
   try {
     const resume = typeof file.get === "function" ? file.get({ plain: true }) : file;
-    if (resume.extraction_status !== "ready" || typeof resume.extracted_text !== "string") return "";
+    if (resume.extraction_status !== "ready") return { text: "", status: ["pending", "failed"].includes(resume.extraction_status) ? resume.extraction_status : "invalid" };
     const extractedText = cleanCandidatePart(resume.extracted_text);
-    return isUsableResumeText(extractedText) ? extractedText : "";
+    return isUsableResumeText(extractedText) ? { text: extractedText, status: "ready" } : { text: "", status: "invalid" };
   } catch {
-    console.warn("Resume text extraction failed; falling back to profile text");
-    return "";
+    console.warn("Resume text is unavailable for matching");
+    return { text: "", status: "invalid" };
   }
+}
+
+async function readStudentResume(studentId, StudentFileModel) {
+  return (await readStudentResumeState(studentId, StudentFileModel)).text;
 }
 
 function toPlainJob(job) {
@@ -198,10 +203,10 @@ function createJobMatchingHandler(dependencies = {}) {
       const savedSource = matchingSource(student);
       const sourcePayload = { matching_source: savedSource };
 
-      const resumeText = source === "skills"
-        ? ""
-        : await readStudentResume(req.user.id, StudentFileModel);
-      const { profile: profileText, resume } = createCandidateSources(student, resumeText);
+      const resumeState = source === "skills"
+        ? { text: "", status: "not_requested" }
+        : await readStudentResumeState(req.user.id, StudentFileModel);
+      const { profile: profileText, resume } = createCandidateSources(student, resumeState.text);
       let candidate;
 
       if (source === "skills") {
@@ -217,6 +222,7 @@ function createJobMatchingHandler(dependencies = {}) {
           return res.status(422).json({
             message: "Please upload a readable Resume before matching by Resume",
             code: "MATCH_RESUME_TEXT_REQUIRED",
+            resume_status: resumeState.status,
           });
         }
         candidate = { text: resume };
@@ -226,6 +232,7 @@ function createJobMatchingHandler(dependencies = {}) {
           return res.status(422).json({
             message: "Saved skills or a readable Resume are required for matching",
             code: "MATCH_CANDIDATE_TEXT_REQUIRED",
+            resume_status: resumeState.status,
           });
         }
         candidate = profileText && resume
@@ -263,6 +270,7 @@ function createJobMatchingHandler(dependencies = {}) {
       const usesProfile = source !== "resume" && Boolean(profileText);
       const analysis = describeAnalysis({ savedSource, candidate, usesProfile,
         mode: candidate.resume_text ? "combined" : usesProfile ? "skills" : "resume",
+        requestedMode: source || "combined", resumeStatus: resumeState.status,
         topK: TOP_K, minScore: MIN_SCORE, jobCount: jobPostings.length });
       // Retain the response key for compatibility; browsing has its own endpoint.
       const developmentPayload = { development_listings: [] };
@@ -356,5 +364,6 @@ module.exports = {
   listPublishedJobs,
   normalizeJobs,
   readStudentResume,
+  readStudentResumeState,
   validateNlpResponse,
 };

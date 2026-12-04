@@ -5,6 +5,7 @@ const { createRoleWorkflowService } = require('./roleWorkflow.service');
 const { createTeacherProjectDocumentsService } = require('./teacherProjectDocuments.service');
 const { createStaffDocumentsService } = require('./staffDocuments.service');
 const { approvalHistorySections } = require('./coopRequestApprovalHistory');
+const { legacyScope } = require('./coopPrerequisiteCatalog.service');
 const TITLES = { teacher: 'พื้นที่อาจารย์', project_advisor: 'พื้นที่ที่ปรึกษาโครงการ', department_head: 'พื้นที่บริหารหัวหน้าภาควิชา', department_staff: 'พื้นที่เจ้าหน้าที่ภาควิชา', chair: 'พื้นที่ประธานสหกิจศึกษา' };
 const MODULES = {
   teacher: ['requests', 'students', 'supervision', 'documents', 'advisor_requests'], project_advisor: ['projects', 'documents', 'students', 'supervision', 'advisor_requests', 'evaluations'],
@@ -65,6 +66,8 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
     const legacy = p.allowed(admin, 'accounts.read') && p.allowed(admin, 'overview.read');
     const modules = MODULES[workspace].map(id => ({ id, label: LABELS[id], available: legacy && (id !== 'co09' || p.allowed(admin, 'topic-exams.manage')),
       access: id === 'co09' ? 'จัดการตาม capability เดิม' : 'อ่านข้อมูลทั่วระบบด้วยสิทธิ์ Admin', description: id === 'co09' ? 'ใช้ Widget และ Audit เดิมผ่าน topic-exams.manage' : NOTICES[id] || 'คงตัวตน Super Admin ไม่ใช้บัญชีอาจารย์หรือเจ้าหน้าที่อื่น', ...(id === 'co09' ? { route: '#data' } : {}) }));
+    if (workspace === 'department_staff') modules.unshift({ id: 'criteria', label: 'เกณฑ์การออกสหกิจศึกษา IT / INE', available: ['IT', 'INE'].some(program => p.allowed(admin, `coop-prerequisite-catalog.${program}.manage`)),
+      access: 'จัดการตามสิทธิ์รายสาขา', description: 'ปีการศึกษา / GPAX / รายวิชาเงื่อนไข พร้อมประวัติผู้ดำเนินการ; Phase 1 ยังไม่ใช้ตัดสินคำร้อง' });
     if (workspace === 'department_staff') modules.unshift({ id: 'f05', label: 'จัดการสถานประกอบการ', available: p.allowed(admin, 'companies.read'),
       access: p.allowed(admin, 'companies.manage') ? 'อ่าน / เพิ่ม / แก้ทะเบียนบริษัท' : 'อ่านทะเบียนบริษัท', description: 'จัดการทะเบียนและดูประกาศงานตามสิทธิ์ · การพิจารณาประกาศด้วยบัญชีผู้ดูแลยังไม่เปิดใช้งาน' });
     if (workspace === 'teacher') modules.unshift({ id: 't03', label: 'ค้นหาข้อมูลสหกิจศึกษา', available: p.allowed(admin, 'coop-search.read'),
@@ -83,6 +86,7 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
       return { title: LABELS[module], columns, total: result.total, page: q.page, limit: q.limit, rows: result.rows.map(row => ({ id: row.id, label: `${row.student_id} · ${name(row)}`, description: row.topic || 'ยังไม่มีหัวข้อ', status: Object.entries(row.documents).map(([key, value]) => `${key}: ${value.state}`).join(' · ') })) };
     }
     const spec = descriptor(module), where = { ...spec.where };
+    if (module === 'catalog') Object.assign(where, await legacyScope(m));
     if (q.search) { const pattern = `%${q.search.replace(/[\\%_]/g, '\\$&')}%`; where[Op.or] = spec.search.map(key => ({ [key]: { [Op.iLike]: pattern } })); }
     const result = await spec.Model.findAndCountAll({ attributes: spec.attributes, where, include: spec.include || [], order: [['id', 'ASC']], limit: q.limit, offset: q.offset, distinct: true, subQuery: false });
     await authorizeAdminWorkspace(m, claims);
@@ -109,7 +113,8 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
       if (value.company_response) result.fields.push(field('วันที่ตอบกลับ', value.company_response.responded_at), field('หมายเหตุผลตอบกลับ', value.company_response.note));
       result.sections.push({ title: 'ประวัติฉบับเอกสาร', items: value.revisions.map(revision => `${date(revision.createdAt)} · ${revision.coop_document_id} · ฉบับ ${revision.version} · ${revision.action} · Staff ${revision.department_staff_id}`) });
     } else {
-      const spec = descriptor(module), row = await spec.Model.findOne({ where: { id, ...spec.where }, attributes: [...spec.attributes, ...(spec.detailAttributes || [])], include: spec.include || [] }); if (!row) p.fail('ไม่พบข้อมูล', 404);
+      const spec = descriptor(module), where = { id, ...spec.where, ...(module === 'catalog' ? await legacyScope(m) : {}) };
+      const row = await spec.Model.findOne({ where, attributes: [...spec.attributes, ...(spec.detailAttributes || [])], include: spec.include || [] }); if (!row) p.fail('ไม่พบข้อมูล', 404);
       const summary = display(module, row), fields = [field('รหัสรายการ', row.id), field('รายการ', summary.label), field('ข้อมูล', summary.description), field('สถานะ', summary.status)];
       if (module === 'students') fields.push(field('ที่ปรึกษาชั้นเรียน', row.advisor_teacher_id), field('ที่ปรึกษาโครงการ / นิเทศ', row.coop_advisor_teacher_id));
       if (module === 'projects') { const owner = await m.Student.findByPk(row.student_id, { attributes: ['coop_advisor_teacher_id'] }); fields.push(field('รหัสที่ปรึกษาโครงการ', owner?.coop_advisor_teacher_id)); }

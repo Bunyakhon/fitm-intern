@@ -17,7 +17,7 @@ function createStaffTeacherAudit(m) {
       action: 80, request_id: 'uuid', result: 16, reason: 80, changes: 'jsonb', created_at: 'timestamptz' }
       : { id: 'uuid', target_id: 'uuid', department: 255, teacher_updated_at: 'timestamptz', control_version: 'int4',
         control_revoked_before: 'int8', policy_code: 80, dependency_revision: 64, approved_by: 'uuid', created_at: 'timestamptz' };
-    if (columns.length !== Object.keys(expected).length || columns.some(c => c.is_nullable !== 'NO'
+    if (columns.length !== Object.keys(expected).length || columns.some(c => c.is_nullable !== (table === AUDIT && c.column_name === 'department' ? 'YES' : 'NO')
       || (typeof expected[c.column_name] === 'number' ? c.udt_name !== 'varchar' || c.character_maximum_length !== expected[c.column_name] : c.udt_name !== expected[c.column_name]))) return false;
     const [relation] = await select(`SELECT c.relkind,c.relrowsecurity,has_table_privilege(c.oid,'SELECT') AS readable,
       has_table_privilege(c.oid,'INSERT') AS writable FROM pg_class c WHERE c.oid=to_regclass(:name)`, { name: `public.${table}` }, transaction);

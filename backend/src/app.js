@@ -32,7 +32,14 @@ const PORT = process.env.PORT || 5000;
 // Middleware
 app.use(cors(getCorsOptions()));
 
+app.use('/api/student-documents', express.json({ limit: '400kb' }));
+app.use('/api/student-documents', (error, req, res, next) => {
+  const status = [400, 413, 415].includes(error.status) ? error.status : 400;
+  res.status(status).set('Cache-Control', 'private, no-store').json({ success: false, code: 'CONSENT_BODY_INVALID',
+    message: status === 413 ? 'ข้อมูลเอกสารมีขนาดเกินที่รองรับ' : 'ข้อมูลเอกสารต้องเป็น JSON ที่ถูกต้องและใช้ application/json' });
+});
 app.use(express.json());
+app.use('/api/student-documents', require('./routes/studentConsent.routes').createStudentConsentRouter(require('./models')));
 
 // ==============================
 // Routes

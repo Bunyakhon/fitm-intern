@@ -7,6 +7,7 @@ import { mountAdminManagement } from './superAdminManagement.js';
 import { mountAdminWorkspaces } from './superAdminWorkspaces.js';
 import { createAccountDirectory, accountFailure } from './superAdminDirectory.js';
 import { mountAccountTabs } from './superAdminAccountTabs.js';
+import { mountConsentDocuments } from './studentConsentDocuments.js';
 
 const roles = { student: 'นักศึกษา', teacher: 'อาจารย์', department_head: 'หัวหน้าภาควิชา', department_staff: 'เจ้าหน้าที่ภาควิชา', super_admin: 'Super Admin' };
 const titles = { overview: 'ภาพรวมระบบ', accounts: 'จัดการบัญชีผู้ใช้งาน', permissions: 'บทบาทและสิทธิ์', data: 'จัดการข้อมูลระบบ', settings: 'ตั้งค่าระบบ', audit: 'ประวัติการดำเนินการ', self: 'บัญชีของฉัน', workspaces: 'พื้นที่ปฏิบัติงาน' };
@@ -18,16 +19,17 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   const get = id => document.getElementById(id), editor = get('adminEditor');
   if (!editor) return;
   let token = getToken(), me = null, catalogue = null, selected = null, active = 'overview', page = 1, auditPage = 1, serial = 0, detailSerial = 0, bootSerial = 0, writing = false, editAction = null, closeConfirmation, topicManager = null;
-  let loadingTicket = null;
+  let loadingTicket = null, consentDocuments, consentRoot;
+  function clearConsentDocuments() { consentDocuments?.dispose(); consentDocuments = null; consentRoot?.remove(); consentRoot = null; }
   const view = createAdminView(document);
   const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
   const has = permission => me?.data.permissions?.includes(permission);
   const management = mountAdminManagement({ document, request, has, me: () => me, catalogue: () => catalogue, selected: () => selected, beginEdit, failure, tab: () => tabs.current, chooseTeacher: () => { tabs.select('teacher'); toast('เลือกอาจารย์เดิม แล้วเปิดรายละเอียดเพื่อมอบบทบาทผู้ดูแลตามสิทธิ์', 'info'); } });
-  const directory = createAccountDirectory({ document, openAccount, tab: () => tabs.current, onClose: () => { ++detailSerial; selected = null; management.invalidate(); management.controls(); } });
+  const directory = createAccountDirectory({ document, openAccount, tab: () => tabs.current, onClose: () => { ++detailSerial; clearConsentDocuments(); selected = null; management.invalidate(); management.controls(); } });
   const tabs = mountAccountTabs({ document, canChange: () => !writing && !editor.open, onChange: () => { page = 1; directory.close(); management.controls(); if (active === 'accounts') me ? load() : boot(); } });
   const workspaces = mountAdminWorkspaces({ document, target, request, failure, has, getToken });
   const canOpen = panel => !!me && (panel === 'workspaces'
-    ? (has('accounts.read') && has('overview.read')) || has('companies.read') || has('coop-search.read')
+    ? (has('accounts.read') && has('overview.read')) || has('companies.read') || has('coop-search.read') || ['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`))
     : (!panelPermissions[panel] || has(panelPermissions[panel])) && (panel !== 'data' || has('accounts.read') || has('overview.read') || has('topic-exams.manage') || me.data.actor_type === 'teacher'));
   const narrow = () => target.matchMedia('(max-width: 1023px)').matches;
   function drawer(open, returnFocus = false) {
@@ -80,6 +82,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   function paging(previous, next, text, result) { get(previous).disabled = result.page <= 1; get(next).disabled = result.page * result.limit >= result.total; get(text).textContent = `หน้า ${result.page} · ${result.total} บัญชี/รายการ`; }
   async function openAccount(type, id) {
     if (writing || active !== 'accounts') return;
+    clearConsentDocuments();
     const ticket = ++detailSerial; selected = null; management.invalidate(); directory.detailLoading();
     try { const result = await request(`/accounts/${type}/${id}`); if (ticket !== detailSerial || active !== 'accounts' || getToken() !== token) return; selected = result; directory.detailReady(result.data, fields(result.data), catalogue);
       get('adminEditAccount').hidden = !has('accounts.write'); get('adminToggleAccount').hidden = !has('accounts.status'); get('adminToggleAccount').textContent = result.data.active ? 'ปิดใช้งานบัญชี' : 'เปิดใช้งานบัญชี';
@@ -90,12 +93,18 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
       get('adminToggleAccount').classList.toggle('lifecycle-warning', type === 'teacher' && result.data.active);
       get('adminToggleAccount').classList.toggle('lifecycle-success', type === 'teacher' && !result.data.active);
       get('adminEditPermissions').hidden = !(type === 'super_admin' || result.data.admin_grant_id || type === 'department_staff') || !has('permissions.write');
+      catalogPermissionsButton.hidden = type !== 'department_staff' || !has('permissions.write') || !has('accounts.read');
       get('adminEditPermissions').disabled = !catalogue || type === 'department_staff' && !result.data.f05_schema_ready;
       get('adminEditPermissions').textContent = type === 'department_staff' ? 'กำหนดสิทธิ์ลบ/ถอน F05' : 'แก้ไขสิทธิ์ผู้ดูแล';
       get('adminEditPermissions').title = type === 'department_staff' && !result.data.f05_schema_ready ? 'เปิดใช้ F05 Schema ตามคู่มือก่อนกำหนดสิทธิ์' : '';
       get('adminToggleMembership').hidden = !result.data.admin_grant_id || !has('accounts.status'); get('adminToggleMembership').textContent = result.data.admin_enabled ? 'ระงับสิทธิ์ผู้ดูแล' : 'เปิดสิทธิ์ผู้ดูแล';
       const own = result.data.actor_type === me.data.actor_type && result.data.id === me.data.id;
       if (own) { get('adminEditPermissions').hidden = get('adminToggleMembership').hidden = get('adminToggleAccount').hidden = get('adminRecoverTeacher').hidden = true; }
+      if (type === 'student' && has('student-consent-documents.read')) {
+        consentRoot = el('section'); get('adminAccountDetail').append(consentRoot);
+        consentDocuments = mountConsentDocuments({ root: consentRoot, role: 'admin', studentId: id, parentModal: directory.modal,
+          isLive: () => getToken() === token && ticket === detailSerial && active === 'accounts' && has('student-consent-documents.read') }); consentDocuments.load();
+      }
       management.controls(); get('adminAccountNotice').textContent = type === 'student' ? 'แก้ไขเฉพาะชื่อไทยของบัญชีพร้อมเพิ่ม Profile Revision; ข้อมูล Profile อื่นคงใช้ owner workflow / Draft / If-Match เดิม' : 'ใช้บัญชีเดิม แยก Head flag และ Super Admin membership; ไม่ย้ายตัวตนข้าม Actor'; get('adminAccountDetail').focus();
     } catch (error) { if (ticket === detailSerial) { directory.detailError(error, () => openAccount(type, id)); failure(error); } }
   }
@@ -255,6 +264,20 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
       }), { lifecycleIntent: 'activate' });
     } catch (error) { if (live()) { get('adminAccountNotice').textContent = error.message || 'ยังตรวจสถานะบัญชีไม่ได้ กรุณาโหลดใหม่'; if (error.status === 401 || error.data?.code === 'ACCOUNT_UNAUTHORIZED') failure(error); } }
     finally { if (live()) button.disabled = false; }
+  });
+  const catalogPermissionsButton = document.createElement('button');
+  catalogPermissionsButton.type = 'button'; catalogPermissionsButton.className = get('adminEditPermissions').className;
+  catalogPermissionsButton.textContent = 'สิทธิ์เกณฑ์ / ดูผล C04'; catalogPermissionsButton.hidden = true;
+  get('adminEditPermissions').after(catalogPermissionsButton);
+  catalogPermissionsButton.addEventListener('click', () => {
+    const current = selected;
+    if (writing || !has('permissions.write') || !has('accounts.read') || current?.data.actor_type !== 'department_staff') return;
+    const specs = [];
+    for (const [key, permission, label] of [['manage', 'coop_prerequisite_catalog.manage', 'จัดการเกณฑ์'], ['review', 'coop_eligibility.review', 'ดูผล C04 (อ่านอย่างเดียว)']]) for (const program of ['IT', 'INE'])
+      specs.push({ key: `${key}_${program}`, label: `${label} · ${program}`, type: 'checkbox', value: current.data.catalog_grants?.some(g => g.permission === permission && g.program === program && g.is_active) });
+    beginEdit('กำหนดสิทธิ์ C04 ตามสาขา', 'สิทธิ์จัดการเกณฑ์และดูผลแยกกัน ดูผลไม่ให้สิทธิ์อนุมัติ ตรวจยืนยัน หรือส่งกลับ การถอนมีผลกับคำขอใหม่ทันที', specs,
+      (password, values) => request(`/accounts/department_staff/${current.data.id}/catalog-permissions`, { method: 'PUT', version: current.version,
+        body: { password, confirmed: true, programs: ['IT', 'INE'].filter(p => values[`manage_${p}`]), review_programs: ['IT', 'INE'].filter(p => values[`review_${p}`]) } }));
   });
   get('adminEditPermissions').addEventListener('click', () => {
     if (!catalogue || !selected) return;

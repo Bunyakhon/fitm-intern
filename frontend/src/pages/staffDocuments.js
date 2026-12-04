@@ -250,6 +250,14 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     if (legacyJobs) hash = 'staffCompanies';
     const nested = get(hash)?.closest('[data-staff-panel]')?.id;
     const view = Object.hasOwn(views, hash) ? hash : Object.hasOwn(views, nested) ? nested : 'staffOverview';
+    if (activeView === 'staffCoopRequests' && view !== activeView && get('staffCoopRequests')?.staffCanLeave?.() === false) {
+      target.history.replaceState(null, '', '#staffCoopRequests');
+      showToast('กรุณาปิดหน้าตรวจ C04 และบันทึกหรือยกเลิกร่างก่อนเปลี่ยนหน้า', 'warning'); return;
+    }
+    if (activeView === 'staffPrerequisiteCatalog' && view !== activeView && get('staffPrerequisiteCatalog')?.staffCanLeave?.() === false) {
+      target.history.replaceState(null, '', '#staffPrerequisiteCatalog');
+      showToast('กรุณาบันทึกหรือยกเลิกร่างเกณฑ์ และรอให้การดำเนินการเสร็จก่อนเปลี่ยนหน้า', 'warning'); return;
+    }
     if (activeView === 'staffCompanies' && view !== activeView && !companies.canLeave()) {
       target.history.replaceState(null, '', '#staffCompanies');
       showToast('กรุณาปิดหน้าต่างสถานประกอบการก่อนเปลี่ยนหน้า', 'warning'); return;

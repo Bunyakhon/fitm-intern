@@ -11,6 +11,7 @@ const {
   getPrerequisiteCatalog,
   getClassAdvisorReadiness,
   getDepartmentHead,
+  previewEligibility,
 } = require("../controllers/coopRequest.controller");
 const { authenticateToken, requireCoopStudent } = require("../middlewares/auth.middleware");
 
@@ -30,6 +31,7 @@ router.use(requireCoopStudent);
 router.get('/class-advisor', getClassAdvisorReadiness);
 router.get('/department-head', getDepartmentHead);
 router.get('/prerequisite-catalog', getPrerequisiteCatalog);
+router.post('/eligibility-preview', previewEligibility);
 router.get("/job-postings/:id", getPublishedJobPostingForCoopRequest);
 router.get("/me", getMyCoopRequests);
 const academic = require('../controllers/coopAcademic.controller').createAcademicController(require('../models'));

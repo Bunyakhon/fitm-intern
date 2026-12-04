@@ -1,5 +1,8 @@
 import { roleSessionStorage } from "../auth/roleAuthStorage.js";
 import { mountAcademicCourses } from './coopAcademicCourses.js';
+import { mountEligibilityReview } from './coopEligibilityReview.js';
+import { mountConsentDocuments, mountStaffConsentSearch } from './studentConsentDocuments.js';
+import { staffRequest } from '../api/staffDocuments.api.js';
 import '../styles/coop_academic.css';
 import { STAFF_TOKEN_KEY, getCurrentStaff } from '../api/staffDocuments.api.js';
 import { getStaffCoopRequests, getStaffCoopRequest, cancelStaffCoopRequest } from '../api/staffCoopRequests.api.js';
@@ -15,12 +18,20 @@ export function mountStaffCoopRequests({ document, storage, location, me = getCu
   const token = storage.getItem(STAFF_TOKEN_KEY);
   let authorized = false, fetching = false, reading = false, submitting = false, modalOpen = false, offset = 0, hasNext = false, current = null, detailId = null, sequence = 0, closeModal;
   const live = () => authorized && !!token && storage.getItem(STAFF_TOKEN_KEY) === token;
+  let consentDetail;
+  const consentSearchRoot = document.createElement('section'); root.before(consentSearchRoot);
+  const consentSearch = mountStaffConsentSearch({ root: consentSearchRoot, isLive: live });
+  const eligibilityRoot = document.createElement('section'); root.before(eligibilityRoot);
+  const eligibility = mountEligibilityReview({ root: eligibilityRoot, request: (path, options) => staffRequest('/api/staff/eligibility-reviews' + path, options), isLive: live, onUnauthorized: revoke, onOpenRequest: openDetail });
+  document.getElementById('staffCoopRequests').staffCanLeave = () => eligibility.canLeave() && consentSearch.canLeave() && (!consentDetail || consentDetail.canLeave());
+  const openEligibility = document.createElement('button'); openEligibility.type = 'button'; openEligibility.className = 'teacher-button'; openEligibility.textContent = 'โหลดผลคุณสมบัติ C04';
+  eligibilityRoot.before(openEligibility); openEligibility.addEventListener('click', eligibility.load);
   const name = row => [row.student?.first_name, row.student?.last_name].filter(Boolean).join(' ') || '-';
   const date = value => value && Number.isFinite(new Date(value).getTime()) ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : '-';
   function node(tag, text, className) { const element = document.createElement(tag); if (text !== undefined) element.textContent = text; if (className) element.className = className; return element; }
   function say(text, error = false) { get('staffCoopMessage').textContent = text; get('staffCoopMessage').setAttribute('role', error ? 'alert' : 'status'); }
-  function clearDetail() { sequence++; current = null; body.replaceChildren(); get('staffCoopDetailMessage').textContent = ''; }
-  function revoke() { authorized = false; storage.removeItem(STAFF_TOKEN_KEY); root.replaceChildren(); clearDetail(); panel.hidden = true; closeModal?.(); controls(); location.replace('/login.html'); }
+  function clearDetail() { sequence++; current = null; consentDetail?.dispose(); consentDetail = null; body.replaceChildren(); get('staffCoopDetailMessage').textContent = ''; }
+  function revoke() { authorized = false; eligibility.dispose(); consentSearch.dispose(); storage.removeItem(STAFF_TOKEN_KEY); root.replaceChildren(); clearDetail(); panel.hidden = true; closeModal?.(); controls(); location.replace('/login.html'); }
   function auth(error) { if ([401, 403].includes(error.status)) { revoke(); return true; } return false; }
   function failure(error) {
     if (error.status === 400) return 'ข้อมูลไม่ถูกต้อง กรุณาระบุเหตุผลไม่เกิน 2000 ตัวอักษร';
@@ -63,6 +74,8 @@ export function mountStaffCoopRequests({ document, storage, location, me = getCu
     const row = data.request, grid = node('dl', undefined, 'staff-detail-grid'); body.replaceChildren();
     for (const [label, value] of [['นักศึกษา', name(row)], ['รหัสนักศึกษา', row.student?.student_id], ['คำร้อง', row.id], ['สถานะคำร้อง', STATUS[row.status] || row.status], ['สถานประกอบการ', row.company_name], ['ที่อยู่ตามคำร้อง', row.company_address], ['จังหวัด', row.company_province], ['ผู้รับหนังสือ', row.letter_recipient_name], ['ช่วงปฏิบัติงาน', `${row.work_start_date || '-'} – ${row.work_end_date || '-'}`], ['ยกเลิกเมื่อ', date(row.cancelled_at)]]) grid.append(node('dt', label), node('dd', value || '-'));
     body.append(grid);
+    consentDetail?.dispose(); const consentRoot = node('section'); body.append(consentRoot);
+    consentDetail = mountConsentDocuments({ root: consentRoot, role: 'staff', studentId: row.student.id, isLive: live }); consentDetail.load();
     const academicRoot = node('section'); body.append(academicRoot);
     mountAcademicCourses({ document, root: academicRoot, request: row });
     body.append(node('h3', 'ประวัติคำร้อง'));

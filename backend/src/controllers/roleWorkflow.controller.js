@@ -18,6 +18,7 @@ function handler(action) {
         .status(status)
         .json({
           success: false,
+          ...(error.code?.startsWith('C04_') ? { code: error.code, ...(error.eligibility ? { eligibility: error.eligibility } : {}) } : {}),
           message:
             error.status === status
               ? error.message

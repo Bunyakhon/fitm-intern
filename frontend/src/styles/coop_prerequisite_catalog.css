@@ -9,4 +9,36 @@
 .prerequisite-catalog .teacher-request-card { margin: 12px 0; }
 .prerequisite-catalog .teacher-request-card button { margin: 8px 8px 0 0; }
 .prerequisite-catalog form { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 18px; }
+.prerequisite-catalog .catalog-table-wrap { max-width: 100%; overflow-x: auto; margin: 16px 0; }
+.prerequisite-catalog table { width: 100%; border-collapse: collapse; text-align: left; }
+.prerequisite-catalog th, .prerequisite-catalog td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.prerequisite-catalog td button { margin: 4px; }
+.prerequisite-catalog [aria-pressed="true"] { color: var(--white, #fff); background: var(--primary); }
+.prerequisite-catalog details { margin-top: 20px; }
 @media(max-width:767px) { .prerequisite-catalog .catalog-toolbar, .prerequisite-catalog .catalog-fields { grid-template-columns: minmax(0,1fr); } }
+.prerequisite-catalog .criteria-heading { margin-bottom: var(--space-6, 24px); }
+.prerequisite-catalog .criteria-heading p { color: var(--muted); max-width: 76ch; line-height: 1.7; }
+.prerequisite-catalog .criteria-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--space-4,16px); margin: 20px 0; }
+.prerequisite-catalog .criteria-stat { display: grid; gap: 8px; border: 1px solid var(--border); background: var(--surface,var(--white)); border-radius: var(--radius-lg,12px); padding: 20px; box-shadow: var(--shadow-sm); }
+.prerequisite-catalog .criteria-stat span { color: var(--muted); }
+.prerequisite-catalog .criteria-stat strong { font-size: 1.8rem; color: var(--color-primary); }
+.prerequisite-catalog .criteria-tabs, .prerequisite-catalog .criteria-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.prerequisite-catalog .criteria-tabs { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.prerequisite-catalog .criteria-tabs button { min-width: 88px; }
+.prerequisite-catalog .criteria-gpax { border: 1px solid var(--border); border-left: 4px solid var(--color-primary); border-radius: var(--radius-lg,12px); padding: 22px; background: var(--surface,var(--white)); }
+.prerequisite-catalog .criteria-gpax h3 { display: inline-block; margin: 0 12px 12px 0; }
+.prerequisite-catalog .criteria-gpax > button { margin: 4px 8px 4px 0; }
+.prerequisite-catalog .criteria-threshold { display: block; font-size: 1.65rem; color: var(--color-primary); }
+.prerequisite-catalog .criteria-badge { display: inline-flex; border-radius: 999px; padding: 4px 12px; background: var(--color-disabled-surface); color: var(--muted); }
+.prerequisite-catalog .criteria-badge[data-status="active"] { color: var(--color-success); background: var(--color-success-soft); }
+.prerequisite-catalog .criteria-empty { border: 1px dashed var(--border); border-radius: var(--radius-md,8px); padding: 24px; color: var(--muted); }
+.prerequisite-catalog .criteria-history { padding-inline-start: 24px; }
+.prerequisite-catalog .criteria-history li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.prerequisite-catalog .criteria-history pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
+.prerequisite-catalog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prerequisite-catalog :focus-visible { outline-color: var(--color-primary); }
+.prerequisite-catalog button:disabled { cursor: not-allowed; opacity: .6; }
+.prerequisite-catalog textarea { width: 100%; min-height: 100px; max-width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md,8px); font: inherit; }
+.prerequisite-catalog .criteria-actions button { margin: 0; }
+@media(max-width:1000px) { .prerequisite-catalog .criteria-summary { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .prerequisite-catalog .criteria-stat { padding: 14px; } .prerequisite-catalog .criteria-gpax { padding: 16px; } }
