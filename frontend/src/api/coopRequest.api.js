@@ -29,6 +29,14 @@ export function getCoopRequestById(id) {
   return apiRequest(`/api/coop-requests/${encodeURIComponent(id)}`, { method: "GET" });
 }
 
+export function getMyCoopDocumentContent(id, type, mode = 'preview', version) {
+  if (!['cooperation', 'placement'].includes(type) || !['preview', 'download'].includes(mode)) throw Error('ประเภทเอกสารไม่ถูกต้อง');
+  const token = getStudentToken();
+  if (!token) return Promise.reject(Object.assign(new Error('กรุณาเข้าสู่ระบบใหม่'), { status: 401 }));
+  return apiRequest(`/api/coop-requests/${encodeURIComponent(id)}/documents/${type}/${mode}${version ? '?' + new URLSearchParams({ version }) : ''}`,
+    { responseType: 'blob', auth: false, studentSessionToken: token, headers: { Authorization: `Bearer ${token}` } });
+}
+
 export function createCoopRequest(payload) {
   return apiRequest("/api/coop-requests", {
     method: "POST",

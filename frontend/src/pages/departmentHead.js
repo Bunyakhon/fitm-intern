@@ -6,6 +6,7 @@ import { showToast, setButtonLoading } from "../ui/feedback.js";
 import { teacherStatusBadge } from "./teacherStatus.js";
 import { mountDepartmentHeadTeachers } from './departmentHeadTeachers.js';
 import { mountHeadSidebar } from './departmentHeadSidebar.js';
+import { canLeaveCoopAdvising } from './coopAdvisingWorkspace.js';
 import "./roleAccount.js";
 
 export function mountDepartmentHead(dependencies) {
@@ -16,7 +17,7 @@ export function mountDepartmentHead(dependencies) {
   const toast = dependencies.toast || showToast;
   const me = dependencies.me || getCurrentDepartmentHead;
   const list = dependencies.list || getHeadCoopRequests;
-  const views = { headOverview: "ภาพรวม", coopApprovals: "อนุมัติคำร้องสหกิจ", headTeachers: "จัดการข้อมูลอาจารย์", 'own-account': "ข้อมูลส่วนตัว" };
+  const views = { headOverview: "ภาพรวม", coopApprovals: "อนุมัติคำร้องสหกิจ", headAdvising: "ค้นหาและจัดสรรอาจารย์", headTeachers: "จัดการข้อมูลอาจารย์", 'own-account': "ข้อมูลส่วนตัว" };
   let activeView = null, pendingStatus = null, pendingRequest = null, authorized = false;
   let sequence = 0, navigationSequence = 0, dashboardLoading = false;
   function node(tag, text, className) {
@@ -48,7 +49,7 @@ export function mountDepartmentHead(dependencies) {
       // existing synchronous 401 cleanup without rechecking a target-scope 403.
       workflow.handleAuthError({ status: 401 });
     } });
-  const canLeave = () => workflow.canLeave() && (!teachers || teachers.canLeave());
+  const canLeave = () => canLeaveCoopAdvising(get('headAdvising')) && workflow.canLeave() && (!teachers || teachers.canLeave());
   const metrics = [
     { status: 'department_head_review', id: 'headPendingCount' },
     { status: 'approved', id: 'headApprovedCount' },

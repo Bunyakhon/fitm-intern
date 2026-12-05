@@ -55,7 +55,9 @@ function createSuperAdminManagement({ models: m, privileged, detail, publicDetai
           if (!teacher || teacher.status !== 'active' || (await m.AdminAccountControl.findOne({ where: { actor_type: 'teacher', actor_id: teacher.id }, transaction: tx }))?.enabled === false) p.fail('อาจารย์ไม่พร้อมรับการมอบหมาย', 409); teacherId = teacher.id; }
         if (teacherId === current.row.advisor_teacher_id) p.fail('การมอบหมายตรงกับปัจจุบันแล้ว', 409);
         const before = current.row.advisor_teacher_id;
+        await require('./coopClassAdvisor.service').assertClassAdvisorChange(m, id, tx);
         await current.row.update({ advisor_teacher_id: teacherId, profile_data_revision: Number(current.row.profile_data_revision) + 1 }, { transaction: tx });
+        await require('./coopClassAdvisor.service').recordClassAdvisorChange(m, current.row, before, { actor_admin_id: admin.id }, tx);
         await audit(admin, 'account.roles', type, id, { advisor_teacher_id: { before: before ?? null, after: teacherId } }, tx);
       } else if (body.role === 'department_head') {
         if (current.row.is_department_head === body.enabled) p.fail('บทบาทตรงกับปัจจุบันแล้ว', 409);

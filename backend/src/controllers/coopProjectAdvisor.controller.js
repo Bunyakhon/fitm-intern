@@ -16,12 +16,12 @@ function createCoopProjectAdvisorController(service) {
   };
   return {
     read: action(req => service.read(req.user.id)),
-    select: action(req => service.select(req.user.id, req.body)),
+    select: action(req => service.select(req.user.id, req.body, req.user)),
     directory: action(req => service.directory(req.user.id)),
     list: action(req => service.list(req.user.id, req.query)),
     detail: action(req => service.detail(req.user.id, req.params.id)),
-    accept: action(req => service.decide(req.user.id, req.params.id, "accept", req.body)),
-    reject: action(req => service.decide(req.user.id, req.params.id, "reject", req.body)),
+    accept: action(req => service.decide(req.user.id, req.params.id, "accept", req.body, req.user)),
+    reject: action(req => service.decide(req.user.id, req.params.id, "reject", req.body, req.user)),
   };
 }
 module.exports = { createCoopProjectAdvisorController };

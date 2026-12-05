@@ -1,27 +1,39 @@
 const crypto = require('node:crypto');
 const { Op, fn, col, where: sqlWhere } = require('sequelize');
 const { uuid, object, page, WorkflowError } = require('../validators/roleWorkflow.validator');
-const { TEMPLATE_VERSION, TITLES, renderDevelopmentLetter } = require('./coopDocumentTemplate');
+const { TEMPLATE_VERSION, TITLES, SUPPLEMENT_FIELDS, effectiveSnapshot, letterDefaults, renderDevelopmentLetter } = require('./coopDocumentTemplate');
 const { responseValues, placementEligibility } = require('./companyResponseRules');
 const { reviewReadOptions, normalizeReview } = require('./coopRequestReview.compat');
 const { documentApprovalCompatibility } = require('./coopApprovalSnapshot.compat');
+const documentRead = require('./coopDocumentRead.service');
 const ELIGIBLE = ['approved', 'document_issued', 'in_progress'];
 const STUDENT_FIELDS = ['id', 'student_id', 'first_name', 'last_name', 'major', 'email', 'advisor_teacher_id', 'coop_advisor_teacher_id'];
 const DOC_FIELDS = ['id', 'coop_request_id', 'document_type', 'status', 'version', 'document_number', 'metadata', 'snapshot', 'template_version', 'content_sha256', 'generated_at', 'created_by', 'updated_by', 'createdAt', 'updatedAt'];
-const EDITABLE = ['document_number', 'issue_date', 'signatory_name', 'signatory_position', 'notes'];
+const EDITABLE = ['document_number', 'issue_date', 'recipient_name', 'recipient_position', 'subject', 'body', 'signatory_name', 'signatory_position', 'notes', 'manual_fields'];
 function fail(status, message, extra = {}) { throw Object.assign(new WorkflowError(message, status), extra); }
 function type(value) { if (!Object.hasOwn(TITLES, value)) fail(400, 'ประเภทเอกสารไม่ถูกต้อง'); return value; }
 function date(value) { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value; }
-function metadata(body, updating = false) {
-  object(body, updating ? ['version', ...EDITABLE] : EDITABLE, { empty: !updating });
+function metadata(body, updating = false, preview = false) {
+  object(body, updating || preview ? ['version', ...EDITABLE] : EDITABLE, { empty: !updating });
   if (updating && (!Number.isInteger(body.version) || body.version < 1)) fail(400, 'กรุณาระบุ version ของเอกสาร');
+  if (preview && body.version !== undefined && (!Number.isInteger(body.version) || body.version < 1)) fail(400, 'ฉบับเอกสารไม่ถูกต้อง');
   const result = {};
   for (const field of EDITABLE) if (Object.hasOwn(body, field)) {
     const value = body[field];
-    if (field === 'issue_date') { if (!date(value)) fail(400, 'วันที่หนังสือไม่ถูกต้อง'); result[field] = value; }
+    if (field === 'manual_fields') {
+      object(value, Object.keys(SUPPLEMENT_FIELDS), { empty: true }); result.manual_fields = {};
+      for (const [key, supplied] of Object.entries(value)) {
+        if (supplied !== null && typeof supplied !== 'string') fail(400, 'ข้อมูลเพิ่มเติมไม่ถูกต้อง');
+        const text = supplied?.trim() || null, max = key === 'request.company_address' ? 2000 : 255;
+        if (text && (text.length > max || /[\u0000-\u001f\u007f]/.test(text.replace(/[\n\r\t]/g, '')))) fail(400, 'ข้อมูลเพิ่มเติมยาวเกินกำหนดหรือมีอักขระที่ไม่รองรับ');
+        if (key.startsWith('request.work_') && text && !date(text)) fail(400, 'วันที่ฝึกไม่ถูกต้อง');
+        result.manual_fields[key] = text;
+      }
+    }
+    else if (field === 'issue_date') { if (!(preview && !value) && !date(value)) fail(400, 'วันที่หนังสือไม่ถูกต้อง'); result[field] = value || null; }
     else {
       if (value !== null && typeof value !== 'string') fail(400, `ข้อมูล ${field} ไม่ถูกต้อง`);
-      const text = value?.trim() || null, max = field === 'notes' ? 2000 : field === 'document_number' ? 80 : 255;
+      const text = value?.trim() || null, max = field === 'body' ? 8000 : field === 'notes' ? 2000 : field === 'document_number' ? 80 : 255;
       if (text && (text.length > max || /[\u0000-\u001f\u007f]/.test(text.replace(/[\n\r\t]/g, '')))) fail(400, `ข้อมูล ${field} ยาวเกินกำหนดหรือมีอักขระที่ไม่รองรับ`);
       result[field] = text;
     }
@@ -42,6 +54,10 @@ function requireComplete(snapshot) {
   const fields = missing(snapshot);
   if (fields.length) fail(400, 'ไม่สามารถสร้างเอกสารได้ เนื่องจากข้อมูลยังไม่ครบ', { code: 'DOCUMENT_MISSING_DATA', missing_fields: fields });
 }
+function requireApprovals(snapshot) {
+  const fields = missing(snapshot).filter(field => field.startsWith('approval.'));
+  if (fields.length) fail(409, 'ยังไม่มีหลักฐานอนุมัติครบ ไม่สามารถสร้างหนังสือแทนการอนุมัติได้', { code: 'DOCUMENT_MISSING_DATA', missing_fields: fields });
+}
 const publicDocument = row => Object.fromEntries(DOC_FIELDS.map(key => [key, row.get ? row.get(key) : row[key]]));
 function createStaffDocumentsService(m, { render = renderDevelopmentLetter, adminClaims = null } = {}) {
   async function responseSchemaReady(transaction) {
@@ -56,15 +72,16 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
       return require('./superAdminWorkspaceAccess').authorizeAdminWorkspace(m, adminClaims, { transaction });
     }
     uuid(id, 'staff id');
-    const record = await m.DepartmentStaff.findOne({ where: { id, is_active: true }, attributes: ['id'], transaction, ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) });
+    const record = await m.DepartmentStaff.findOne({ where: { id, is_active: true }, attributes: ['id'], transaction, ...(transaction && !readOnly ? { lock: transaction.LOCK.SHARE } : {}) });
     if (!record) fail(403, 'Department staff authorization is required');
   }
-  async function lockedRequest(id, transaction) {
+  async function lockedRequest(id, transaction, write = true) {
     uuid(id, 'request id');
     const reference = await m.CoopRequest.findByPk(id, { attributes: ['student_id'], transaction });
     if (!reference) fail(404, 'ไม่พบคำร้อง');
-    const student = await m.Student.findByPk(reference.student_id, { attributes: STUDENT_FIELDS, transaction, lock: transaction.LOCK.UPDATE });
-    const request = await m.CoopRequest.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+    const locks = write ? { lock: transaction.LOCK.UPDATE } : {};
+    const student = await m.Student.findByPk(reference.student_id, { attributes: STUDENT_FIELDS, transaction, ...locks });
+    const request = await m.CoopRequest.findByPk(id, { transaction, ...locks });
     if (!student || !request) fail(404, 'ไม่พบคำร้อง');
     if (!ELIGIBLE.includes(request.status)) fail(409, 'จัดการเอกสารได้เฉพาะคำร้องที่ผ่านการอนุมัติแล้ว', { code: 'REQUEST_NOT_APPROVED' });
     return { student, request };
@@ -87,7 +104,8 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
   async function list(staffId, query = {}) {
     await actor(staffId, undefined, true);
     const hasResponseSchema = await responseSchemaReady();
-    object(query, ['status', 'search', 'document_status', 'offset', 'limit'], { empty: true });
+    object(query, ['status', 'search', 'document_status', 'document_type', 'academic_year', 'program', 'offset', 'limit'], { empty: true });
+    const filters = documentRead.trackingFilters(m, query);
     const { limit, offset } = page(query);
     if (query.status && !ELIGIBLE.includes(query.status)) fail(400, 'สถานะคำร้องไม่ถูกต้อง');
     if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 100)) fail(400, 'คำค้นยาวเกินกำหนด');
@@ -97,15 +115,9 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
       where[Op.or] = ['company_name', '$student.student_id$', '$student.first_name$', '$student.last_name$'].map(key => ({ [key]: { [Op.iLike]: pattern } }));
       where[Op.or].push(sqlWhere(fn('concat', col('student.first_name'), ' ', col('student.last_name')), { [Op.iLike]: pattern }));
     }
-    if (query.document_status && query.document_status !== 'all') {
-      if (!['missing', 'draft', 'generated'].includes(query.document_status)) fail(400, 'สถานะเอกสารไม่ถูกต้อง');
-      // Validated enum only, static identifiers: filter the cooperation letter.
-      where[Op.and] = [m.sequelize.literal(query.document_status === 'missing'
-        ? `NOT EXISTS (SELECT 1 FROM coop_documents d WHERE d.coop_request_id = "CoopRequest".id AND d.document_type = 'cooperation')`
-        : `EXISTS (SELECT 1 FROM coop_documents d WHERE d.coop_request_id = "CoopRequest".id AND d.document_type = 'cooperation' AND d.status = '${query.document_status}')`)];
-    }
+    if (filters.predicate) where[Op.and] = [filters.predicate];
     return m.CoopRequest.findAll({ where, attributes: ['id', 'company_name', 'status', 'submitted_at', 'updatedAt'],
-      include: [{ model: m.Student, as: 'student', attributes: STUDENT_FIELDS.filter(key => key !== 'email'), required: true }, { model: m.CoopDocument, as: 'documents', attributes: ['id', 'document_type', 'status', 'version', 'updatedAt'], separate: true }, ...(hasResponseSchema ? [{ model: m.CompanyResponse, as: 'companyResponse', attributes: ['status', 'responded_at', 'version', 'updatedAt'] }] : [])],
+      include: [{ model: m.Student, as: 'student', attributes: STUDENT_FIELDS.filter(key => key !== 'email'), required: true, ...(filters.studentWhere ? { where: filters.studentWhere } : {}) }, filters.period, documentRead.documentInclude(m), ...(hasResponseSchema ? [{ model: m.CompanyResponse, as: 'companyResponse', attributes: ['status', 'responded_at', 'version', 'updatedAt'] }] : [])],
       order: [['submitted_at', 'DESC'], ['id', 'ASC']], limit, offset, subQuery: false });
   }
   async function detail(staffId, id) {
@@ -119,11 +131,23 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
     const hasResponseSchema = await responseSchemaReady();
     const company = hasResponseSchema ? await responseRead(id) : { response: null, history: [] };
     const placement = hasResponseSchema ? placementEligibility(request, savedCooperation, company.response) : { ...schemaBlocker };
-    const fields = missing(savedCooperation?.snapshot || snapshot(request, request.student, history));
+    const currentSnapshot = snapshot(request, request.student, history);
+    const cooperationSnapshot = savedCooperation?.snapshot || currentSnapshot;
+    const fields = missing(effectiveSnapshot(cooperationSnapshot, savedCooperation?.metadata));
     const savedPlacement = documents.find(doc => doc.document_type === 'placement');
-    const placementFields = savedPlacement ? missing(savedPlacement.snapshot) : [...new Set([...fields, ...missing(snapshot(request, request.student, history))])];
-    if (placement.available && placementFields.length) Object.assign(placement, { available: false, code: 'DOCUMENT_MISSING_DATA', message: 'ข้อมูลเอกสารยังไม่ครบ', missing_fields: placementFields });
-    return { request, reviews: history, documents, revisions, document_approval_compatibility: documents.map(doc => ({ document_id: doc.id, document_type: doc.document_type, ...documentApprovalCompatibility(doc) })), missing_fields: fields, eligible: ELIGIBLE.includes(request.status), company_response: company.response, company_response_history: company.history, company_response_ready: hasResponseSchema, company_response_editable: hasResponseSchema && ELIGIBLE.includes(request.status) && savedCooperation?.status === 'generated' && !documents.some(doc => doc.document_type === 'placement'), placement, template: { version: TEMPLATE_VERSION, official: false, format: 'html' } };
+    const placementSnapshot = savedPlacement?.snapshot || cooperationSnapshot;
+    const approvalFields = [...new Set([...missing(placementSnapshot), ...missing(currentSnapshot)])].filter(field => field.startsWith('approval.'));
+    if (placement.available && approvalFields.length) Object.assign(placement, { available: false, code: 'DOCUMENT_MISSING_DATA', message: 'หลักฐานอนุมัติยังไม่ครบ', missing_fields: approvalFields });
+    const editorDefaults = {}, editorMissing = {};
+    for (const [documentType, base] of [['cooperation', cooperationSnapshot], ['placement', placementSnapshot]]) {
+      const saved = documents.find(doc => doc.document_type === documentType);
+      const supplements = saved?.metadata.manual_fields || (documentType === 'placement' ? savedCooperation?.metadata.manual_fields : {}) || {};
+      editorDefaults[documentType] = { ...letterDefaults(documentType, effectiveSnapshot(base, { manual_fields: supplements })), manual_fields: supplements };
+      editorMissing[documentType] = missing(base).filter(field => Object.hasOwn(SUPPLEMENT_FIELDS, field));
+    }
+    return { request, reviews: history, documents, revisions, editor_defaults: editorDefaults, editor_missing_fields: editorMissing,
+      supplemental_labels: SUPPLEMENT_FIELDS, blocking_fields: missing(currentSnapshot).filter(field => field.startsWith('approval.')),
+      document_approval_compatibility: documents.map(doc => ({ document_id: doc.id, document_type: doc.document_type, ...documentApprovalCompatibility(doc) })), missing_fields: fields, eligible: ELIGIBLE.includes(request.status), company_response: company.response, company_response_history: company.history, company_response_ready: hasResponseSchema, company_response_editable: hasResponseSchema && ELIGIBLE.includes(request.status) && savedCooperation?.status === 'generated' && !documents.some(doc => doc.document_type === 'placement'), placement, template: { version: TEMPLATE_VERSION, official: false, format: 'html', paper: 'A4' } };
   }
   const RESPONSE_FIELDS = ['id', 'coop_request_id', 'status', 'responded_at', 'note', 'version', 'department_staff_id', 'cooperation_document_id', 'cooperation_version', 'createdAt', 'updatedAt'];
   const staffInclude = [{ model: m.DepartmentStaff, as: 'staff', attributes: ['id', 'first_name', 'last_name'] }];
@@ -148,8 +172,8 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
       const cooperation = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: 'cooperation' }, transaction, lock: transaction.LOCK.UPDATE });
       const prerequisite = placementEligibility(request, cooperation, { status: 'accepted' });
       if (!prerequisite.available) fail(409, prerequisite.message, { code: prerequisite.code });
-      requireComplete(snapshot(request, student, await reviews(id, transaction)));
-      requireComplete(cooperation.snapshot);
+      requireComplete(effectiveSnapshot(snapshot(request, student, await reviews(id, transaction)), cooperation.metadata));
+      requireComplete(effectiveSnapshot(cooperation.snapshot, cooperation.metadata));
       let response = await m.CompanyResponse.findOne({ where: { coop_request_id: id }, transaction, lock: transaction.LOCK.UPDATE });
       if (!correcting && response) fail(409, 'มีผลตอบกลับแล้ว กรุณาใช้การแก้ไขพร้อมระบุเหตุผล', { code: 'COMPANY_RESPONSE_EXISTS' });
       if (correcting && !response) fail(404, 'ยังไม่มีผลตอบกลับให้แก้ไข', { code: 'COMPANY_RESPONSE_NOT_FOUND' });
@@ -170,6 +194,51 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
     await m.CoopDocumentRevision.create({ coop_document_id: document.id, version: document.version, action, status: document.status, department_staff_id: staffId,
       document_number: document.document_number, metadata: document.metadata, snapshot: document.snapshot, template_version: document.template_version, rendered_html: document.rendered_html, content_sha256: document.content_sha256 }, { transaction });
   }
+  async function documentContext(id, documentType, transaction, write = true) {
+    const { request, student } = await lockedRequest(id, transaction, write);
+    let cooperation, response;
+    if (documentType === 'placement') {
+      await requireResponseSchema(transaction);
+      const locks = write ? { lock: transaction.LOCK.UPDATE } : {};
+      cooperation = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: 'cooperation' }, transaction, ...locks });
+      response = await m.CompanyResponse.findOne({ where: { coop_request_id: id }, transaction, ...locks });
+      const eligibility = placementEligibility(request, cooperation, response);
+      if (!eligibility.available) fail(409, eligibility.message, { code: eligibility.code });
+    }
+    return { request, student, cooperation, response };
+  }
+  async function draftSnapshot(id, request, student, documentType, cooperation, response, transaction) {
+    const current = snapshot(request, student, await reviews(id, transaction));
+    requireApprovals(current);
+    const saved = documentType === 'placement' ? JSON.parse(JSON.stringify(cooperation.snapshot)) : current;
+    requireApprovals(saved);
+    if (documentType === 'placement') {
+      saved.company_response = { id: response.id, version: response.version, status: response.status, responded_at: response.responded_at, note: response.note, department_staff_id: response.department_staff_id };
+      saved.cooperation_document = { id: cooperation.id, version: cooperation.version, content_sha256: cooperation.content_sha256 };
+    }
+    return saved;
+  }
+  function renderChecked(document) {
+    const html = render(document);
+    if (typeof html !== 'string' || !html.trim() || Buffer.byteLength(html) > 250000) fail(500, 'สร้างฉบับตัวอย่างไม่สำเร็จ');
+    return html;
+  }
+  async function previewDraft(staffId, id, documentType, body) {
+    type(documentType); const values = metadata(body, false, true);
+    return m.sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      await actor(staffId, transaction, true);
+      const { request, student, cooperation, response } = await documentContext(id, documentType, transaction, false);
+      const doc = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: documentType }, transaction });
+      if ((doc && body.version !== doc.version) || (!doc && body.version !== undefined)) fail(409, 'เอกสารเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด');
+      const base = doc?.snapshot || await draftSnapshot(id, request, student, documentType, cooperation, response, transaction);
+      requireApprovals(base);
+      const { document_number, ...meta } = values;
+      const preview = { id: doc?.id, document_type: documentType, document_number: document_number === undefined ? doc?.document_number : document_number,
+        version: doc?.version || 1, template_version: TEMPLATE_VERSION, snapshot: base, preview: true,
+        metadata: { ...letterDefaults(documentType, base), manual_fields: cooperation?.metadata.manual_fields || {}, ...(doc?.metadata || {}), ...meta, official: false } };
+      return { html: renderChecked(preview), filename: `${documentType}-draft-preview.html` };
+    });
+  }
   async function mutate(staffId, id, documentType, action, body) {
     type(documentType);
     let values;
@@ -177,45 +246,35 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
     else values = metadata(body, action === 'edit');
     return m.sequelize.transaction(async transaction => {
       await actor(staffId, transaction);
-      const { request, student } = await lockedRequest(id, transaction);
-      let cooperation, response;
-      if (documentType === 'placement') {
-        await requireResponseSchema(transaction);
-        cooperation = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: 'cooperation' }, transaction, lock: transaction.LOCK.UPDATE });
-        response = await m.CompanyResponse.findOne({ where: { coop_request_id: id }, transaction, lock: transaction.LOCK.UPDATE });
-        const eligibility = placementEligibility(request, cooperation, response);
-        if (!eligibility.available) fail(409, eligibility.message, { code: eligibility.code });
-      }
+      const { request, student, cooperation, response } = await documentContext(id, documentType, transaction);
       let document = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: documentType }, transaction, lock: transaction.LOCK.UPDATE });
       if (action === 'create') {
         if (document) fail(409, 'มีเอกสารชนิดนี้แล้ว กรุณาเปิดฉบับที่บันทึกไว้');
-        const savedSnapshot = documentType === 'placement' ? JSON.parse(JSON.stringify(cooperation.snapshot)) : snapshot(request, student, await reviews(id, transaction)); requireComplete(savedSnapshot);
-        if (documentType === 'placement') {
-          requireComplete(snapshot(request, student, await reviews(id, transaction)));
-          savedSnapshot.company_response = { id: response.id, version: response.version, status: response.status, responded_at: response.responded_at, note: response.note, department_staff_id: response.department_staff_id };
-          savedSnapshot.cooperation_document = { id: cooperation.id, version: cooperation.version, content_sha256: cooperation.content_sha256 };
-        }
+        const savedSnapshot = await draftSnapshot(id, request, student, documentType, cooperation, response, transaction);
         const { document_number = null, ...meta } = values;
         document = await m.CoopDocument.create({ coop_request_id: id, document_type: documentType, status: 'draft', version: 1,
-          document_number, metadata: { issue_date: new Date().toISOString().slice(0, 10), ...meta }, snapshot: savedSnapshot, template_version: TEMPLATE_VERSION, created_by: staffId, updated_by: staffId }, { transaction });
+          document_number, metadata: { issue_date: new Date().toISOString().slice(0, 10), ...letterDefaults(documentType, savedSnapshot),
+            manual_fields: cooperation?.metadata.manual_fields || {}, ...meta, official: false }, snapshot: savedSnapshot, template_version: TEMPLATE_VERSION, created_by: staffId, updated_by: staffId }, { transaction });
       } else {
         if (!document) fail(404, 'ไม่พบเอกสาร');
         if (document.version !== body.version) fail(409, 'เอกสารมีการเปลี่ยนแปลงแล้ว กรุณาโหลดข้อมูลล่าสุด');
         if (action === 'edit') {
           const { document_number, ...meta } = values;
-          const next = { ...document.metadata, ...meta };
+          const next = { ...document.metadata, ...meta, official: false };
           if (JSON.stringify(next) === JSON.stringify(document.metadata) && (document_number === undefined || document_number === document.document_number)) return publicDocument(document);
-          await document.update({ ...(document_number !== undefined ? { document_number } : {}), metadata: next, status: 'draft', rendered_html: null, content_sha256: null, generated_at: null, version: document.version + 1, updated_by: staffId }, { transaction });
+          await document.update({ ...(document_number !== undefined ? { document_number } : {}), metadata: next, template_version: TEMPLATE_VERSION, status: 'draft', rendered_html: null, content_sha256: null, generated_at: null, version: document.version + 1, updated_by: staffId }, { transaction });
         } else {
-          requireComplete(document.snapshot);
+          requireComplete(effectiveSnapshot(document.snapshot, document.metadata));
+          const text = { ...letterDefaults(documentType, document.snapshot), ...document.metadata };
+          if (!text.subject?.trim() || !text.body?.trim()) fail(400, 'กรุณาระบุเรื่องและเนื้อหาหนังสือ');
           if (documentType === 'placement' && (document.snapshot.company_response?.id !== response.id || document.snapshot.company_response?.version !== response.version || document.snapshot.company_response?.status !== 'accepted'))
             fail(409, 'หลักฐานตอบรับในร่างหนังสือส่งตัวไม่ตรงกับข้อมูลที่บันทึก', { code: 'PLACEMENT_ACCEPTANCE_MISMATCH' });
           if (!date(document.metadata.issue_date)) fail(400, 'วันที่หนังสือไม่ถูกต้อง');
           const version = document.version + 1;
-          const rendered = render({ ...publicDocument(document), version });
-          if (typeof rendered !== 'string' || !rendered.trim() || Buffer.byteLength(rendered) > 250000) fail(500, 'สร้างฉบับตัวอย่างไม่สำเร็จ');
+          const nextMetadata = { ...document.metadata, official: false };
+          const rendered = renderChecked({ ...publicDocument(document), version, metadata: nextMetadata, template_version: TEMPLATE_VERSION });
           const wasGenerated = document.status === 'generated';
-          await document.update({ version, status: 'generated', rendered_html: rendered, content_sha256: crypto.createHash('sha256').update(rendered).digest('hex'), generated_at: new Date(), updated_by: staffId }, { transaction });
+          await document.update({ version, metadata: nextMetadata, template_version: TEMPLATE_VERSION, status: 'generated', rendered_html: rendered, content_sha256: crypto.createHash('sha256').update(rendered).digest('hex'), generated_at: new Date(), updated_by: staffId }, { transaction });
           action = wasGenerated ? 'regenerate' : 'generate';
         }
       }
@@ -224,21 +283,9 @@ function createStaffDocumentsService(m, { render = renderDevelopmentLetter, admi
     });
   }
   async function content(staffId, id, documentType, query = {}) {
-    uuid(id, 'request id'); type(documentType); object(query, ['version'], { empty: true }); await actor(staffId, undefined, true);
-    const document = await m.CoopDocument.findOne({ where: { coop_request_id: id, document_type: documentType } });
-    if (!document) fail(404, 'ไม่พบเอกสาร');
-    let current = document;
-    if (query.version !== undefined) {
-      if (typeof query.version !== 'string') fail(400, 'version ไม่ถูกต้อง');
-      const version = Number(query.version);
-      if (!Number.isInteger(version) || version < 1) fail(400, 'version ไม่ถูกต้อง');
-      current = await m.CoopDocumentRevision.findOne({ where: { coop_document_id: document.id, version } });
-      if (!current) fail(404, 'ไม่พบฉบับเอกสาร');
-    }
-    if (current.status !== 'generated' || !current.rendered_html) fail(409, 'กรุณาสร้างฉบับตัวอย่างจากข้อมูลที่บันทึกไว้ก่อน');
-    if (crypto.createHash('sha256').update(current.rendered_html).digest('hex') !== current.content_sha256) fail(500, 'ตรวจสอบเนื้อหาเอกสารไม่สำเร็จ');
-    return { html: current.rendered_html, filename: `${documentType}-${document.id}-v${current.version}.html` };
+    await actor(staffId, undefined, true);
+    return documentRead.readDocumentContent(m, id, documentType, query);
   }
-  return { list, detail, mutate, content, getCompanyResponse, recordCompanyResponse };
+  return { list, detail, mutate, content, previewDraft, getCompanyResponse, recordCompanyResponse };
 }
 module.exports = { createStaffDocumentsService, ELIGIBLE, missing };

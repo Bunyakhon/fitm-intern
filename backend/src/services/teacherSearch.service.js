@@ -53,7 +53,7 @@ async function teacherPage(m, kind, teacherId, query, hydrate, { studentId, admi
   // text to text so even the all-status Count query can be planned safely.
   else where.push('($status::text IS NULL OR r.status::text=$status::text)', period);
   const operational = advisor ? " AND r.status IN ('pending','confirmed','rejected')" : '';
-  if (advisor) where.push("r.status IN ('pending','confirmed','rejected')");
+  if (advisor) where.push("r.assignment_type='project_advisor' AND r.status IN ('pending','confirmed','rejected')");
   // Explicit unknown means no eligible placement with a structured period.
   // The default all-years query remains inclusive; never coalesce NULL to zero.
   if (documents && f.year === 'unknown') where.push(`NOT EXISTS (${placement} AND p.id IS NOT NULL)`);

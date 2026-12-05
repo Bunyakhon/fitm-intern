@@ -7,7 +7,7 @@ import { mountTeacherSidebar } from './teacherSidebar.js';
 const mounted = new WeakMap();
 const panels = {
   teacherOverview: 'teacherOverview', coopApprovals: 'coopApprovals', advisorRequests: 'advisorRequests',
-  teacherCoopSearch: 'teacherCoopSearch',
+  teacherCoopSearch: 'teacherCoopSearch', teacherAdvising: 'teacherAdvising', coopChairman: 'coopChairman',
   teacherStudents: 'supervisionScheduling', supervisionScheduling: 'supervisionScheduling', supervisionResults: 'supervisionScheduling',
   projectDocuments: 'projectDocuments', teacherEvaluations: 'teacherEvaluations', 'own-account': 'own-account',
 };

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>พื้นที่หัวหน้าภาควิชา | CWIE-IT CoopConnect</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
     <link rel="stylesheet" href="/src/styles/student_coop.css" />
     <link rel="stylesheet" href="/src/styles/teacher_coop.css" />
     <link rel="stylesheet" href="/src/styles/department_head.css" />
@@ -22,11 +23,13 @@
           <div class="teacher-menu-group" role="group" aria-labelledby="headTeacherMenu"><p class="teacher-menu-label" id="headTeacherMenu">จัดการข้อมูล</p><a class="sidebar-item" href="#headTeachers" data-head-view aria-label="จัดการข้อมูลอาจารย์" title="จัดการข้อมูลอาจารย์"><span class="head-menu-icon" data-head-icon="usersRound" aria-hidden="true"></span><span class="head-sidebar-item-label">จัดการข้อมูลอาจารย์</span></a></div>
           <div class="teacher-menu-group head-workspace-group" role="group" aria-labelledby="headSwitchMenu"><p class="teacher-menu-label" id="headSwitchMenu">สลับพื้นที่ทำงาน</p><a class="sidebar-item head-workspace-link" href="/src/teacher_coop/teacher_coop.html" aria-label="งานอาจารย์" title="งานอาจารย์"><span class="head-menu-icon" data-head-icon="presentation" aria-hidden="true"></span><span class="head-sidebar-item-label">งานอาจารย์</span><span class="head-nav-external" data-head-icon="arrowUpRight" aria-hidden="true"></span></a></div>
           <div class="teacher-menu-group" role="group" aria-labelledby="headAccountMenu"><p class="teacher-menu-label" id="headAccountMenu">บัญชีผู้ใช้</p><a class="sidebar-item" href="#own-account" data-head-view aria-label="ข้อมูลส่วนตัว" title="ข้อมูลส่วนตัว"><span class="head-menu-icon" data-head-icon="person" aria-hidden="true"></span><span class="head-sidebar-item-label">ข้อมูลส่วนตัว</span></a></div>
+          <a class="sidebar-item" href="#headAdvising" data-head-view aria-label="ค้นหาและจัดสรรอาจารย์" title="ค้นหาและจัดสรรอาจารย์"><span class="head-menu-icon" aria-hidden="true"><i class="fa-solid fa-user-check"></i></span><span class="head-sidebar-item-label">ค้นหาและจัดสรรอาจารย์</span></a>
         </nav>
       </aside>
       <main class="dashboard-content" id="headWorkspace" tabindex="-1">
         <div class="head-sidebar-mobile-toolbar"><button id="headSidebarOpen" class="head-nav-button" type="button" aria-label="เปิดเมนูหัวหน้าภาค" aria-haspopup="dialog" aria-controls="headSidebar" aria-expanded="false" hidden><span data-head-icon="menu" aria-hidden="true"></span><span>เมนูหัวหน้าภาค</span></button></div>
         <nav class="head-breadcrumb" aria-label="ตำแหน่งปัจจุบัน"><a href="#headOverview" data-head-view>พื้นที่หัวหน้าภาค</a><span aria-hidden="true">/</span><span id="headPageContext" aria-current="page">ภาพรวม</span></nav>
+        <section id="headAdvising" data-coop-advising-role="department_head" hidden aria-label="ค้นหานักศึกษาและกำหนดอาจารย์สหกิจศึกษา"></section>
         <section id="headOverview" aria-labelledby="headOverviewHeading">
           <div class="head-hero"><div><p class="head-eyebrow">DEPARTMENT HEAD WORKSPACE</p><h1 id="headOverviewHeading" tabindex="-1">ภาพรวมงานหัวหน้าภาควิชา</h1><p>สวัสดี, <span id="headWelcomeName">กำลังโหลดข้อมูลบัญชี...</span></p><p id="headDepartment">ติดตามคำร้องสหกิจศึกษาในภาควิชาของคุณ</p></div><a class="teacher-button teacher-button--primary" href="#coopApprovals" data-head-view data-head-status="department_head_review">พิจารณาคำร้อง <span aria-hidden="true">→</span></a></div>
           <div class="head-section-heading"><div><h2>สรุปคำร้องในภาควิชา</h2><p>แยกตามสถานะปัจจุบันของคำร้อง</p></div><button class="teacher-button teacher-button--primary" id="headDashboardRefresh" type="button" hidden disabled>ลองโหลดภาพรวมอีกครั้ง</button></div>
@@ -104,5 +107,6 @@
     </div>
     <div id="headSidebarOverlay" class="head-sidebar-overlay" hidden></div>
     <script type="module" src="/src/pages/departmentHead.js"></script>
+    <script type="module" src="/src/pages/coopAdvisingEntry.js"></script>
   </body>
 </html>

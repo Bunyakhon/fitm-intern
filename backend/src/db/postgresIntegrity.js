@@ -882,3 +882,7 @@ for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./staffTeacherAuditIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./f05MutationIntegrity')[key]);
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./studentConsentIntegrity')[key]);
+// Week 5 supersedes the previous request state contract, retaining historical rows.
+const advising = require('./coopAdvisingIntegrity');
+module.exports.constraints = module.exports.constraints.filter(item => !advising.constraints.some(next => next.table_name === item.table_name && next.name === item.name));
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...advising[key]);

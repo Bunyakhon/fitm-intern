@@ -12,6 +12,7 @@ const {
   getClassAdvisorReadiness,
   getDepartmentHead,
   previewEligibility,
+  getMyDocumentContent,
 } = require("../controllers/coopRequest.controller");
 const { authenticateToken, requireCoopStudent } = require("../middlewares/auth.middleware");
 
@@ -34,6 +35,10 @@ router.get('/prerequisite-catalog', getPrerequisiteCatalog);
 router.post('/eligibility-preview', previewEligibility);
 router.get("/job-postings/:id", getPublishedJobPostingForCoopRequest);
 router.get("/me", getMyCoopRequests);
+for (const mode of ['preview', 'download']) router.get(`/:id/documents/:type/${mode}`, (req, res) => {
+  req.params.mode = mode;
+  return getMyDocumentContent(req, res);
+});
 const academic = require('../controllers/coopAcademic.controller').createAcademicController(require('../models'));
 router.get('/:id/academic-courses', academic.read);
 router.patch('/:id/academic-courses/:courseCode', academic.update);

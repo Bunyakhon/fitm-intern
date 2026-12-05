@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>พื้นที่ทำงานอาจารย์ | CWIE-IT CoopConnect</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
     <link rel="stylesheet" href="/src/styles/student_coop.css" />
     <link rel="stylesheet" href="/src/styles/teacher_coop.css" />
     <link rel="stylesheet" href="/src/styles/supervision.css" />
@@ -32,6 +33,8 @@
             <a class="sidebar-item" href="#coopApprovals">คำร้องสหกิจศึกษา</a>
             <a class="sidebar-item" href="#teacherCoopSearch">ค้นหาข้อมูลสหกิจศึกษา</a>
             <a class="sidebar-item" href="#advisorRequests">คำขอเป็นที่ปรึกษา</a>
+            <a class="sidebar-item" href="#teacherAdvising"><i class="fa-solid fa-user-check" aria-hidden="true"></i> จัดการที่ปรึกษาและการยืนยัน</a>
+            <a class="sidebar-item" href="#coopChairman" id="coopChairmanLink" hidden><i class="fa-solid fa-users-gear" aria-hidden="true"></i> จัดสรรที่ปรึกษา (ประธาน)</a>
             <a class="sidebar-item" href="#teacherStudents">นักศึกษาในความดูแล</a>
           </div>
           <div class="teacher-menu-group" role="group" aria-labelledby="teacherSupervisionMenuHeading">
@@ -53,6 +56,8 @@
       </aside>
       <main class="dashboard-content" id="teacherWorkspace" tabindex="-1" aria-label="งานที่เลือก">
         <section id="teacherCoopSearch" hidden aria-label="ค้นหาข้อมูลสหกิจศึกษา"></section>
+        <section id="teacherAdvising" data-coop-advising-role="teacher" hidden aria-label="จัดการที่ปรึกษาและการยืนยัน"></section>
+        <section id="coopChairman" data-coop-advising-role="chairman" hidden aria-label="จัดสรรที่ปรึกษาโครงงานตามสิทธิ์ประธาน"></section>
         <section id="teacherOverview" aria-labelledby="teacherOverviewHeading">
           <div class="teacher-heading teacher-dashboard-heading"><div><p class="teacher-eyebrow">พื้นที่ทำงาน / ภาพรวม</p><h1 id="teacherOverviewHeading">ภาพรวมงานสหกิจศึกษา</h1><p>ติดตามคำร้อง คำขอเป็นที่ปรึกษา และนักศึกษาในความดูแลของคุณ</p><p class="teacher-dashboard-greeting">สวัสดี, <span id="teacherWelcomeName">กำลังโหลดข้อมูลบัญชี...</span></p></div><span class="teacher-dashboard-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></span></div>
           <p id="teacherOverviewMessage" class="teacher-message" role="status" aria-live="polite"></p>
@@ -204,6 +209,7 @@
       </section>
     </div>
     <script type="module" src="/src/pages/teacherNavigation.js"></script>
+    <script type="module" src="/src/pages/coopAdvisingEntry.js"></script>
     <script type="module" src="/src/pages/teacherCoopSearch.js"></script>
     <script type="module" src="/src/pages/teacherDashboard.js"></script>
     <script type="module" src="/src/pages/teacherCoop.js"></script>

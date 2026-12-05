@@ -1,4 +1,18 @@
 .staff-template-notice{padding:14px;border:1px solid #bd8e30;background:#fff8e9;border-radius:10px;color:#654700}
+.staff-letter-workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; gap: 20px; margin-block: 16px; }
+.staff-letter-workbench .staff-document-form { min-width: 0; border-top: 0; padding: 16px; background: var(--white, #fff); border: 1px solid var(--border, #cbd5e1); border-radius: 12px; }
+.staff-letter-workbench .staff-document-fields { gap: 12px; }
+.staff-letter-workbench textarea { resize: vertical; line-height: 1.6; }
+.staff-a4-preview { min-width: 0; position: sticky; top: 16px; padding: 14px; border: 1px solid var(--border, #cbd5e1); border-radius: 12px; background: var(--bg, #f8fafc); }
+.staff-a4-preview h3 { margin: 0; font-size: 1rem; }
+.staff-a4-preview .teacher-heading { margin-bottom: 8px; }
+.staff-a4-empty { display: grid; place-content: center; aspect-ratio: 210 / 297; padding: 24px; text-align: center; color: var(--muted, #475569); background: var(--white, #fff); border: 1px dashed var(--border, #cbd5e1); border-radius: 6px; line-height: 1.8; }
+.staff-a4-preview #staffPreviewFrame { display: block; width: 100%; height: 760px; max-height: 85vh; margin: 0; border-radius: 6px; background: white; }
+#staffSupplementSection { padding: 12px; margin-block: 14px; border: 1px dashed var(--border, #cbd5e1); border-radius: 8px; }
+#staffSupplementSection summary { cursor: pointer; font-weight: 600; }
+.staff-letter-workbench :is(input, textarea, summary, button):focus-visible { outline: 3px solid var(--primary, #17335c); outline-offset: 2px; }
+@media (max-width: 1100px) { .staff-letter-workbench { grid-template-columns: minmax(0, 1fr); } .staff-a4-preview { position: static; } }
+@media (max-width: 600px) { .staff-letter-workbench .staff-document-form, .staff-a4-preview { padding: 12px; } .staff-letter-workbench .teacher-card-actions { display: flex; flex-wrap: wrap; gap: 8px; } }
 #staffCoopRequests{padding-bottom:28px;margin-bottom:32px;border-bottom:1px solid var(--border)}#staffCoopDetail{margin-top:20px}#staffCoopDetailBody p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
 .staff-document-picker{display:block;margin:16px 0}.staff-document-picker select,.staff-document-fields select{display:block;width:100%;min-height:42px;padding:10px;border:1px solid #cbd5dd;border-radius:8px;background:white;color:#18282e}
 .staff-filters{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:20px 0}.staff-filters label{flex:1 1 180px}.staff-filters input,.staff-filters select,.staff-document-fields input,.staff-document-fields textarea{display:block;width:100%;min-height:42px;padding:10px;border:1px solid #cbd5dd;border-radius:8px;background:white;color:#18282e}

@@ -72,6 +72,7 @@ app.get("/health/db", async (req, res) => {
 // Authentication routes
 app.use("/api/auth", authRoutes);
 app.use('/api/admin', require('./routes/superAdmin.routes').createSuperAdminRouter());
+app.use('/api/coop-advising', require('./middlewares/auth.middleware').authenticateToken, require('./routes/coopAdvising.routes').createCoopAdvisingRouter());
 
 // Student Profile routes
 app.use("/api/student-profile", studentProfileRoutes);

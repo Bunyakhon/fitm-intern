@@ -1,11 +1,12 @@
 import { roleSessionStorage } from "../auth/roleAuthStorage.js";
-import { STAFF_TOKEN_KEY, staffRequest, getCurrentStaff, getDocumentQueue, getDocumentRequest, saveStaffDocument, getStaffDocumentContent, saveCompanyResponse } from '../api/staffDocuments.api.js';
+import { STAFF_TOKEN_KEY, staffRequest, getCurrentStaff, getDocumentQueue, getDocumentRequest, saveStaffDocument, getStaffDocumentContent, saveCompanyResponse, previewStaffDocumentDraft } from '../api/staffDocuments.api.js';
 import { getStaffCoopRequests } from '../api/staffCoopRequests.api.js';
 import { listActivities } from '../api/coopActivities.api.js';
 import { showConfirmModal, showToast, setButtonLoading } from '../ui/feedback.js';
 import { mountStaffTeachers } from './staffTeachers.js';
 import { mountStaffSidebar } from './staffSidebar.js';
 import { mountCompanyDirectory } from './companyDirectory.js';
+import { LETTER_STATUS, trackingDate, renderTrackingSummary } from './coopDocumentStatus.js';
 const PAGE_SIZE = 25;
 const STATUS = { approved: 'อนุมัติแล้ว', document_issued: 'ออกเอกสารแล้ว', in_progress: 'กำลังปฏิบัติงาน', advisor_review: 'รออาจารย์ที่ปรึกษา', department_head_review: 'รอหัวหน้าภาควิชา', rejected: 'ไม่ได้รับการอนุมัติ', cancelled: 'ยกเลิกแล้ว' };
 const DOCUMENT_STATUS = { draft: 'ร่าง', generated: 'มีฉบับตัวอย่าง' };
@@ -14,33 +15,49 @@ const ROLES = { student: 'นักศึกษา', teacher: 'อาจาร�
 const ACTIONS = { create: 'สร้างร่าง', edit: 'แก้ไขร่าง', generate: 'สร้างฉบับตัวอย่าง', regenerate: 'สร้างฉบับใหม่' };
 const RESPONSE_STATUS = { accepted: 'ตอบรับ', rejected: 'ปฏิเสธ' };
 const DOCUMENT_TITLES = { cooperation: 'หนังสือขอความอนุเคราะห์', placement: 'หนังสือส่งตัวนักศึกษา' };
+const EDITOR_FIELDS = { document_number: 'staffDocumentNumber', issue_date: 'staffIssueDate', recipient_name: 'staffRecipientName',
+  recipient_position: 'staffRecipientPosition', subject: 'staffLetterSubject', body: 'staffLetterBody',
+  signatory_name: 'staffSignatoryName', signatory_position: 'staffSignatoryPosition', notes: 'staffNotes' };
 const FIELDS = { 'student.first_name': 'ชื่อนักศึกษา', 'student.last_name': 'นามสกุลนักศึกษา', 'student.student_id': 'รหัสนักศึกษา', 'student.major': 'สาขา', 'request.company_name': 'ชื่อสถานประกอบการ', 'request.company_address': 'ที่อยู่สถานประกอบการ', 'request.company_province': 'จังหวัด', 'request.letter_recipient_name': 'ผู้รับหนังสือ', 'request.work_start_date': 'วันเริ่มปฏิบัติงาน', 'request.work_end_date': 'วันสิ้นสุดปฏิบัติงาน', 'request.work_period': 'ช่วงเวลาปฏิบัติงาน', 'approval.class': 'หลักฐานอนุมัติจากอาจารย์ที่ปรึกษา', 'approval.head': 'หลักฐานอนุมัติจากหัวหน้าภาควิชา' };
-export function mountStaffDocuments({ document, storage, location, me = getCurrentStaff, list = getDocumentQueue, detail = getDocumentRequest, save = saveStaffDocument, content = getStaffDocumentContent, responseSave = saveCompanyResponse, confirm = showConfirmModal, toast = showToast, loading = setButtonLoading, url = URL, download = (blob, name) => {
+export function mountStaffDocuments({ document, storage, location, me = getCurrentStaff, list = getDocumentQueue, detail = getDocumentRequest, save = saveStaffDocument, content = getStaffDocumentContent, draftPreview = previewStaffDocumentDraft, responseSave = saveCompanyResponse, confirm = showConfirmModal, toast = showToast, loading = setButtonLoading, url = URL, download = (blob, name) => {
   const resource = URL.createObjectURL(blob), link = document.createElement('a'); link.href = resource; link.download = name; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(resource), 30000);
 } }) {
   const get = id => document.getElementById(id), message = get('staffMessage'), panel = get('staffDetail'), form = get('staffDocumentForm');
   let authorized = false, fetching = false, detailLoading = false, submitting = false, modalOpen = false, offset = 0, hasNext = false, detailId = null, current = null, previewUrl = null, detailSequence = 0;
   let selectedType = 'cooperation';
+  let editorBaseline = null;
   const token = storage.getItem(STAFF_TOKEN_KEY);
   const live = () => authorized && !!token && storage.getItem(STAFF_TOKEN_KEY) === token;
   function say(text, error = false) { message.textContent = text; message.setAttribute('role', error ? 'alert' : 'status'); }
   function date(value) { return value ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '-'; }
-  function clearPreview() { if (previewUrl) url.revokeObjectURL(previewUrl); previewUrl = null; get('staffPreviewFrame').src = 'about:blank'; get('staffPreviewFrame').hidden = true; }
-  function clearDetail() { detailSequence++; current = null; form.hidden = true; get('staffCompanyResponseForm').hidden = true; get('staffCompanyResponseState').textContent = ''; get('staffCompanyResponseHistory').replaceChildren(); for (const id of ['staffCompanyRespondedAt', 'staffCompanyResponseNote', 'staffCompanyCorrectionReason']) get(id).value = ''; get('staffDetailBody').replaceChildren(); get('staffDocumentHistory').replaceChildren(); get('staffDetailMessage').textContent = ''; get('staffDocumentState').textContent = ''; get('staffPlacementStatus').textContent = ''; for (const id of ['staffDocumentNumber', 'staffIssueDate', 'staffSignatoryName', 'staffSignatoryPosition', 'staffNotes']) get(id).value = ''; clearPreview(); }
+  function clearPreview() { if (previewUrl) url.revokeObjectURL(previewUrl); previewUrl = null; get('staffPreviewFrame').src = 'about:blank'; get('staffPreviewFrame').hidden = true; get('staffPreviewHint').hidden = false; get('staffPreviewLabel').textContent = 'ดูตัวอย่างข้อมูลก่อนบันทึกได้ โดยยังไม่สร้างฉบับเอกสาร'; }
+  function editorValues() {
+    const values = Object.fromEntries(Object.entries(EDITOR_FIELDS).map(([key, id]) => [key, get(id).value.trim() || null]));
+    values.manual_fields = Object.fromEntries([...get('staffSupplementFields').querySelectorAll('[data-supplement-field]')].map(input => [input.dataset.supplementField, input.value.trim() || null]));
+    const doc = current?.documents?.find(row => row.document_type === selectedType);
+    if (doc) values.version = doc.version;
+    return values;
+  }
+  function editorDirty() { return editorBaseline !== null && JSON.stringify(editorValues()) !== editorBaseline; }
+  get('documents').staffCanLeave = () => !submitting && !modalOpen && !detailLoading && !editorDirty();
+  function clearDetail() { detailSequence++; current = null; editorBaseline = null; get('staffA4Preview').hidden = true; get('staffSupplementFields').replaceChildren(); form.hidden = true; get('staffCompanyResponseForm').hidden = true; get('staffCompanyResponseState').textContent = ''; get('staffCompanyResponseHistory').replaceChildren(); for (const id of ['staffCompanyRespondedAt', 'staffCompanyResponseNote', 'staffCompanyCorrectionReason']) get(id).value = ''; get('staffDetailBody').replaceChildren(); get('staffDocumentHistory').replaceChildren(); get('staffDetailMessage').textContent = ''; get('staffDocumentState').textContent = ''; get('staffPlacementStatus').textContent = ''; for (const id of Object.values(EDITOR_FIELDS)) get(id).value = ''; clearPreview(); }
   function revoke() { authorized = false; storage.removeItem(STAFF_TOKEN_KEY); get('staffDocumentList').replaceChildren(); clearDetail(); panel.hidden = true; get('staffName').textContent = ''; controls(); location.replace('/login.html'); }
   function errorMessage(error) { return error.data?.missing_fields?.length ? `${error.message}: ${error.data.missing_fields.map(field => FIELDS[field] || 'ข้อมูลเอกสาร').join(', ')}` : error.message || 'ดำเนินการไม่สำเร็จ กรุณาลองใหม่'; }
   function handle(error) { if ([401, 403].includes(error.status)) { revoke(); return true; } return false; }
   function controls() {
     const blocked = !live() || fetching || detailLoading || submitting || modalOpen;
-    for (const id of ['staffSearch', 'staffStatus', 'staffDocumentStatus', 'staffSearchButton', 'staffRefresh']) get(id).disabled = blocked;
+    for (const id of ['staffSearch', 'staffStatus', 'staffDocumentStatus', 'staffDocumentYear', 'staffDocumentProgram', 'staffQueueType', 'staffSearchButton', 'staffRefresh']) get(id).disabled = blocked;
     get('staffPrev').disabled = blocked || offset === 0; get('staffNext').disabled = blocked || !hasNext;
     for (const button of get('staffDocumentList').querySelectorAll('button')) button.disabled = blocked;
-    const eligible = current?.eligible && !current.missing_fields?.length && (selectedType !== 'placement' || current.placement?.available === true);
+    const eligible = current?.eligible && !(current.blocking_fields || []).length && (selectedType !== 'placement' || current.placement?.available === true);
     for (const input of form.querySelectorAll('input, textarea')) input.disabled = blocked || !eligible;
     get('staffSave').disabled = blocked || !eligible;
     const doc = current?.documents?.find(row => row.document_type === selectedType);
-    get('staffGenerate').disabled = blocked || !eligible || !doc;
-    for (const id of ['staffPreview', 'staffDownload']) get(id).disabled = blocked || doc?.status !== 'generated';
+    get('staffGenerate').disabled = blocked || !eligible || !doc || editorDirty();
+    get('staffPreview').disabled = blocked || !eligible;
+    get('staffDownload').disabled = blocked || doc?.status !== 'generated' || editorDirty();
+    get('staffRevert').disabled = blocked || !editorDirty();
+    get('staffDraftNotice').textContent = editorDirty() ? 'มีการแก้ไขที่ยังไม่บันทึก · ดูตัวอย่าง A4 ได้ แล้วบันทึกร่างก่อนสร้างหรือดาวน์โหลดฉบับ' : 'บันทึกร่างก่อนสร้างฉบับตัวอย่าง · สถานะหนังสือจะอัปเดตในหน้าติดตามเอกสาร';
     get('staffPrint').disabled = blocked || !previewUrl;
     get('staffPlacementCreate').disabled = blocked || current?.placement?.available !== true;
     get('staffDocumentType').disabled = blocked || !current;
@@ -50,15 +67,22 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
   function node(tag, text, className) { const element = document.createElement(tag); if (text !== undefined) element.textContent = text; if (className) element.className = className; return element; }
   function renderRows(rows) {
     const root = get('staffDocumentList'); root.replaceChildren();
+    if (!rows.length) return;
+    const wrapper = node('div', undefined, 'coop-tracking-table-wrap'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', 'ตารางจัดการหนังสือนักศึกษา');
+    const table = node('table', undefined, 'coop-tracking-table'), head = node('thead'), heading = node('tr'), tableBody = node('tbody');
+    table.append(node('caption', 'คำร้องที่ผ่านการอนุมัติและสถานะหนังสือ'));
+    for (const label of ['นักศึกษา', 'สถานประกอบการ / คำร้อง', 'ขอความอนุเคราะห์', 'ส่งตัว', 'ผลตอบกลับ', 'ดำเนินการ']) { const cell = node('th', label); cell.scope = 'col'; heading.append(cell); }
+    head.append(heading); table.append(head, tableBody); wrapper.append(table); root.append(wrapper);
     for (const row of rows) {
-      const card = node('article', undefined, 'teacher-request-card'), student = row.student || {}, docs = row.documents || [];
-      card.append(node('h2', `${student.first_name || '-'} ${student.last_name || ''}`), node('p', `${student.student_id || '-'} · ${student.major || '-'}`), node('p', row.company_name), node('p', STATUS[row.status] || row.status));
-      const cooperation = docs.find(doc => doc.document_type === 'cooperation'), placement = docs.find(doc => doc.document_type === 'placement');
-      card.append(node('p', `ขอความอนุเคราะห์: ${DOCUMENT_STATUS[cooperation?.status] || 'ยังไม่มีเอกสาร'} · ส่งตัว: ${DOCUMENT_STATUS[placement?.status] || 'รอยืนยันเงื่อนไข'}`));
-      card.append(node('p', `ผลตอบกลับสถานประกอบการ: ${RESPONSE_STATUS[row.companyResponse?.status] || 'ยังไม่มีผลตอบกลับ'}`));
-      const updated = docs.reduce((latest, doc) => new Date(doc.updatedAt) > new Date(latest) ? doc.updatedAt : latest, row.updatedAt || row.submitted_at);
-      card.append(node('p', `อัปเดต ${date(updated)}`));
-      const button = node('button', 'ดูรายละเอียด', 'teacher-button'); button.type = 'button'; button.addEventListener('click', () => openDetail(row.id)); card.append(button); root.append(card);
+      const line = node('tr'), student = row.student || {}, studentCell = node('td', `${student.first_name || '-'} ${student.last_name || ''}`), company = node('td', row.company_name || '-');
+      studentCell.append(node('small', `${student.student_id || '-'} · ${student.major || '-'} · ${row.academicPeriod?.academic_year || 'ไม่ระบุปี'}`));
+      company.append(node('small', STATUS[row.status] || row.status)); line.append(studentCell, company);
+      for (const type of ['cooperation', 'placement']) {
+        const doc = row.documents?.find(item => item.document_type === type), cell = node('td');
+        cell.append(node('span', LETTER_STATUS[doc?.status] || 'ยังไม่มีเอกสาร', 'coop-document-badge'), node('small', doc ? `ฉบับ ${doc.version} · ${trackingDate(doc.updatedAt)}` : '—')); line.append(cell);
+      }
+      line.append(node('td', RESPONSE_STATUS[row.companyResponse?.status] || 'ยังไม่มีผลตอบกลับ'));
+      const actions = node('td'), button = node('button', 'จัดการเอกสาร', 'teacher-button'); button.type = 'button'; button.addEventListener('click', () => openDetail(row.id)); actions.append(button); line.append(actions); tableBody.append(line);
     }
   }
   async function refresh() {
@@ -66,6 +90,9 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
     fetching = true; controls(); say('กำลังโหลดคำร้อง...'); get('staffDocumentList').replaceChildren();
     try {
       const query = { offset, limit: PAGE_SIZE + 1, document_status: get('staffDocumentStatus').value || 'all' };
+      query.document_type = get('staffQueueType').value;
+      if (get('staffDocumentYear').value.trim()) query.academic_year = get('staffDocumentYear').value.trim();
+      if (get('staffDocumentProgram').value.trim()) query.program = get('staffDocumentProgram').value.trim();
       if (get('staffStatus').value) query.status = get('staffStatus').value;
       if (get('staffSearch').value.trim()) query.search = get('staffSearch').value.trim();
       const response = await list(query); if (!live()) return false;
@@ -83,7 +110,8 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
     const pairs = [['นักศึกษา', `${student.first_name || '-'} ${student.last_name || ''}`], ['รหัสนักศึกษา', student.student_id], ['สาขา', student.major], ['อีเมลนักศึกษา', student.email], ['สถานะคำร้อง', STATUS[row.status] || row.status], ['สถานประกอบการ', row.company_name], ['ที่อยู่ตามคำร้อง', row.company_address], ['จังหวัด', row.company_province], ['ผู้รับหนังสือ', row.letter_recipient_name], ['ตำแหน่ง / หน่วยงานผู้รับ', row.letter_recipient_position_department], ['ช่วงปฏิบัติงาน', `${row.work_start_date || '-'} – ${row.work_end_date || '-'}`]];
     for (const [label, value] of pairs) grid.append(node('dt', label), node('dd', value || '-')); root.append(grid, node('h3', 'ประวัติคำร้อง'));
     for (const review of data.reviews || []) { const teacher = review.teacher, name = teacher ? `${teacher.academic_title || ''}${teacher.first_name} ${teacher.last_name}` : ROLES[review.actor_role] || 'ผู้ดำเนินการ'; root.append(node('p', `${name} · ${DECISIONS[review.decision] || 'ดำเนินการ'} · ${STATUS[review.from_status] || 'เริ่มคำร้อง'} → ${STATUS[review.to_status] || review.to_status} · ${date(review.createdAt)}${review.reason ? ` · ${review.reason}` : ''}`)); }
-    if (data.missing_fields?.length) get('staffDetailMessage').textContent = `ไม่สามารถสร้างเอกสารได้ เนื่องจากข้อมูลยังไม่ครบ: ${data.missing_fields.map(field => FIELDS[field] || 'ข้อมูลเอกสาร').join(', ')}`;
+    if (data.blocking_fields?.length) get('staffDetailMessage').textContent = 'หลักฐานอนุมัติยังไม่ครบ ไม่สามารถจัดทำหนังสือแทนการอนุมัติได้';
+    else if (data.missing_fields?.length) get('staffDetailMessage').textContent = 'ข้อมูลบางส่วนยังไม่ครบ กรุณากรอกเพิ่มเติมในแบบฟอร์มก่อนสร้างฉบับตัวอย่าง';
     else if (!data.eligible) get('staffDetailMessage').textContent = 'คำร้องยังไม่อยู่ในสถานะที่จัดการเอกสารได้';
     const doc = data.documents.find(row => row.document_type === selectedType);
     if (doc?.snapshot) {
@@ -91,8 +119,19 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
       for (const [label, value] of [['นักศึกษา', `${saved.student.first_name} ${saved.student.last_name}`], ['สาขา', saved.student.major], ['สถานประกอบการ', saved.request.company_name], ['ที่อยู่', saved.request.company_address], ['ช่วงปฏิบัติงาน', `${saved.request.work_start_date} – ${saved.request.work_end_date}`]]) savedGrid.append(node('dt', label), node('dd', value)); root.append(savedGrid);
     }
     get('staffDocumentState').textContent = doc ? `${DOCUMENT_STATUS[doc.status]} · ฉบับ ${doc.version}` : 'ยังไม่มีเอกสาร';
-    get('staffDocumentNumber').value = doc?.document_number || ''; get('staffIssueDate').value = doc?.metadata.issue_date || new Date().toISOString().slice(0, 10);
-    get('staffSignatoryName').value = doc?.metadata.signatory_name || ''; get('staffSignatoryPosition').value = doc?.metadata.signatory_position || ''; get('staffNotes').value = doc?.metadata.notes || '';
+    const defaults = data.editor_defaults?.[selectedType] || {};
+    for (const [key, id] of Object.entries(EDITOR_FIELDS)) get(id).value = key === 'document_number' ? doc?.document_number || ''
+      : Object.hasOwn(doc?.metadata || {}, key) ? doc.metadata[key] || '' : defaults[key] || '';
+    get('staffIssueDate').value ||= new Date().toISOString().slice(0, 10);
+    const supplemental = get('staffSupplementFields'); supplemental.replaceChildren();
+    for (const key of data.editor_missing_fields?.[selectedType] || []) {
+      const label = node('label', data.supplemental_labels?.[key] || FIELDS[key] || key), input = node('input');
+      input.dataset.supplementField = key; input.type = key.startsWith('request.work_') ? 'date' : 'text'; input.maxLength = key === 'request.company_address' ? 2000 : 255;
+      input.value = doc?.metadata.manual_fields?.[key] || defaults.manual_fields?.[key] || ''; label.append(input); supplemental.append(label);
+    }
+    get('staffSupplementSection').hidden = !supplemental.children.length;
+    get('staffA4Preview').hidden = false;
+    editorBaseline = JSON.stringify(editorValues());
     get('staffSave').textContent = doc ? 'บันทึกการแก้ไขร่าง' : 'สร้างและบันทึกร่าง'; get('staffSave').dataset.defaultLabel = get('staffSave').textContent;
     get('staffGenerate').textContent = doc?.status === 'generated' ? 'สร้างฉบับตัวอย่างใหม่' : 'สร้างฉบับตัวอย่าง';
     get('staffGenerate').dataset.defaultLabel = get('staffGenerate').textContent;
@@ -112,11 +151,12 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
       const owner = data.documents.find(doc => doc.id === revision.coop_document_id);
       const name = revision.staff ? `${revision.staff.first_name} ${revision.staff.last_name}` : 'เจ้าหน้าที่';
       history.append(node('p', `${DOCUMENT_TITLES[owner?.document_type] || 'เอกสาร'} · ฉบับ ${revision.version} · ${ACTIONS[revision.action]} · ${name} · ${date(revision.createdAt)}`, 'staff-document-history-item'));
-      if (owner && revision.status === 'generated') { const button = node('button', 'ดูฉบับนี้', 'teacher-button'); button.type = 'button'; button.addEventListener('click', () => preview('preview', revision.version, owner.document_type)); history.append(button); }
+      if (owner && revision.status === 'generated') for (const [mode, label] of [['preview', 'ดูฉบับนี้'], ['download', 'ดาวน์โหลดฉบับนี้']]) { const button = node('button', label, 'teacher-button'); button.type = 'button'; button.addEventListener('click', () => preview(mode, revision.version, owner.document_type)); history.append(button); }
     }
   }
   async function openDetail(id) {
     if (!live()) return false;
+    if (!submitting && editorDirty()) { toast('กรุณาบันทึกหรือยกเลิกการแก้ไขก่อนเปิดคำร้องอื่น', 'warning'); return false; }
     clearDetail(); detailId = id; panel.hidden = false; detailLoading = true; const sequence = detailSequence; controls(); get('staffDetailMessage').textContent = 'กำลังโหลดรายละเอียด...';
     try {
       const response = await detail(id); if (!live() || sequence !== detailSequence) return false;
@@ -128,11 +168,8 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
     if (!live() || !current || submitting || modalOpen || detailLoading) return;
     const id = detailId, documentType = selectedType, doc = current.documents.find(row => row.document_type === documentType);
     if (documentType === 'placement' && current.placement?.available !== true) { toast(current.placement?.message || 'ยังสร้างหนังสือส่งตัวไม่ได้', 'warning'); return; }
-    if (action === 'generate') {
-      const inputs = { staffDocumentNumber: doc?.document_number, staffIssueDate: doc?.metadata.issue_date, staffSignatoryName: doc?.metadata.signatory_name, staffSignatoryPosition: doc?.metadata.signatory_position, staffNotes: doc?.metadata.notes };
-      if (Object.entries(inputs).some(([key, value]) => get(key).value.trim() !== (value || ''))) { toast('กรุณาบันทึกการแก้ไขร่างก่อนสร้างฉบับตัวอย่าง', 'warning'); return; }
-    }
-    const body = action === 'generate' ? { version: doc?.version } : { document_number: get('staffDocumentNumber').value.trim() || null, issue_date: get('staffIssueDate').value, signatory_name: get('staffSignatoryName').value.trim() || null, signatory_position: get('staffSignatoryPosition').value.trim() || null, notes: get('staffNotes').value.trim() || null, ...(doc ? { version: doc.version } : {}) };
+    if (action === 'generate' && editorDirty()) { toast('กรุณาบันทึกการแก้ไขร่างก่อนสร้างฉบับตัวอย่าง', 'warning'); return; }
+    const body = action === 'generate' ? { version: doc?.version } : editorValues();
     if (action !== 'generate' && !body.issue_date) { toast('กรุณาระบุวันที่หนังสือ', 'error'); return; }
     const operation = action === 'generate' ? action : doc ? 'edit' : 'create'; modalOpen = true; controls();
     confirm({ returnFocus: button, fallbackFocus: () => get(button.id)?.disabled === false ? get(button.id) : get('staffRefresh'), title: operation === 'generate' ? 'สร้างฉบับตัวอย่างเอกสาร' : 'บันทึกร่างเอกสาร', message: 'ใช้ข้อมูลที่บันทึกไว้เพื่อสร้างฉบับตัวอย่าง ยังไม่ถือเป็นการออกหนังสืออย่างเป็นทางการ และไม่เปลี่ยนสถานะคำร้อง', confirmLabel: 'ยืนยัน', onClose: () => { modalOpen = false; controls(); }, onConfirm: async () => {
@@ -140,25 +177,30 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
       submitting = true; loading(button, true, 'กำลังบันทึก...'); controls();
       try {
         await save(id, documentType, operation, body); if (!live()) return true;
+        document.dispatchEvent(new CustomEvent('staff:coop-document-changed', { detail: { id } }));
         toast('บันทึกเอกสารแล้ว', 'success'); clearPreview();
         const results = await Promise.all([refresh(), openDetail(id)]);
         if (results.some(result => !result) && live()) toast('บันทึกแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณารีเฟรช', 'warning');
         return true;
       } catch (error) {
         if (handle(error) || !live()) return true;
-        if (error.status === 409) { toast(errorMessage(error), 'warning'); await Promise.all([refresh(), openDetail(id)]); return true; }
+        if (error.status === 409) { toast(errorMessage(error), 'warning'); if (editorDirty()) { toast('ร่างที่แก้ไขยังอยู่ กรุณาเก็บข้อความก่อนยกเลิกการแก้ไขเพื่อโหลดข้อมูลล่าสุด', 'warning'); return true; } await Promise.all([refresh(), openDetail(id)]); return true; }
         throw Error(errorMessage(error));
       } finally { submitting = false; loading(button, false, 'กำลังบันทึก...'); controls(); }
     } });
   }
   async function preview(mode, version, documentType = selectedType) {
     if (!live() || !current || submitting) return;
-    const id = detailId, sequence = detailSequence, doc = current.documents.find(row => row.document_type === documentType); if (!doc || (!version && doc.status !== 'generated')) return;
+    const id = detailId, sequence = detailSequence, doc = current.documents.find(row => row.document_type === documentType);
+    const draft = mode === 'preview' && version === undefined && documentType === selectedType;
+    if (!draft && (!doc || (!version && doc.status !== 'generated'))) return;
     submitting = true; const button = get(mode === 'download' ? 'staffDownload' : 'staffPreview'); loading(button, true, 'กำลังโหลด...'); controls();
     try {
-      const blob = await content(id, documentType, mode, version); if (!live() || sequence !== detailSequence) return;
+      const blob = draft ? await draftPreview(id, documentType, editorValues()) : await content(id, documentType, mode, version || doc.version);
+      if (!live() || sequence !== detailSequence) return;
       if (mode === 'download') download(blob, `${documentType}-${doc.id}-v${version || doc.version}.html`);
-      else { clearPreview(); previewUrl = url.createObjectURL(blob); get('staffPreviewFrame').src = previewUrl; get('staffPreviewFrame').hidden = false; }
+      else { clearPreview(); previewUrl = url.createObjectURL(blob); get('staffPreviewFrame').src = previewUrl; get('staffPreviewFrame').hidden = false; get('staffPreviewHint').hidden = true;
+        get('staffPreviewLabel').textContent = draft ? 'ตัวอย่างก่อนบันทึก — ยังไม่สร้างหรือแก้ไขฉบับเอกสาร' : `ฉบับที่บันทึกแล้ว v${version || doc.version} — เอกสารตัวอย่าง ไม่ใช่หนังสือทางการ`; }
     } catch (error) { if (!handle(error) && live()) toast(mode === 'download' ? 'ดาวน์โหลดไม่สำเร็จ กรุณาลองใหม่' : 'โหลดฉบับตัวอย่างไม่สำเร็จ กรุณาลองใหม่', 'error'); }
     finally { submitting = false; loading(button, false, 'กำลังโหลด...'); controls(); }
   }
@@ -185,17 +227,30 @@ export function mountStaffDocuments({ document, storage, location, me = getCurre
     } });
   }
   get('staffCompanyResponseForm').addEventListener('submit', event => { event.preventDefault(); askCompanyResponse(); });
-  get('staffDocumentType').addEventListener('change', () => { if (!current || submitting || modalOpen) return; selectedType = get('staffDocumentType').value === 'placement' ? 'placement' : 'cooperation'; clearPreview(); renderDetail(current); controls(); });
-  get('staffPlacementCreate').addEventListener('click', () => { if (!current || submitting || modalOpen || current.placement?.available !== true) return; selectedType = 'placement'; clearPreview(); renderDetail(current); controls(); get('staffDocumentHeading').focus(); });
+  get('staffDocumentType').addEventListener('change', () => { if (!current || submitting || modalOpen) return; if (editorDirty()) { get('staffDocumentType').value = selectedType; toast('กรุณาบันทึกหรือยกเลิกการแก้ไขก่อนเปลี่ยนประเภทหนังสือ', 'warning'); return; } selectedType = get('staffDocumentType').value === 'placement' ? 'placement' : 'cooperation'; clearPreview(); renderDetail(current); controls(); });
+  get('staffPlacementCreate').addEventListener('click', () => { if (!current || submitting || modalOpen || current.placement?.available !== true) return; if (editorDirty()) { toast('กรุณาบันทึกหรือยกเลิกการแก้ไขก่อนเปลี่ยนประเภทหนังสือ', 'warning'); return; } selectedType = 'placement'; clearPreview(); renderDetail(current); controls(); get('staffDocumentHeading').focus(); });
   get('staffSearchForm').addEventListener('submit', async event => { event.preventDefault(); offset = 0; await refresh(); });
-  for (const id of ['staffStatus', 'staffDocumentStatus']) get(id).addEventListener('change', async () => { offset = 0; await refresh(); });
+  for (const id of ['staffStatus', 'staffDocumentStatus', 'staffDocumentYear', 'staffDocumentProgram', 'staffQueueType']) get(id).addEventListener('change', async () => { offset = 0; await refresh(); });
+  document.addEventListener('staff:open-document-request', event => {
+    if (live() && !submitting && !modalOpen && !detailLoading && typeof event.detail?.id === 'string') openDetail(event.detail.id);
+  });
   get('staffRefresh').addEventListener('click', refresh);
   get('staffPrev').addEventListener('click', async () => { offset -= PAGE_SIZE; await refresh(); }); get('staffNext').addEventListener('click', async () => { offset += PAGE_SIZE; await refresh(); });
   get('staffLogout').addEventListener('click', revoke);
-  get('staffDetailClose').addEventListener('click', () => { clearDetail(); detailId = null; panel.hidden = true; detailLoading = false; controls(); });
+  get('staffDetailClose').addEventListener('click', () => { if (submitting || modalOpen || detailLoading) return; if (editorDirty()) { toast('กรุณาบันทึกหรือยกเลิกการแก้ไขก่อนปิดรายละเอียด', 'warning'); return; } clearDetail(); detailId = null; panel.hidden = true; detailLoading = false; controls(); });
+  form.addEventListener('input', () => { clearPreview(); controls(); });
+  get('staffRevert').addEventListener('click', () => {
+    if (!live() || submitting || modalOpen || !editorDirty()) return;
+    modalOpen = true; controls();
+    confirm({ title: 'ยกเลิกการแก้ไขที่ยังไม่บันทึก', message: 'ข้อความที่ยังไม่บันทึกจะถูกทิ้ง แล้วโหลดฉบับล่าสุดจากระบบ โดยไม่ลบหรือย้อนประวัติเอกสาร',
+      returnFocus: get('staffRevert'), fallbackFocus: () => get('staffDocumentHeading'), confirmLabel: 'ยกเลิกการแก้ไข',
+      onClose: () => { modalOpen = false; controls(); }, onConfirm: async () => { editorBaseline = null; await openDetail(detailId); return true; } });
+  });
   form.addEventListener('submit', event => { event.preventDefault(); ask('save', get('staffSave')); }); get('staffGenerate').addEventListener('click', () => ask('generate', get('staffGenerate')));
   get('staffPreview').addEventListener('click', () => preview('preview')); get('staffDownload').addEventListener('click', () => preview('download'));
   get('staffPrint').addEventListener('click', () => { if (!live() || !previewUrl) return; try { get('staffPreviewFrame').contentWindow.print(); } catch { toast('พิมพ์ไม่สำเร็จ กรุณาดาวน์โหลดฉบับตัวอย่างแล้วเปิดเพื่อพิมพ์', 'error'); } });
+  document.defaultView?.addEventListener('storage', () => { if (token && storage.getItem(STAFF_TOKEN_KEY) !== token) clearPreview(); });
+  document.defaultView?.addEventListener('pagehide', clearPreview);
   controls();
   const ready = (async () => {
     if (!token) { revoke(); return; }
@@ -236,6 +291,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
     if (!live() || [401, 403].includes(error.status)) {
       authorized = false; ++overviewSerial; companies.dispose();
       get('staffOverviewQueues').replaceChildren();
+      get('staffOverviewDocumentsSummary').replaceChildren();
       controls(); return true;
     }
     return false;
@@ -266,6 +322,10 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       target.history.replaceState(null, '', '#staffTeachers');
       showToast('กรุณาบันทึกหรือยกเลิกร่างก่อนเปลี่ยนหน้า และรอให้การบันทึกเสร็จ', 'warning');
       return;
+    }
+    if (activeView === 'documents' && view !== activeView && get('documents')?.staffCanLeave?.() === false) {
+      target.history.replaceState(null, '', '#documents');
+      showToast('กรุณาบันทึกหรือยกเลิกร่าง และรอให้การดำเนินการเอกสารเสร็จก่อนเปลี่ยนหน้า', 'warning'); return;
     }
     if (activeView === 'own-account' && view !== activeView && get('own-account')?.staffCanLeave?.() === false) {
       target.history.replaceState(null, '', '#own-account');
@@ -310,11 +370,17 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       { title: 'ประกาศรับสมัครงานรอพิจารณา', href: '#staffJobs', load: () => staffRequest('/api/staff/job-postings?status=pending_review&limit=5&offset=0'), rows: result => result.data, label: row => `${row.title} · ${row.company?.name || 'ไม่ระบุสถานประกอบการ'}` },
       { title: 'กิจกรรมที่ยังไม่สิ้นสุด', href: '#activities', load: () => listActivities({ from: new Date().toISOString(), limit: 5, offset: 0 }, true), rows: result => result.activities, label: row => `${row.title} · ${date(row.starts_at)}` },
     ];
-    const results = await Promise.allSettled(queues.map(queue => queue.load()));
+    const results = await Promise.allSettled([...queues.map(queue => queue.load()), getStaffCoopRequests({ metadata: '1', limit: 1, offset: 0 })]);
+    const trackingResult = results.pop();
     if (!live() || ticket !== overviewSerial) { overviewBusy = false; controls(); return; }
-    const denied = results.find(result => result.status === 'rejected' && [401, 403].includes(result.reason.status));
+    const denied = [...results, trackingResult].find(result => result.status === 'rejected' && [401, 403].includes(result.reason.status));
     if (denied) { accessError(denied.reason); overviewBusy = false; say('staffOverviewMessage', 'ไม่มีสิทธิ์โหลดภาพรวม กรุณาเข้าสู่ระบบใหม่', true); controls(); return; }
     let failures = 0;
+    const summaryRoot = get('staffOverviewDocumentsSummary');
+    try {
+      if (trackingResult.status !== 'fulfilled') throw Error('Summary unavailable');
+      renderTrackingSummary(summaryRoot, trackingResult.value.data.summary);
+    } catch { failures++; summaryRoot.textContent = 'โหลดจำนวนคำร้องและเอกสารไม่สำเร็จ กรุณารีเฟรชภาพรวม'; }
     results.forEach((result, index) => {
       const queue = queues[index], card = node('section', undefined, 'staff-card'); card.append(node('h2', queue.title));
       const rows = result.status === 'fulfilled' ? queue.rows(result.value) : null;

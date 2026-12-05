@@ -143,8 +143,12 @@ function createStudentProfileAggregateService(models, nationalId = createNationa
     const { student, transaction } = context;
     const changes = difference(student, patch);
     if (!Object.keys(changes).length) return false;
+    const classAdvisorChanged = Object.hasOwn(changes, 'advisor_teacher_id');
+    const previousClassAdvisor = student.advisor_teacher_id;
+    if (classAdvisorChanged) await require('./coopClassAdvisor.service').assertClassAdvisorChange(models, student.id, transaction);
     if (changes.advisor_teacher_id && !await Teacher.findOne({ where: { id: changes.advisor_teacher_id, status: "active" }, attributes: ["id"], transaction })) rules.fail("ไม่พบอาจารย์ที่ปรึกษาที่ active");
     await student.update(changes, { transaction, fields: Object.keys(changes) });
+    if (classAdvisorChanged) await require('./coopClassAdvisor.service').recordClassAdvisorChange(models, student, previousClassAdvisor, { actor_student_id: student.id }, transaction);
     return true;
   }
   async function ownedChild(context, kind, id) {

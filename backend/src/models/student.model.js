@@ -33,6 +33,7 @@ module.exports = (sequelize) => {
     }
 
     static associate(models) {
+      Student.belongsTo(models.Teacher, { foreignKey: 'supervisor_teacher_id', as: 'supervisorTeacher', onDelete: 'SET NULL', onUpdate: 'CASCADE' });
       // ==============================
       // Student Profile
       // ==============================
@@ -315,7 +316,7 @@ module.exports = (sequelize) => {
 
       // ==============================
       // อาจารย์ที่ปรึกษาสหกิจศึกษา
-      // และเป็นอาจารย์นิเทศคนเดียวกัน
+      // Project Advisor เดิม; Supervisor แยกใน supervisor_teacher_id
       // ==============================
 
       coop_advisor_teacher_id: {
@@ -327,6 +328,11 @@ module.exports = (sequelize) => {
         },
         onUpdate: "CASCADE",
         onDelete: "SET NULL",
+      },
+      // Week 5: supervisor is independent of the existing project advisor.
+      supervisor_teacher_id: {
+        type: DataTypes.UUID, allowNull: true,
+        references: { model: 'teachers', key: 'id' }, onUpdate: 'CASCADE', onDelete: 'SET NULL',
       },
     },
 

@@ -1,4 +1,4 @@
-const { Op } = require("sequelize");
+const { Op, literal } = require("sequelize");
 const { WorkflowError, uuid, object, decisionPayload } = require("../validators/roleWorkflow.validator");
 const { assertAccountAccess } = require("./adminAccountAccess.service");
 const { teacherPage } = require('./teacherSearch.service');
@@ -8,6 +8,7 @@ const advisorError = (message, status, code) => Object.assign(new WorkflowError(
 
 function createCoopProjectAdvisorService(m) {
   const R = m.CoopProjectAdvisorRequest;
+  const lifecycle = require('./coopAdvising.service').createCoopAdvisingService(m);
   async function student(id, transaction, lock = true) {
     uuid(id);
     const owner = await m.Student.findByPk(id, { attributes: ["id", "track", "coop_advisor_teacher_id"], transaction, ...(transaction && lock ? { lock: transaction.LOCK.UPDATE } : {}) });
@@ -38,32 +39,22 @@ function createCoopProjectAdvisorService(m) {
       return read(studentId, transaction);
     });
     const owner = await student(studentId, transaction, false);
-    const request = await R.findOne({ where: { student_id: studentId, status: { [Op.ne]: "superseded" } }, include: [{ model: m.Teacher, as: "requestedTeacher", attributes: TEACHER_FIELDS }], transaction });
+    const latest = await R.findOne({ where: { student_id: studentId, assignment_type: 'project_advisor' }, order: [[literal("CASE WHEN \"CoopProjectAdvisorRequest\".status IN ('pending','confirmed') THEN 0 ELSE 1 END"),'ASC'],['requested_at','DESC'],['id','DESC']], include: [{ model: m.Teacher, as: "requestedTeacher", attributes: TEACHER_FIELDS }], transaction });
+    const request = latest && ['pending','confirmed','rejected'].includes(latest.status) ? latest : null;
     const confirmed = owner.coop_advisor_teacher_id ? await m.Teacher.findByPk(owner.coop_advisor_teacher_id, { attributes: TEACHER_FIELDS, transaction }) : null;
     return { advisor_request: request ? { id: request.id, status: request.status, teacher: safeTeacher(request.requestedTeacher), requested_at: request.requested_at, confirmed_at: request.confirmed_at, rejected_at: request.rejected_at, rejection_reason: request.rejection_reason } : { id: null, status: confirmed ? "confirmed" : "none", teacher: null }, confirmed_advisor: safeTeacher(confirmed) };
   }
-  async function select(studentId, body) {
-    object(body, ["teacher_id"]); const teacherId = uuid(body.teacher_id, "teacher_id");
-    let readyToCommit = false;
-    try {
-      return await m.sequelize.transaction(async transaction => {
-        const owner = await student(studentId, transaction);
-        const current = await R.findOne({ where: { student_id: studentId, status: { [Op.ne]: "superseded" } }, transaction, lock: transaction.LOCK.UPDATE });
-        if (owner.coop_advisor_teacher_id || current?.status === "confirmed") throw advisorError("ไม่สามารถเปลี่ยนอาจารย์ที่ยืนยันแล้วได้", 409, "ADVISOR_CONFIRMED");
-        await teacher(teacherId, transaction);
-        if (!await teacherAccess(teacherId, transaction)) throw advisorError("อาจารย์ที่เลือกไม่พร้อมรับคำขอ กรุณาโหลดรายชื่อใหม่", 403, "ADVISOR_TARGET_UNAVAILABLE");
-        if (!(current?.status === "pending" && current.requested_advisor_teacher_id === teacherId)) {
-          if (current) await current.update({ status: "superseded", superseded_at: new Date() }, { transaction });
-          await R.create({ student_id: studentId, requested_advisor_teacher_id: teacherId, status: "pending", requested_at: new Date() }, { transaction });
-        }
-        const result = await read(studentId, transaction);
-        readyToCommit = true;
-        return result;
-      });
-    } catch (error) {
-      if (readyToCommit) throw advisorError("ยังยืนยันผลส่งคำขอไม่ได้ กรุณาโหลดสถานะล่าสุดก่อนลองใหม่", 503, "ADVISOR_COMMIT_UNCERTAIN");
-      throw error;
-    }
+  async function select(studentId, body, claims) {
+    object(body, ['teacher_id']); uuid(body.teacher_id, 'teacher_id');
+    if (!claims || claims.id !== studentId) throw new WorkflowError('Student session is required', 403);
+    const current = await R.findOne({ where: { student_id: studentId, assignment_type: 'project_advisor', status: { [Op.in]: ['pending','confirmed'] } } });
+    const owner = await student(studentId);
+    if (owner.coop_advisor_teacher_id || current?.status === 'confirmed') throw advisorError('ไม่สามารถเปลี่ยนอาจารย์ที่ยืนยันแล้วได้', 409, 'ADVISOR_CONFIRMED');
+    const context = { role: claims.role, claims };
+    if (current?.requested_advisor_teacher_id === body.teacher_id) return read(studentId);
+    if (current) await lifecycle.mutate(context, current.id, 'update', { teacher_id: body.teacher_id, expected_version: current.version, reason: 'Student selected a different project advisor' }, { legacy: true });
+    else await lifecycle.create(context, { student_id: studentId, teacher_id: body.teacher_id, assignment_type: 'project_advisor' }, { legacy: true });
+    return read(studentId);
   }
   async function list(teacherId, query = {}) {
     await teacher(teacherId);
@@ -73,7 +64,7 @@ function createCoopProjectAdvisorService(m) {
     return query.metadata === '1' ? result : result.rows;
   }
   async function hydrate(teacherId, ids, transaction) {
-      const requests = await R.findAll({ where: { id: { [Op.in]: ids }, requested_advisor_teacher_id: teacherId }, include: [{ model: m.Student, as: "student", attributes: ["id", "student_id", "first_name", "last_name", "major"] }, { model: m.CoopAcademicPeriod, as: 'academicPeriod' }], order: [["requested_at", "ASC"], ["id", "ASC"]], transaction });
+      const requests = await R.findAll({ where: { id: { [Op.in]: ids }, requested_advisor_teacher_id: teacherId, assignment_type: 'project_advisor' }, include: [{ model: m.Student, as: "student", attributes: ["id", "student_id", "first_name", "last_name", "major"] }, { model: m.CoopAcademicPeriod, as: 'academicPeriod' }], order: [["requested_at", "ASC"], ["id", "ASC"]], transaction });
       const projects = await m.CoopProject.findAll({ where: { student_id: { [Op.in]: requests.map(r => r.student_id) } }, attributes: ["student_id", "topic"], transaction });
       return requests.map(r => ({ id: r.id, status: r.status, requested_at: r.requested_at, confirmed_at: r.confirmed_at, rejected_at: r.rejected_at, superseded_at: r.superseded_at, rejection_reason: r.rejection_reason, student: r.student.toJSON(), topic: projects.find(p => p.student_id === r.student_id)?.topic || "", academicPeriod: r.academicPeriod?.toJSON() || null }));
   }
@@ -83,26 +74,14 @@ function createCoopProjectAdvisorService(m) {
     if (!row) throw new WorkflowError('Advisor request was not found', 404);
     return row;
   }
-  async function decide(teacherId, requestId, decision, body) {
-    uuid(teacherId); uuid(requestId); if (!["accept", "reject"].includes(decision)) throw new WorkflowError("Unsupported decision");
-    const reason = decisionPayload(body || {}, decision === "reject" ? "reject" : "approve");
-    // Discovery only. Re-read authorization/state after locking the Student first,
-    // matching selection/topic's lock order. A new request has a new immutable ID.
-    const found = await R.findByPk(requestId, { attributes: ["student_id", "requested_advisor_teacher_id"] });
-    if (!found || found.requested_advisor_teacher_id !== teacherId) throw new WorkflowError("Advisor request was not found", 404);
-    return m.sequelize.transaction(async transaction => {
-      const owner = await student(found.student_id, transaction);
-      const request = await R.findByPk(requestId, { transaction, lock: transaction.LOCK.UPDATE });
-      await teacher(teacherId, transaction);
-      if (!request || request.requested_advisor_teacher_id !== teacherId) throw new WorkflowError("Advisor request was not found", 404);
-      if (request.status !== "pending" || owner.coop_advisor_teacher_id) throw new WorkflowError("Advisor request is no longer pending", 409);
-      const now = new Date();
-      await request.update(decision === "accept" ? { status: "confirmed", confirmed_at: now } : { status: "rejected", rejected_at: now, rejection_reason: reason }, { transaction });
-      // Static Student.update validates a newly built instance and runs the
-      // new-account password hook. Save only the advisor on the locked owner.
-      if (decision === "accept") await owner.update({ coop_advisor_teacher_id: teacherId }, { fields: ["coop_advisor_teacher_id"], returning: false, transaction });
-      return { id: request.id, status: request.status };
-    });
+  async function decide(teacherId, requestId, decision, body, claims) {
+    uuid(teacherId); uuid(requestId);
+    if (!['accept','reject'].includes(decision) || !claims || claims.id !== teacherId) throw new WorkflowError('Teacher session is required', 403);
+    decisionPayload(body || {}, decision === 'reject' ? 'reject' : 'approve');
+    const row = await R.findByPk(requestId, { attributes: ['id','version','assignment_type','requested_advisor_teacher_id'] });
+    if (!row || row.assignment_type !== 'project_advisor' || row.requested_advisor_teacher_id !== teacherId) throw new WorkflowError('Advisor request was not found',404);
+    const result = await lifecycle.mutate({ role: claims.role, claims }, row.id, decision, { ...body, expected_version: row.version }, { legacy: true });
+    return { id: result.id, status: result.status };
   }
   return { read, select, directory, list, detail, decide };
 }

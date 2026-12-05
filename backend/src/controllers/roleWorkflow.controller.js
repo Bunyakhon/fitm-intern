@@ -43,9 +43,10 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
       role === 'department_staff' ? privateRead(req => service.profile(role, req.user.id))
         : roleHandler(role, (req, id) => service.profile(role, id)),
     listRequests: (role) =>
-      roleHandler(role, (req, id) => service.listRequests(role, id, req.query)),
+      role === 'department_staff' ? privateRead(req => service.listRequests(role, req.user.id, req.query))
+        : roleHandler(role, (req, id) => service.listRequests(role, id, req.query)),
     requestDetail: (role) =>
-      roleHandler(role, (req, id) =>
+      role === 'department_staff' ? privateRead(req => service.requestDetail(role, req.user.id, req.params.id)) : roleHandler(role, (req, id) =>
         service.requestDetail(role, id, req.params.id),
       ),
     reviewRequest: (role, decision) =>
@@ -70,7 +71,7 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
     updateOwnProfile: role => roleHandler(role, (req, id) => service.updateOwnProfile(role, id, req.body)),
     profileOptions: role => roleHandler(role, (req, id) => service.profileOptions(role, id)),
     assignProjectAdvisor: handler((req) =>
-      service.assignProjectAdvisor(req.user.id, req.params.id, req.body),
+      service.assignProjectAdvisor(req.user.id, req.params.id, req.body, req.user),
     ),
   };
 }

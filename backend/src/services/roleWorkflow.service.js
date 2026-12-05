@@ -20,6 +20,7 @@ const { createAcademicService } = require('./coopAcademic.service');
 const { teacherPage } = require('./teacherSearch.service');
 const { ROLE_APPROVAL_STAGES: STAGES } = require('./coopRequestApproval.rules');
 const { reviewReadOptions, normalizeReview } = require('./coopRequestReview.compat');
+const documentRead = require('./coopDocumentRead.service');
 
 const REQUEST_STATUSES = [
   "submitted",
@@ -131,6 +132,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
   }
   async function listRequests(role, actorId, query) {
     const currentActor = await actor(role, actorId);
+    if (role === 'department_staff') return staffTrackingPage(query);
     const status =
       query.status === undefined ? (role === 'teacher' ? 'all' : role === 'department_staff' ? REQUEST_STATUSES : STAGES[role].from) : query.status;
     if (
@@ -177,6 +179,41 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
         ...(role === 'department_staff' ? { cancellation: cancellationState(request) } : {}) };
     }));
   }
+  async function staffTrackingPage(query) {
+    object(query, ['status', 'search', 'academic_year', 'program', 'document_type', 'document_status', 'metadata', 'offset', 'limit'], { empty: true });
+    if (query.status !== undefined && !REQUEST_STATUSES.includes(query.status)) throw new WorkflowError('สถานะคำร้องไม่ถูกต้อง');
+    if (query.metadata !== undefined && query.metadata !== '1') throw new WorkflowError('รูปแบบรายการไม่ถูกต้อง');
+    const filters = documentRead.trackingFilters(m, query), pagination = page(query);
+    const requestWhere = query.status ? { status: query.status } : {};
+    if (filters.predicate) requestWhere[Op.and] = [filters.predicate];
+    if (query.search !== undefined) {
+      const pattern = `%${text(query.search, 'search', 100).replace(/[\\%_]/g, '\\$&')}%`;
+      requestWhere[Op.or] = ['company_name', '$student.student_id$', '$student.first_name$', '$student.last_name$']
+        .map(field => ({ [field]: { [Op.iLike]: pattern } }));
+      requestWhere[Op.or].push(sqlWhere(fn('concat', col('student.first_name'), ' ', col('student.last_name')), { [Op.iLike]: pattern }));
+    }
+    // Existing Staff role has access to this queue; C04 grant scopes stay in C04's own API.
+    // Keep totals and rows in one snapshot; no second workflow or persisted counters.
+    return m.sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      const include = [studentInclude(filters.studentWhere, 'department_staff'), filters.period];
+      const requests = await m.CoopRequest.findAll({ where: requestWhere,
+        include: [...include, prerequisiteInclude(m), documentRead.documentInclude(m)],
+        order: [['submitted_at', 'DESC'], ['id', 'ASC']], subQuery: false, ...pagination, transaction });
+      const rows = await academic.attach(requests.map(request => ({ ...request.toJSON(), cancellation: cancellationState(request) })), { transaction });
+      if (query.metadata !== '1') return rows; // Preserve existing array consumers.
+      const count = condition => m.CoopRequest.count({ where: condition ? { [Op.and]: [requestWhere, condition] } : requestWhere,
+        include, distinct: true, col: 'id', transaction });
+      const generated = documentType => m.sequelize.literal(`EXISTS (SELECT 1 FROM public.coop_documents d WHERE d.coop_request_id="CoopRequest".id AND d.document_type='${documentType}' AND d.status='generated')`);
+      const [total, pending, cancelled, cooperation, placement, years, programs] = await Promise.all([
+        count(), count({ status: { [Op.in]: STAFF_CANCELLABLE_STATUSES } }), count({ status: 'cancelled' }),
+        count(generated('cooperation')), count(generated('placement')),
+        m.CoopAcademicPeriod.findAll({ attributes: ['academic_year'], group: ['academic_year'], order: [['academic_year', 'DESC']], transaction }),
+        m.Student.findAll({ attributes: ['major'], where: { major: { [Op.ne]: null } }, group: ['major'], order: [['major', 'ASC']], transaction }),
+      ]);
+      return { rows, total, ...pagination, summary: { total, pending, cancelled, cooperation, placement },
+        filters: { years: years.map(row => row.academic_year), programs: programs.map(row => row.major).filter(Boolean) } };
+    });
+  }
   async function requestDetail(role, actorId, id) {
     uuid(id);
     // Keep the request, scope, separate prerequisite queries, reviews and latest
@@ -195,6 +232,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
           { model: m.Company, as: "company" },
           { model: m.JobPosting, as: "jobPosting" },
           prerequisiteInclude(m),
+          ...(role === 'department_staff' ? [documentRead.documentInclude(m)] : []),
         ],
       });
       if (!request) throw new WorkflowError("Coop request was not found", 404);
@@ -208,7 +246,9 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
           ["id", "ASC"],
         ],
       });
-      return { request: (await academic.attach([request], { history: true, transaction }))[0], reviews: reviews.map(normalizeReview), ...(role === 'department_staff' ? { cancellation: cancellationState(request) } : {}) };
+      return { request: (await academic.attach([request], { history: true, transaction }))[0], reviews: reviews.map(normalizeReview),
+        ...(role === 'department_staff' ? { cancellation: cancellationState(request),
+          document_revisions: await documentRead.documentRevisions(m, request.documents || [], transaction) } : {}) };
     });
   }
   async function reviewRequest(role, actorId, id, decision, body) {
@@ -517,10 +557,13 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       return toSafeTeacherProfile(teacher);
     });
   }
-  async function assignProjectAdvisor(headId, studentId, body) {
-    // Retain a clear response for old clients; direct assignment would bypass
-    // the Student request and the selected Teacher's explicit confirmation.
-    throw new WorkflowError("Project advisors require a Student request and Teacher acceptance", 409);
+  async function assignProjectAdvisor(headId, studentId, body, claims) {
+    // H03 compatibility route proposes an assignment; Teacher acceptance still
+    // owns activation. Context comes from the authenticated Head router.
+    if (!claims || claims.id !== headId || claims.role !== 'department_head') throw new WorkflowError('Head session is required', 403);
+    require('../validators/coopAdvising.validator').object(body, ['teacher_id', 'academic_period_id', 'assignment_type', 'reason']);
+    return require('./coopAdvising.service').createCoopAdvisingService(m).create({ role: 'department_head', claims },
+      { ...body, student_id: studentId, assignment_type: body.assignment_type || 'project_advisor' });
   }
   async function profile(role, id) {
     const currentActor = await actor(role, id);

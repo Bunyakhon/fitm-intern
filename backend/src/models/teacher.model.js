@@ -39,6 +39,7 @@ module.exports = (sequelize) => {
     // ==============================
 
     static associate(models) {
+      Teacher.hasMany(models.Student, { foreignKey: 'supervisor_teacher_id', as: 'supervisorStudents', onDelete: 'SET NULL', onUpdate: 'CASCADE' });
       // ==============================
       // นักศึกษาที่อาจารย์เป็น
       // "อาจารย์ที่ปรึกษา"
@@ -57,7 +58,7 @@ module.exports = (sequelize) => {
       // ==============================
       // นักศึกษาที่อาจารย์เป็น
       // "อาจารย์ที่ปรึกษาสหกิจศึกษา"
-      // และเป็นอาจารย์นิเทศ
+      // Project Advisor; Supervisor ใช้ supervisorStudents แยกต่างหาก
       // ==============================
 
       Teacher.hasMany(models.Student, {

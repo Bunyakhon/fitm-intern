@@ -70,6 +70,7 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
     res.set({ 'Content-Type': file.mime, 'Content-Disposition': `attachment; filename*=UTF-8''${filename}`, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'" }); res.send(file.buffer);
   }));
   router.get('/workspace-letters/:id/:type', handle('accounts.read', req => workspace().letter(req.user, req.params.id, req.params.type, req.query)));
+  router.use('/week5', require('./coopAdvising.routes').createCoopAdvisingRouter(undefined, { admin: true }));
   router.get('/settings', handle('settings.write', () => service.settings()));
   router.put('/settings/:key', handle('settings.write', req => service.updateSetting(req.user, req.params.key, req.body, req.get('If-Match'))));
   router.get('/audit', handle('audit.read', req => service.logs(req.query)));

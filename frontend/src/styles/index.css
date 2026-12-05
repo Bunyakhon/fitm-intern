@@ -527,156 +527,6 @@
 }
 
 /* =========================================
-   CHATBOT
-   ========================================= */
-
-.chatbot-container {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 1500;
-}
-
-.chat-toggle-btn {
-  width: 56px;
-  height: 56px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--white);
-  font-size: 1.35rem;
-  box-shadow: 0 8px 22px rgba(20, 80, 163, 0.25);
-  transition: 0.2s ease;
-}
-
-.chat-toggle-btn:hover {
-  background: var(--primary-dark);
-}
-
-.notification-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--white);
-  border-radius: 50%;
-  background: var(--text);
-}
-
-.chat-window {
-  position: absolute;
-  right: 0;
-  bottom: 72px;
-  width: 360px;
-  height: 500px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--white);
-  border-radius: 16px;
-  box-shadow: 0 12px 30px rgba(16, 24, 40, 0.15);
-  opacity: 1;
-  transition: 0.2s ease;
-}
-
-.chat-window.hidden {
-  opacity: 0;
-  transform: translateY(15px);
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.chat-header {
-  padding: 14px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--primary);
-  color: var(--white);
-}
-
-.bot-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.bot-avatar {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.bot-info h3 {
-  font-size: 0.92rem;
-}
-
-.online-status {
-  color: #d0dcf1;
-  font-size: 0.72rem;
-}
-
-.btn-close-chat {
-  border: none;
-  background: transparent;
-  color: var(--white);
-  font-size: 1rem;
-}
-
-.chat-body {
-  flex: 1;
-  padding: 14px;
-  overflow-y: auto;
-  background: #f8fafc;
-}
-
-.chat-quick-replies {
-  padding: 8px 14px;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  background: #f8fafc;
-}
-
-.chat-footer {
-  padding: 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.chat-footer input {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  outline: none;
-}
-
-.chat-footer button {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--white);
-}
-
-/* =========================================
    INDEX RESPONSIVE
    ========================================= */
 
@@ -702,13 +552,6 @@
   .section-header h2 {
     font-size: 1.5rem;
   }
-  .chat-window {
-    position: fixed;
-    width: calc(100% - 32px);
-    height: 70vh;
-    right: 16px;
-    bottom: 86px;
-  }
 }
 
 @media (max-width: 500px) {
@@ -725,7 +568,6 @@
   .job-details { font-size: var(--ui-text-sm); }
   .filter-input,
   .filter-select { font-size: 1rem; }
-  .online-status { font-size: var(--ui-text-sm); }
 }
 /* Shared UI scale and responsive refinement; document/print layout is unchanged. */
 @media screen {
@@ -742,10 +584,7 @@
   .filter-modal-card { max-height: calc(100dvh - 32px); }
   .filter-modal-header, .filter-modal-footer { flex-shrink: 0; }
   .filter-modal-header h3 { min-width: 0; }
-  .filter-modal-header button, .btn-close-chat, .chat-footer button { min-width: 44px; min-height: 44px; }
-  .chat-body { min-height: 0; overflow-wrap: anywhere; }
-  .chat-quick-replies button { min-height: 44px; font-size: var(--ui-text-sm); }
-  .chat-footer input { font-size: var(--ui-text-body); }
+  .filter-modal-header button { min-width: 44px; min-height: 44px; }
   @media (max-width: 767px) {
     .main-content { padding: 28px 12px 60px; }
     .hero-section { padding: 32px 16px; }
@@ -754,7 +593,6 @@
     .btn-filter-toggle { width: 100%; }
     .section-header { flex-wrap: wrap; gap: 12px; }
     .job-card { width: min(280px, calc(100vw - 40px)); min-width: 0; overflow-wrap: anywhere; }
-    .chat-window { position: fixed; width: calc(100% - 24px); right: 12px; bottom: 86px; height: min(500px, calc(100dvh - 110px)); }
     .filter-modal-footer { grid-template-columns: minmax(0, 1fr); }
   }
 }

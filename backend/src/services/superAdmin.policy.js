@@ -1,6 +1,12 @@
 const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
 const { hasPermission } = require('./permissionPolicy');
 const PERMISSIONS = Object.freeze({
+  'week5.read': 'ค้นหาและอ่านข้อมูลที่ปรึกษา/อาจารย์นิเทศทุกขอบเขตพร้อมประวัติ Week 5',
+  'week5.requests.manage': 'สร้างและแก้ไขคำขอที่ปรึกษา/อาจารย์นิเทศโดยบันทึก Admin ผู้กระทำจริง',
+  'week5.confirmations.manage': 'จัดการการตอบรับและยืนยัน Week 5 โดยแสดงหลักฐานว่า Admin เป็นผู้ดำเนินการ',
+  'week5.assignments.manage': 'กำหนด เปลี่ยน ยกเลิกและถอนที่ปรึกษา/อาจารย์นิเทศและ Class Advisor',
+  'week5.chairmen.manage': 'จัดการประธานสหกิจศึกษาแยกภาควิชา สาขา และภาคการศึกษา',
+  'week5.delete': 'ลบเฉพาะคำขอ Week 5 ที่ไม่มีประวัติหรือยกเลิกตาม lifecycle',
   'student-consent-documents.read': 'อ่านเอกสารยินยอมผู้ปกครองของนักศึกษาเท่านั้น ไม่แก้ไขหรือลงนามแทน',
   'coop-prerequisite-catalog.IT.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา IT แยกตามปีการศึกษา',
   'coop-prerequisite-catalog.INE.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา INE แยกตามปีการศึกษา',

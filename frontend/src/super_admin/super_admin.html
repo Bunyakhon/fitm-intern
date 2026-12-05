@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ผู้ดูแลระบบ | CWIE-IT CoopConnect</title>
   <link rel="stylesheet" href="/src/styles/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="/src/styles/super_admin.css">
 </head>
 <body class="super-admin-page">
@@ -32,6 +33,7 @@
         <a href="#accounts" data-panel="accounts" hidden><span data-admin-icon="accounts" aria-hidden="true"></span><span>จัดการบัญชีผู้ใช้งาน<small>ค้นหาและดูรายละเอียดบัญชี</small></span></a>
         <a href="#permissions" data-panel="permissions" hidden><span data-admin-icon="permissions" aria-hidden="true"></span><span>บทบาทและสิทธิ์<small>ตรวจสอบสิทธิ์ที่ได้รับ</small></span></a>
         <p class="admin-nav-group">ข้อมูลและการดำเนินการ</p>
+        <a href="#week5" data-panel="week5" hidden><i class="fa-solid fa-users-gear" aria-hidden="true"></i><span>ที่ปรึกษาและการมอบหมาย<small>คำขอ การยืนยัน และประธานสหกิจ</small></span></a>
         <a href="#data" data-panel="data" hidden><span data-admin-icon="data" aria-hidden="true"></span><span>จัดการข้อมูลระบบ<small>ข้อมูลกลางและโมดูลสหกิจ</small></span></a>
         <a href="#settings" data-panel="settings" hidden><span data-admin-icon="settings" aria-hidden="true"></span><span>ตั้งค่าระบบ<small>ค่าการใช้งานที่รองรับ</small></span></a>
         <a href="#audit" data-panel="audit" hidden><span data-admin-icon="audit" aria-hidden="true"></span><span>ประวัติการดำเนินการ<small>บันทึกจากระบบผู้ดูแล</small></span></a>
@@ -81,6 +83,7 @@
         <div class="admin-pagination" aria-label="แบ่งหน้าบัญชี"><button id="adminPrevious" class="admin-button secondary" type="button" disabled>ก่อนหน้า</button><span id="adminPage" aria-live="polite"></span><button id="adminNext" class="admin-button secondary" type="button" disabled>ถัดไป</button></div>
         </div>
       </section>
+      <section data-admin-panel="week5" id="adminWeek5" aria-label="ที่ปรึกษาและการมอบหมาย" hidden></section>
       <section data-admin-panel="permissions" aria-label="บทบาทและสิทธิ์" hidden>
         <section class="admin-card"><h3>บทบาทในระบบ</h3><p class="admin-muted">บทบาทเจ้าของบัญชีและขอบเขตงานเดิมยังคงตรวจจาก Backend ทุกครั้ง</p><div id="adminRoles" class="admin-module-grid"></div></section>
         <section class="admin-card"><h3>ตารางสิทธิ์ผู้ดูแลของบัญชีนี้</h3><div id="adminPermissionList"></div><p id="adminRoleNotice" class="admin-muted"></p></section>

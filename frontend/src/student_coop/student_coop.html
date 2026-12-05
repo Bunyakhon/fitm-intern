@@ -124,6 +124,7 @@
             <span class="sidebar-text"> คำร้องสหกิจศึกษา </span>
           </button>
 
+          <button type="button" class="sidebar-item" data-target="panel-advisors"><span class="sidebar-icon"><i class="fa-solid fa-user-check" aria-hidden="true"></i></span><span class="sidebar-text">อาจารย์ที่ปรึกษาของฉัน</span></button>
           <button type="button" class="sidebar-item" data-target="panel-coop">
             <span class="sidebar-icon">
               <i class="fa-solid fa-graduation-cap"></i>
@@ -792,6 +793,7 @@
             </div>
             <p class="coop-status-summary" id="coopCurrentStatusSummary" role="status" aria-live="polite"></p>
             <div id="coopCurrentAcademic"></div>
+            <div id="coopCurrentDocuments"></div>
             <div class="request-actions">
               <button type="button" class="btn-secondary" id="viewCurrentCoopRequestBtn">
                 <i class="fa-solid fa-eye" aria-hidden="true"></i> ดูรายละเอียดคำร้อง
@@ -950,6 +952,7 @@
            Coop project
            ============================== -->
 
+        <section class="content-panel" id="panel-advisors" data-coop-advising-role="student" aria-label="อาจารย์ที่ปรึกษาของฉัน"></section>
         <section class="content-panel" id="panel-coop">
           <div class="panel-header">
             <h2>โครงการสหกิจศึกษา</h2>
@@ -1578,6 +1581,7 @@
             <section class="coop-form-section coop-approval-section"><h4>ความเห็นชอบของอาจารย์ที่ปรึกษา</h4><div id="coopDetailAdvisorApproval" class="coop-readonly-grid" aria-live="polite"></div></section>
             <section class="coop-form-section coop-approval-section"><h4>ความเห็นชอบของหัวหน้าภาควิชา</h4><div id="coopDetailHeadApproval" class="coop-readonly-grid" aria-live="polite"></div></section>
             <section class="coop-form-section"><h4>ประวัติการดำเนินการ</h4><ol id="coopDetailReviewHistory"></ol></section>
+            <section class="coop-form-section"><div id="coopDetailDocuments"></div></section>
             <section class="coop-form-section coop-progress-section"><h4>สถานะการดำเนินการ</h4><div class="coop-stepper" id="coopDetailStepper"></div></section>
           </div>
         </div>
@@ -1640,6 +1644,9 @@
       </p>
     </footer>
 
+    <div data-coop-assistant-role="student"></div>
+    <script type="module" src="/src/ui/coopAssistant.js"></script>
     <script type="module" src="/src/pages/student_coop.js"></script>
+    <script type="module" src="/src/pages/coopAdvisingEntry.js"></script>
   </body>
 </html>

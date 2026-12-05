@@ -228,7 +228,7 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
       if (body.expected_department !== undefined && body.expected_department !== current.row.department)
         p.fail('ภาควิชาบัญชีเป้าหมายเปลี่ยนแล้ว กรุณาโหลดและตรวจสอบใหม่', 409);
       if (!body.enabled && (current.row.is_department_head
-        || await models.Student.count({ where: { [Op.or]: [{ advisor_teacher_id: id }, { coop_advisor_teacher_id: id }] }, transaction })
+        || await models.Student.count({ where: { [Op.or]: [{ advisor_teacher_id: id }, { coop_advisor_teacher_id: id }, { supervisor_teacher_id: id }] }, transaction })
         || await models.CoopProjectAdvisorRequest.count({ where: { requested_advisor_teacher_id: id, status: { [Op.in]: ['pending','confirmed'] } }, transaction })))
         p.fail('บัญชีมีบทบาท Head/Advisor หรือคำขอที่ปรึกษา ต้องจัดการ workflow เดิมก่อนปิดใช้งาน', 409);
       const changed = await lifecycleWriter.transition({ teacher: current.row, enabled: body.enabled, authority: 'super_admin',
@@ -324,13 +324,13 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   async function logs(query) {
     p.object(query, ['page', 'limit', 'action', 'target_type'], { empty: true });
     const q = p.listQuery(Object.fromEntries(['page', 'limit'].filter(key => query[key] !== undefined).map(key => [key, query[key]])));
-    const actions = ['account.create', 'account.delete', 'account.roles', 'account.update', 'account.status', 'account.permissions', 'membership.status', 'setting.update', 'account.password', 'session.logout'];
-    const targets = ['student', 'teacher', 'department_staff', 'super_admin', 'setting'];
+    const actions = ['account.create', 'account.delete', 'account.roles', 'account.update', 'account.status', 'account.permissions', 'membership.status', 'setting.update', 'account.password', 'session.logout', 'week5'];
+    const targets = ['student', 'teacher', 'department_staff', 'super_admin', 'setting', 'coop_advising', 'coop_chairman'];
     const where = {};
     for (const [key, allowed] of [['action', actions], ['target_type', targets]]) {
       if (query[key] === undefined || query[key] === 'all') continue;
       if (typeof query[key] !== 'string' || !allowed.includes(query[key])) p.fail('ตัวกรองประวัติไม่ถูกต้อง');
-      where[key] = query[key];
+      where[key] = key === 'action' && query[key] === 'week5' ? { [Op.like]: 'week5.%' } : query[key];
     }
     const result = await models.AdminAuditLog.findAndCountAll({ attributes: ['id', 'actor_id', 'action', 'target_type', 'target_id', 'changes', 'createdAt'], where, order: [['createdAt', 'DESC'], ['id', 'DESC']], limit: q.limit, offset: q.offset });
     return { rows: result.rows, total: result.count, page: q.page, limit: q.limit };

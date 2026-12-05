@@ -26,4 +26,19 @@ async function requireClassAdvisor(models, student, transaction) {
   return savedAdvisor;
 }
 
-module.exports = { requireClassAdvisor };
+// Call only after locking Student, including the pre-existing profile/Admin writers.
+async function assertClassAdvisorChange(models, studentId, transaction) {
+  const { Op } = require('sequelize');
+  const owner = await models.Student.findByPk(studentId, { attributes: ['coop_advisor_teacher_id', 'supervisor_teacher_id'], transaction });
+  if (owner?.coop_advisor_teacher_id || owner?.supervisor_teacher_id
+    || await models.CoopRequest.count({ where: { student_id: studentId, status: { [Op.notIn]: ['cancelled', 'rejected'] } }, transaction })
+    || await models.CoopProjectAdvisorRequest.count({ where: { student_id: studentId, status: { [Op.in]: ['pending', 'confirmed'] } }, transaction })) {
+    throw Object.assign(new Error('มีคำร้องหรือการมอบหมายที่ต้องรักษาขอบเขต Class Advisor เดิม'), { status: 409, code: 'CLASS_ADVISOR_IN_USE' });
+  }
+}
+async function recordClassAdvisorChange(models, owner, before, actor, transaction) {
+  await models.CoopAdvisingHistory.create({ student_id: owner.id, ...actor, action: 'class-advisor',
+    reason: 'Explicit Class Advisor update through the existing account/profile workflow',
+    snapshot: { id: owner.id, before_teacher_id: before || null, advisor_teacher_id: owner.advisor_teacher_id || null } }, { transaction });
+}
+module.exports = { requireClassAdvisor, assertClassAdvisorChange, recordClassAdvisorChange };

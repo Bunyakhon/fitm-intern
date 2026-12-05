@@ -24,6 +24,8 @@ const { companyVisibilityWhere, decorateCompany, companyRequestAddress } = requi
 const { requireClassAdvisor } = require('../services/coopClassAdvisor.service');
 const { readDepartmentHead } = require('../services/coopDepartmentHead.service');
 const { authorizeActor } = require('../services/unifiedAuth.service');
+const documentRead = require('../services/coopDocumentRead.service');
+const registry = require('../models');
 
 const ACTIVE_STATUSES = new Set([
   "submitted",
@@ -239,17 +241,21 @@ async function findOwnedRequest(id, studentId, options = {}) {
 }
 
 exports.getMyCoopRequests = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const requests = await CoopRequest.findAll({
-      where: { student_id: req.user.id },
-      include: [DELIVERY_METHOD_INCLUDE, PREREQUISITE_INCLUDE],
-      order: [["submitted_at", "DESC"], ["created_at", "DESC"]],
+    const data = await sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      const requests = await CoopRequest.findAll({
+        where: { student_id: req.user.id },
+        include: [DELIVERY_METHOD_INCLUDE, PREREQUISITE_INCLUDE, documentRead.documentInclude(registry)],
+        order: [["submitted_at", "DESC"], ["created_at", "DESC"]], transaction,
+      });
+      return academic.attach(requests, { transaction });
     });
 
     return res.status(200).json({
       success: true,
       message: "ดึงรายการคำร้องสหกิจศึกษาสำเร็จ",
-      data: await academic.attach(requests),
+      data,
     });
   } catch (error) {
     return toErrorResponse(error, res, "เกิดข้อผิดพลาดในการดึงรายการคำร้องสหกิจศึกษา");
@@ -259,16 +265,16 @@ exports.getMyCoopRequests = async (req, res) => {
 exports.getCoopRequestById = async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
-    const request = await findOwnedRequest(req.params.id, req.user.id, {
-      include: [DELIVERY_METHOD_INCLUDE, STUDENT_INCLUDE, PREREQUISITE_INCLUDE, REVIEW_INCLUDE],
+    const data = await sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      const request = await findOwnedRequest(req.params.id, req.user.id, {
+        include: [DELIVERY_METHOD_INCLUDE, STUDENT_INCLUDE, PREREQUISITE_INCLUDE, REVIEW_INCLUDE, documentRead.documentInclude(registry)], transaction,
+      });
+      if (!request) throw Object.assign(new Error('ไม่พบคำร้องสหกิจศึกษา'), { status: 404 });
+      const row = (await academic.attach([request], { history: true, transaction }))[0];
+      row.department_head = await readDepartmentHead(registry, request.student, { transaction });
+      row.document_revisions = await documentRead.documentRevisions(registry, request.documents || [], transaction);
+      return row;
     });
-
-    if (!request) {
-      return res.status(404).json({ success: false, message: "ไม่พบคำร้องสหกิจศึกษา" });
-    }
-
-    const data = (await academic.attach([request], { history: true }))[0];
-    data.department_head = await readDepartmentHead(require('../models'), request.student);
     return res.status(200).json({
       success: true,
       message: "ดึงรายละเอียดคำร้องสหกิจศึกษาสำเร็จ",
@@ -277,6 +283,23 @@ exports.getCoopRequestById = async (req, res) => {
   } catch (error) {
     return toErrorResponse(error, res, "เกิดข้อผิดพลาดในการดึงรายละเอียดคำร้องสหกิจศึกษา");
   }
+};
+
+exports.getMyDocumentContent = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { uuid } = require('../validators/roleWorkflow.validator');
+    uuid(req.params.id);
+    const result = await sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
+      const request = await findOwnedRequest(req.params.id, req.user.id, { attributes: ['id'], transaction });
+      if (!request) throw Object.assign(new Error('ไม่พบคำร้อง'), { status: 404 });
+      return documentRead.readDocumentContent(registry, request.id, req.params.type, req.query, transaction);
+    });
+    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': `${req.params.mode === 'download' ? 'attachment' : 'inline'}; filename="${result.filename}"`,
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox" });
+    return res.send(result.html);
+  } catch (error) { return toErrorResponse(error, res, 'เปิดเอกสารไม่สำเร็จ'); }
 };
 
 exports.createCoopRequest = async (req, res) => {

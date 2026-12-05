@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "database": "intern_system",
+  "postgresMajor": 16,
+  "preserve": [
+    "teachers", "department_staffs", "super_admins", "admin_audit_logs",
+    "staff_account_audit_logs", "staff_teacher_retention_clearances", "f05_mutation_audits",
+    "coop_academic_periods", "coop_activities", "coop_activity_history",
+    "coop_eligibility_criteria_sets", "coop_prerequisite_catalog_courses",
+    "coop_prerequisite_catalog_grants", "coop_prerequisite_catalog_programs",
+    "f05_staff_permissions", "system_settings"
+  ],
+  "targeted": {
+    "admin_account_controls": "actor_type = 'student'",
+    "google_identities": "actor_type = 'student'",
+    "google_auth_requests": "role = 'student'"
+  },
+  "deleteAll": [
+    "students", "student_profiles", "student_addresses", "student_close_friends",
+    "student_education_records", "student_training_records", "student_skills", "student_files",
+    "student_consent_documents", "companies", "company_access_tokens", "company_evaluations",
+    "company_recommendation_reviews", "company_recommendations", "company_response_history",
+    "company_responses", "coop_document_revisions", "coop_documents", "coop_project_advisor_requests",
+    "coop_project_links", "coop_projects", "coop_request_academic_history", "coop_request_academic_states",
+    "coop_request_delivery_methods", "coop_request_eligibility_reviews", "coop_request_prerequisite_courses",
+    "coop_request_reviews", "coop_requests", "coop_topic_documents", "coop_topic_exam_committee_members",
+    "coop_topic_exam_history", "coop_topic_exams", "coop_work_locations", "internship_daily_logs",
+    "internship_review_tokens", "internship_week_events", "internship_weeks", "job_posting_reviews",
+    "job_posting_work_modes", "job_postings", "job_submissions", "mentor_tokens", "mentors",
+    "supervision_appointments", "supervision_events", "supervision_images",
+    "supervision_result_revisions", "supervision_results", "supervision_tokens"
+  ],
+  "temporaryDeleteTriggers": [
+    ["company_recommendation_reviews", "recommendation_reviews_immutable", "recommendation_review_history_guard"],
+    ["company_response_history", "company_response_history_immutable", "fitm_company_response_history_immutable"],
+    ["coop_request_academic_history", "coop_academic_history_immutable", "coop_academic_immutable"],
+    ["coop_request_eligibility_reviews", "c04_review_immutable", "coop_academic_immutable"],
+    ["coop_request_prerequisite_courses", "coop_academic_snapshot_immutable", "coop_academic_immutable"],
+    ["internship_daily_logs", "internship_log_freeze", "internship_log_guard"],
+    ["internship_week_events", "internship_history_immutable", "internship_history_guard"],
+    ["internship_weeks", "internship_week_transition", "internship_week_guard"],
+    ["student_consent_documents", "student_consent_append", "fitm_student_consent_guard"],
+    ["supervision_appointments", "supervision_appointment_transition", "supervision_appointment_guard"],
+    ["supervision_events", "supervision_history_immutable", "supervision_history_guard"],
+    ["supervision_images", "supervision_images_immutable", "supervision_history_guard"],
+    ["supervision_result_revisions", "supervision_result_history_immutable", "supervision_history_guard"],
+    ["supervision_results", "supervision_result_transition", "supervision_result_guard"]
+  ],
+  "enabledDeleteGuards": [
+    ["companies", "f05_company_delete_guard", "f05_resource_delete_guard"],
+    ["job_postings", "f05_job_delete_guard", "f05_resource_delete_guard"]
+  ]
+}

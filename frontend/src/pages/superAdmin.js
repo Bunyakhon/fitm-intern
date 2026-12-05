@@ -8,10 +8,12 @@ import { mountAdminWorkspaces } from './superAdminWorkspaces.js';
 import { createAccountDirectory, accountFailure } from './superAdminDirectory.js';
 import { mountAccountTabs } from './superAdminAccountTabs.js';
 import { mountConsentDocuments } from './studentConsentDocuments.js';
+import { mountCoopAdvisingWorkspace } from './coopAdvisingWorkspace.js';
 
 const roles = { student: 'นักศึกษา', teacher: 'อาจารย์', department_head: 'หัวหน้าภาควิชา', department_staff: 'เจ้าหน้าที่ภาควิชา', super_admin: 'Super Admin' };
 const titles = { overview: 'ภาพรวมระบบ', accounts: 'จัดการบัญชีผู้ใช้งาน', permissions: 'บทบาทและสิทธิ์', data: 'จัดการข้อมูลระบบ', settings: 'ตั้งค่าระบบ', audit: 'ประวัติการดำเนินการ', self: 'บัญชีของฉัน', workspaces: 'พื้นที่ปฏิบัติงาน' };
-const panelPermissions = { overview: 'overview.read', accounts: 'accounts.read', workspaces: 'accounts.read', settings: 'settings.write', audit: 'audit.read' };
+titles.week5 = 'ที่ปรึกษาและการมอบหมาย';
+const panelPermissions = { week5: 'week5.read', overview: 'overview.read', accounts: 'accounts.read', workspaces: 'accounts.read', settings: 'settings.write', audit: 'audit.read' };
 const subtitles = { overview: 'ข้อมูลบัญชีและการดำเนินงานจากระบบปัจจุบัน', accounts: 'ค้นหา ตรวจสอบ และจัดการบัญชีตามสิทธิ์ที่ได้รับ', permissions: 'ตรวจสอบบทบาทและสิทธิ์ที่ระบบกำหนดให้บัญชีนี้', data: 'เข้าถึงข้อมูลและโมดูลสหกิจศึกษาตามขอบเขตเดิม', settings: 'ปรับค่าการใช้งานที่ระบบรองรับ', audit: 'ติดตามรายการเปลี่ยนแปลงที่บันทึกใน Central Audit', self: 'ข้อมูลบัญชีและความปลอดภัยของคุณ' };
 const labels = { id: 'รหัสบัญชี', first_name: 'ชื่อ', last_name: 'นามสกุล', first_name_en: 'ชื่อภาษาอังกฤษ', last_name_en: 'นามสกุลภาษาอังกฤษ', email: 'อีเมล', academic_title: 'คำนำหน้าทางวิชาการ', position: 'ตำแหน่ง', department: 'ภาควิชา', major: 'สาขา', student_id: 'รหัสนักศึกษา', advisor_teacher_id: 'รหัสที่ปรึกษาชั้นเรียน', coop_advisor_teacher_id: 'รหัสที่ปรึกษาโครงการ / นิเทศ' };
 export function mountSuperAdmin({ document, target = window, request = adminRequest, getToken = getApplicationAdminToken, clear = clearApplicationAdminSession, toast = showToast, confirm = showConfirmModal } = {}) {
@@ -22,6 +24,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   let loadingTicket = null, consentDocuments, consentRoot;
   function clearConsentDocuments() { consentDocuments?.dispose(); consentDocuments = null; consentRoot?.remove(); consentRoot = null; }
   const view = createAdminView(document);
+  const week5 = mountCoopAdvisingWorkspace({ root: get('adminWeek5'), role: 'super_admin', document });
   const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
   const has = permission => me?.data.permissions?.includes(permission);
   const management = mountAdminManagement({ document, request, has, me: () => me, catalogue: () => catalogue, selected: () => selected, beginEdit, failure, tab: () => tabs.current, chooseTeacher: () => { tabs.select('teacher'); toast('เลือกอาจารย์เดิม แล้วเปิดรายละเอียดเพื่อมอบบทบาทผู้ดูแลตามสิทธิ์', 'info'); } });
@@ -56,6 +59,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   }
   function status(text, error = false) { get('adminStatus').textContent = text; get('adminStatus').setAttribute('role', error ? 'alert' : 'status'); }
   function wipe({ preserveTopic = false } = {}) {
+    week5?.setActive(false); week5?.clear();
     directory.close(); directory.busy(false);
     loadingTicket = null;
     ++serial; ++detailSerial; ++bootSerial; me = catalogue = selected = null; editAction = null; writing = false;
@@ -138,6 +142,8 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
         if (!catalogue) throw Object.assign(Error('Permission catalogue unavailable'), { status: 503 });
         view.permissions(catalogue, has);
         await management.loadRoles(); if (!live()) return;
+      } else if (current === 'week5') {
+        await week5?.setActive(true); if (live()) status('สถานะข้อมูลและสิทธิ์แสดงในพื้นที่ที่ปรึกษาและการมอบหมาย'); return;
       } else if (current === 'workspaces') {
         await workspaces.load(); if (!live()) return;
       } else if (current === 'data') {
@@ -159,9 +165,11 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   }
   function navigate() {
     if (writing) return;
+    if (active === 'week5' && !week5.canLeave()) { target.history.replaceState(null, '', '#week5'); return; }
     const previousPanel = active;
     if (previousPanel === 'workspaces' && !workspaces.canLeave()) { target.history.replaceState(null, '', '#workspaces'); return; }
     active = Object.hasOwn(titles, target.location.hash.slice(1)) ? target.location.hash.slice(1) : 'overview';
+    if (active !== 'week5') week5?.setActive(false);
     get('adminAccountCount').hidden = active !== 'accounts';
     get('adminReload').hidden = active === 'accounts';
     if (previousPanel === 'workspaces' && active !== 'workspaces') workspaces.reset();

@@ -4,6 +4,12 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## Week 4 — ติดตามคำร้องและหนังสือ — 5 ธันวาคม 2026
+
+S06 อยู่ในหน้า Student Coop เมนูคำร้องเดิม: ดูสถานะคำร้อง หนังสือขอความอนุเคราะห์ หนังสือส่งตัว วันที่อัปเดต และประวัติฉบับเอกสาร พร้อม preview/download ฉบับที่สร้างไว้ผ่าน API ที่ตรวจเจ้าของคำร้อง. Staff ใช้เมนูตรวจสอบคำร้องและจัดการเอกสารเดิมร่วมกัน: จำนวนสรุปจากฐานข้อมูล ตาราง ค้นหา ตัวกรองปี/สาขา/สถานะ pagination รายละเอียดและ timeline; ยกเลิกด้วยเหตุผล/confirmation และ transition เดิมเท่านั้น.
+
+F03 ใช้รูปแบบหนังสือจำลอง A4 ชั่วคราวตามที่ผู้ใช้อนุญาต: Form Editor สำหรับเลขที่/วันที่/ผู้รับ/เรื่อง/เนื้อหา/ผู้ลงนาม พร้อม Preview ก่อนบันทึก, Save Draft, Generate, Download และ revision เดิม. ข้อมูลนักศึกษา/สถานประกอบการ/สาขา/ระยะเวลาฝึกมาจาก DB snapshot; ข้อมูลต้นทางที่ขาดกรอกเพิ่มเติมเฉพาะในเอกสารได้ โดยไม่เปลี่ยนบัญชีหรือหลักฐานอนุมัติ. ทุกฉบับที่สร้างด้วย Template ใหม่มี watermark **เอกสารตัวอย่าง — ไม่ใช่หนังสือทางการ**, คง `official:false` และไม่เปลี่ยน generated เป็น issued. คงเงื่อนไขตอบรับก่อนหนังสือส่งตัว; HTML ที่สร้างแล้วตรวจ hash และเปิดฉบับย้อนหลังได้. แม่แบบแยกใน `coopDocumentTemplate.js` เพื่อเปลี่ยนภายหลัง; ไม่เพิ่ม PDF upload หรือเปลี่ยน Consent PDF/S05/T16/H06/C04. ไม่ต้อง Apply SQL ใหม่; **Tests: NOT RUN — USER-OWNED TESTING; Manual Acceptance: PENDING USER RESULTS.**
+
 ## CO-03-1 PDF Documents — 4 ธันวาคม 2026
 
 เพิ่มโมดูลเอกสารยินยอมผู้ปกครองในเมนูคำร้อง Student เดิม: เปิด actual university PDF ผ่าน PDF.js → Auto Fill จากข้อมูลจริง/กรอก overlay → Backend pdf-lib + fontkit ฝังฟอนต์ไทยและบันทึก Filled PDF → เปิด saved bytes → ผู้ปกครองวาดและยืนยันเจตนา → Signed PDF revision ใหม่. ไม่สร้าง HTML-to-PDF ไม่เปลี่ยนเนื้อหาทางการ ไม่สร้าง document approval หรือ consent gate และไม่เปลี่ยน Week3 workflow.

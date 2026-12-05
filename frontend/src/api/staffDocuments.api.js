@@ -27,3 +27,7 @@ export function getStaffDocumentContent(id, type, mode = 'preview', version) {
   if (!['preview', 'download'].includes(mode) || !['cooperation', 'placement'].includes(type)) throw Error('Unsupported document content');
   return staffRequest(`/api/staff/document-requests/${encodeURIComponent(id)}/documents/${type}/${mode}${version ? `?${new URLSearchParams({ version })}` : ''}`, { responseType: 'blob' });
 }
+export function previewStaffDocumentDraft(id, type, body) {
+  if (!['cooperation', 'placement'].includes(type)) throw Error('ประเภทเอกสารไม่ถูกต้อง');
+  return staffRequest(`/api/staff/document-requests/${encodeURIComponent(id)}/documents/${type}/preview`, { method: 'POST', body, responseType: 'blob' });
+}

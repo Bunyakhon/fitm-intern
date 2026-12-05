@@ -1,4 +1,6 @@
 import { revealNavigationItem } from "../ui/navigationScroll.js";
+import { mountCoopDocumentStatus } from './coopDocumentStatus.js';
+import { getMyCoopDocumentContent } from '../api/coopRequest.api.js';
 import { mountStudentSidebar } from './studentSidebar.js';
 import { populateJobCategorySelect } from '../data/jobCategories.js';
 import { createMentorStatusSync } from "./studentMentorSync.js";
@@ -24,6 +26,7 @@ import { getMyJobMatches, getMyJobMatchingSource, getPublishedJobs } from "../ap
 import { createJobCard, renderMatchingAnalysis } from "./studentJobRecommendations.js";
 import { mountStudentCompanyDirectory } from './studentCompanyDirectory.js';
 import { mountStudentPlacementWorkspace } from './studentPlacementWorkspaces.js';
+import { canLeaveCoopAdvising } from './coopAdvisingWorkspace.js';
 import { mountStudentPlacementTabs } from './studentPlacementTabs.js';
 import { studentPlacementRequest } from '../api/studentPlacement.api.js';
 import { addressOptions } from "./studentProfileAddress.js";
@@ -83,7 +86,7 @@ const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request
   onJobRequest: button => handleJobRequestClick({ target: button }, { fallbackFocus: document.querySelector('#panel-job-matching h2') }),
 });
 function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()) || dailyLogWorkspace?.hasChanges() || mentorModal?.classList.contains('open'); }
-function clearPlacementWorkspaces() { studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); resetResumeSelection(); }
+function clearPlacementWorkspaces() { currentDocumentTracking?.dispose(); detailDocumentTracking?.dispose(); currentDocumentTracking = null; detailDocumentTracking = null; studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); resetResumeSelection(); }
 
 // ==============================
 // Elements
@@ -1939,6 +1942,7 @@ function completeStudentLogout(expectedToken) {
       throw new Error("ยังล้างสถานะเข้าสู่ระบบไม่ได้ หรือบัญชีเข้าสู่ระบบเปลี่ยนแล้ว กรุณาลองออกจากระบบอีกครั้ง");
     }
     studentLogoutCompleted = true;
+    currentDocumentTracking?.dispose(); detailDocumentTracking?.dispose(); currentDocumentTracking = null; detailDocumentTracking = null;
     consentDocuments?.dispose();
     // Stop cached/pending work and discard only this Student page's UI state.
     ++studentProfileLoadSequence;
@@ -2094,6 +2098,7 @@ async function loadStudentConsentDocuments() {
   } catch { const root = document.getElementById('studentConsentDocuments'); if (root) root.textContent = 'เปิดเอกสารประกอบไม่สำเร็จ กรุณาลองเปิดเมนูคำร้องอีกครั้ง'; }
 }
 function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false } = {}) {
+  if (!canLeaveCoopAdvising(document.getElementById('panel-advisors'))) { showToast('กรุณาบันทึกหรือปิดหน้าต่างจัดการที่ปรึกษาก่อนเปลี่ยนเมนู ร่างที่ยังไม่บันทึกยังอยู่', 'info'); return Promise.resolve(false); }
   if (targetId !== 'panel-request' && consentDocuments?.canLeave() === false) { showToast('กรุณาปิดพื้นที่เอกสารก่อนเปลี่ยนหน้า ร่างที่ยังไม่บันทึกยังอยู่', 'warning'); return Promise.resolve(false); }
   if (dailyLogWorkspace?.isBusy() || mentorModal?.classList.contains('open')) { showToast('กรุณาบันทึกหรือปิดฟอร์มที่กำลังใช้งานก่อนเปลี่ยนแท็บ', 'warning'); return Promise.resolve(false); }
   if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนเปลี่ยนหน้า', 'warning'); return Promise.resolve(false); }
@@ -2835,6 +2840,7 @@ const createAnotherCoopRequestBtn = document.getElementById("createAnotherCoopRe
 const coopRequestMessage = document.getElementById("coopRequestMessage");
 const coopRequestEmpty = document.getElementById("coopRequestEmpty");
 const coopRequestCurrent = document.getElementById("coopRequestCurrent");
+let currentDocumentTracking, detailDocumentTracking;
 const coopRequestHistory = document.getElementById("coopRequestHistory");
 const coopRequestHistoryBody = document.getElementById("coopRequestHistoryBody");
 const coopRequestHistoryEmpty = document.getElementById("coopRequestHistoryEmpty");
@@ -3012,6 +3018,10 @@ async function loadCoopClassAdvisor() {
 }
 
 document.getElementById('coopClassAdvisorRetry')?.addEventListener('click', loadCoopClassAdvisor);
+document.addEventListener('coop-advising:changed', () => {
+  if (!getStudentToken() || studentLogoutCompleted) return;
+  loadCoopClassAdvisor(); loadProjectAdvisorRequest();
+});
 
 async function loadCoopPrerequisiteCatalog() {
   ++coopPreviewSequence; clearTimeout(coopPreviewTimer); coopEligibilityResult = null;
@@ -3268,6 +3278,7 @@ function renderCoopStepper(container, request) {
 }
 
 function renderCoopRequests() {
+  currentDocumentTracking?.dispose(); currentDocumentTracking = null;
   const isBusy = coopRequestsLoading || coopRequestSubmitting || coopRequestCancelling;
   const history = [...coopRequests].sort((a, b) => {
     const submittedDifference = (Date.parse(b.submitted_at) || 0) - (Date.parse(a.submitted_at) || 0);
@@ -3310,6 +3321,10 @@ function renderCoopRequests() {
     setText(coopCurrentDeliveryMethods, getCoopDeliveryMethods(currentCoopRequest));
     renderCoopStepper(coopCurrentStepper, currentCoopRequest);
     document.getElementById('coopCurrentAcademic')?.replaceChildren(academicSummaryNode(document, currentCoopRequest.academic));
+    const trackingRoot = document.getElementById('coopCurrentDocuments'), trackingToken = getStudentToken();
+    if (trackingRoot) currentDocumentTracking = mountCoopDocumentStatus({ root: trackingRoot, request: currentCoopRequest,
+      content: getMyCoopDocumentContent, isLive: () => !!trackingToken && getStudentToken() === trackingToken,
+      onUnauthorized: handleStudentSessionChange, stepper: false });
     if (cancelCoopRequestBtn) {
       cancelCoopRequestBtn.hidden = !COOP_CANCELLABLE_STATUSES.has(currentCoopRequest.status);
       cancelCoopRequestBtn.disabled = isBusy;
@@ -3620,6 +3635,7 @@ function closeCoopRequestDetailModal() {
   coopRequestDetailId = null;
   coopRequestDetailSequence++;
   coopAcademicDetail?.dispose(); coopAcademicDetail = null;
+  detailDocumentTracking?.dispose(); detailDocumentTracking = null;
   coopRequestDetailModal?.classList.remove("open");
   coopRequestDetailModal?.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
@@ -3699,6 +3715,11 @@ function renderCoopRequestDetail(request) {
     coopDetailStatus.textContent = status.label;
   }
   renderCoopStepper(coopDetailStepper, request);
+  detailDocumentTracking?.dispose();
+  const trackingRoot = document.getElementById('coopDetailDocuments'), trackingToken = getStudentToken();
+  if (trackingRoot) detailDocumentTracking = mountCoopDocumentStatus({ root: trackingRoot, request,
+    revisions: request.document_revisions || [], content: getMyCoopDocumentContent,
+    isLive: () => !!trackingToken && getStudentToken() === trackingToken, onUnauthorized: handleStudentSessionChange, stepper: false });
 }
 
 function renderCoopAdvisorApproval(request) {
@@ -3794,6 +3815,7 @@ function renderCoopPrerequisiteSnapshot(snapshot) {
 
 async function openCoopRequestDetail(id) {
   if (!id || coopRequestDetailLoading || coopAcademicDetail?.busy) return;
+  detailDocumentTracking?.dispose(); detailDocumentTracking = null;
   if (!coopRequestDetailModal?.classList.contains('open')) coopRequestDetailModalReturnFocus = document.activeElement;
   coopDetailFocus.open();
   coopRequestDetailModal?.classList.add("open");

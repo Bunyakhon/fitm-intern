@@ -13,6 +13,8 @@ yarn-error.log*
 package-lock.json
 # Backend security updates require a reviewable, reproducible dependency lock.
 !/backend/package-lock.json
+# Selective reset receipts contain fingerprints only; runtime manifests stay in private storage.
+/backend/.selective-reset-private/
 
 # ===== Python (nlp-service) =====
 __pycache__/

@@ -31,7 +31,7 @@ function createTeacherDashboardService(m) {
           NULL::text company_name,NULL::text job_title,p.topic::text topic
         FROM coop_project_advisor_requests r JOIN students s ON s.id=r.student_id
           LEFT JOIN coop_projects p ON p.student_id=s.id
-        WHERE r.requested_advisor_teacher_id=$teacher AND r.status='pending'
+        WHERE r.requested_advisor_teacher_id=$teacher AND r.assignment_type='project_advisor' AND r.status='pending'
       ), tasks AS (SELECT * FROM coop UNION ALL SELECT * FROM advisor)
       SELECT (SELECT count(*)::int FROM coop) coop_pending,
         (SELECT count(*)::int FROM advisor) advisor_pending,

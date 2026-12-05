@@ -302,72 +302,8 @@
       </div>
     </div>
 
-    <!-- Chatbot -->
-    <div class="chatbot-container">
-      <button
-        class="chat-toggle-btn"
-        id="btnToggleChat"
-        type="button"
-        aria-label="เปิดแชทบอท"
-      >
-        <i class="fa-solid fa-comment-dots"></i>
-
-        <span class="notification-badge"></span>
-      </button>
-
-      <div class="chat-window hidden" id="chatWindow">
-        <div class="chat-header">
-          <div class="bot-info">
-            <div class="bot-avatar">
-              <i class="fa-solid fa-robot"></i>
-            </div>
-
-            <div>
-              <h3>CWIE-IT CoopConnect Chatbot</h3>
-
-              <span class="online-status">
-                ● ออนไลน์
-              </span>
-            </div>
-          </div>
-
-          <button
-            class="btn-close-chat"
-            id="btnCloseChat"
-            type="button"
-            aria-label="ปิดแชท"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div
-          class="chat-body"
-          id="chatBody"
-        ></div>
-
-        <div
-          class="chat-quick-replies"
-          id="quickReplies"
-        ></div>
-
-        <div class="chat-footer">
-          <input
-            type="text"
-            id="chatInput"
-            placeholder="สอบถามเกี่ยวกับสหกิจศึกษา..."
-          />
-
-          <button
-            id="btnSend"
-            type="button"
-            aria-label="ส่งข้อความ"
-          >
-            <i class="fa-solid fa-paper-plane"></i>
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- Shared FITM Coop Assistant -->
+    <div data-coop-assistant-role="guest"></div>
 
     <!-- Footer -->
     <footer class="footer">
