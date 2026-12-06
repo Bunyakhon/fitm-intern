@@ -41,13 +41,7 @@ function decisionPayload(body, decision) {
 }
 function teacherUpdate(body) {
   // H04 is a scoped directory editor, never an account-security endpoint.
-  object(body, ["first_name", "last_name", "major"]);
-  const values = {};
-  for (const [key, value] of Object.entries(body)) {
-    if (key === "major" && value === null) values.major = null;
-    else values[key] = text(value, key, 255);
-  }
-  return values;
+  return require('./staffTeachers.validator').teacherValues(body);
 }
 function teacherSelfProfile(body) {
   object(body, ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title']);

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # resume matching
     MATCHING_TOP_K: int = 5
     MATCHING_MIN_SCORE: float = 0.05  # คะแนน similarity ต่ำกว่านี้ถือว่าไม่ match
+    MATCHING_MODEL_PATH: Path = BASE_DIR / "data" / "models" / "matching" / "multilingual-e5-small"
 
     # chatbot
     CHATBOT_FAQ_FILE: Path = DATA_DIR / "processed" / "chatbot" / "faq_seed.json"

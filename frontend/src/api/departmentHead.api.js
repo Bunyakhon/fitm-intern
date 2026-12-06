@@ -27,10 +27,12 @@ export function getHeadTeachers({ q, major, majorState, status, page = 1, pageSi
   return teacherRequest(`/api/department-head/teachers?${query}`);
 }
 
-export function updateHeadTeacher(id, changes) {
-  const body = Object.fromEntries(['first_name', 'last_name', 'major']
+export const getHeadTeacher = id => teacherRequest(`/api/department-head/teachers/${encodeURIComponent(id)}`);
+
+export function updateHeadTeacher(id, changes, version) {
+  const body = Object.fromEntries(['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'major']
     .filter(key => Object.hasOwn(changes, key)).map(key => [key, changes[key]]));
-  return teacherRequest(`/api/department-head/teachers/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+  return teacherRequest(`/api/department-head/teachers/${encodeURIComponent(id)}`, { method: 'PATCH', body, version });
 }
 
 export function getHeadTeacherOptions() {

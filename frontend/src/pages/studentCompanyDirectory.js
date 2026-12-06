@@ -1,3 +1,4 @@
+import { jobCapacityNode } from './jobCapacityView.js';
 import { studentDirectoryUi } from './studentDirectoryUi.js';
 import { mountStaffTeacherActions } from './staffTeacherActions.js';
 import { createJobCard } from './studentJobRecommendations.js';
@@ -17,7 +18,7 @@ export function mountStudentCompanyDirectory({ document, request, getToken, canW
   const directory = node('section', undefined, 'coop-workspace s16-directory'); directory.id = 'studentCompanyDirectoryTab';
   browser.classList.add('s16-directory');
   const form = node('form', undefined, 'coop-workspace-filters'), q = field(form, 'q', 'ชื่อบริษัท / จังหวัด / ตำแหน่งงาน'), province = field(form, 'province', 'จังหวัด', [['', 'ทุกจังหวัด']]);
-  const category = field(form, 'category', 'หมวดหมู่งาน', [['', 'ทุกหมวดหมู่']]); populateJobCategorySelect(category, { includeLegacy: true });
+  const category = field(form, 'category', 'หมวดหมู่งาน', [['', 'ทุกหมวดหมู่']]); populateJobCategorySelect(category);
   // Both legacy hiring options used the same published-only backend predicate.
   const search = node('button', 'ค้นหา', 'teacher-button teacher-button--primary'); search.type = 'submit';
   const message = node('p'), list = node('div'), pages = node('div', undefined, 'coop-workspace-pager'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite');
@@ -39,7 +40,8 @@ export function mountStudentCompanyDirectory({ document, request, getToken, canW
     table(list, companyHeaders, rows.map((company, index) => {
       const name = node('div', undefined, 's16-company-name'); name.append(icon('building'), stack(company.name, null, company.development_data ? company.development_label : null));
       const recommendations = node('section', undefined, 's16-recommendations'); renderRecommendationSummary(recommendations, company.recommendations);
-      return [String((pagination.page - 1) * pagination.pageSize + index + 1), name, stack(company.province, company.district), String(company.published_job_count ?? 0), recommendations,
+      const hiring=node('div');hiring.append(node('span',`${company.published_job_count ?? 0} ประกาศ`),jobCapacityNode(document,company));
+      return [String((pagination.page - 1) * pagination.pageSize + index + 1), name, stack(company.province, company.district), hiring, recommendations,
         rowActions(`การดำเนินการ ${company.name}`, opener => [
           { label: 'ดูรายละเอียดสถานประกอบการ', icon: 'eye', run: () => openCompany(company, opener) },
           { label: 'ดูประกาศรับสมัครงาน', icon: 'briefcase', run: () => openCompany(company, opener, 'jobs') },
@@ -106,7 +108,7 @@ export function mountStudentCompanyDirectory({ document, request, getToken, canW
       const c = result.company, tabbar = node('div', undefined, 'coop-workspace-tabs student-company-tabs'), body = node('div'); let subSerial = 0;
       dialog.message.textContent = ''; dialog.body.append(node('h3', c.name), tabbar, body); dialog.footer.append(button('ปิด', () => dialog.close()));
       async function show(which, currentPage = 1) {
-        const sub = ++subSerial; body.replaceChildren(); for (const b of tabbar.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which));
+        const sub = ++subSerial; body.replaceChildren(); body.classList.toggle('student-job-card-list', which === 'jobs'); for (const b of tabbar.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === which));
         if (which === 'info') {
           grid(body, [['สถานประกอบการ', c.name], ['จังหวัด / อำเภอ', [c.district, c.province].filter(Boolean).join(' · ')], ['โทรศัพท์ที่เปิดเผยได้', c.contact?.phone], ['อีเมลที่เปิดเผยได้', c.contact?.email], ['ที่อยู่ที่เปิดเผยได้', c.contact?.office_address]]);
           if (c.contact?.source?.type === 'company_website') {
@@ -158,7 +160,7 @@ export function mountStudentCompanyDirectory({ document, request, getToken, canW
       if (!workModes.children.length) workModes.textContent = 'ไม่ระบุ';
       const status = node('div', undefined, 's16-job-status'); status.append(node('span', 'เผยแพร่แล้ว', 's16-status'));
       if (job.hiring_status === 'UNKNOWN / UNVERIFIED') status.append(node('small', 'ยังไม่ยืนยันการเปิดรับ'));
-      const reason = !canWrite() ? 'บัญชีนี้ยังไม่สามารถยื่นคำร้องสหกิจศึกษาได้' : !job.company?.id || job.selectable !== true ? 'ประกาศนี้ยังไม่พร้อมให้ยื่นคำร้อง' : '';
+      const reason = !canWrite() ? 'บัญชีนี้ยังไม่สามารถยื่นคำร้องสหกิจศึกษาได้' : job.capacity?.remaining===0 ? 'จำนวนรับเต็มแล้ว' : !job.company?.id || job.selectable !== true ? 'ประกาศนี้ยังไม่พร้อมให้ยื่นคำร้อง' : '';
       const more = rowActions(`การดำเนินการ ${job.title || 'ประกาศงาน'}`, opener => [
         { label: 'ดูรายละเอียดประกาศ', icon: 'eye', run: () => openJob(job, opener) },
         { label: 'ดูข้อมูลสถานประกอบการ', icon: 'briefcase', disabled: !job.company?.id, reason: !job.company?.id ? 'ยังไม่มีข้อมูลสถานประกอบการ' : '', run: () => openCompany(job.company, opener) },
@@ -167,7 +169,7 @@ export function mountStudentCompanyDirectory({ document, request, getToken, canW
           write.dataset.companyName = job.company?.name || ''; write.dataset.jobTitle = job.title || ''; onJobRequest(write);
         } },
       ]);
-      return [String((result.page - 1) * result.limit + index + 1), name, job.company?.province, jobCategoryLabel(job.category), job.quota == null ? 'ไม่ระบุ' : String(job.quota), job.compensation_text || 'ไม่ระบุ', workModes, status, more];
+      return [String((result.page - 1) * result.limit + index + 1), name, job.company?.province, jobCategoryLabel(job.category), jobCapacityNode(document,job), job.compensation_text || 'ไม่ระบุ', workModes, status, more];
     }), 'ประกาศรับสมัครงานทั้งหมด', 'jobs', state || { title: filtered ? 'ไม่พบประกาศตามตัวกรอง' : 'ยังไม่มีประกาศที่เปิดให้ค้นหา', description: filtered ? 'ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง' : 'รายการจะแสดงเมื่อมีประกาศเผยแพร่ตามสิทธิ์', name: 'search' });
   }
   function renderJobPages(root, result, onPage) {

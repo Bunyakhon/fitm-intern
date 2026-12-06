@@ -6,7 +6,7 @@ import '../styles/company_directory.css';
 // F05 presentation uses the existing table/field/modal primitives. A dedicated
 // table class prevents student-list nth-child widths and full-width buttons
 // from leaking into Staff and Super Admin company tables.
-const widths = { companies: [5, 28, 24, 15, 8, 14, 6], jobs: [5, 35, 22, 10, 20, 8], recommendations: [5, 28, 17, 20, 10, 14, 6], companyJobs: [40, 10, 22, 18, 10] };
+const widths = { companies: [5, 28, 24, 15, 8, 14, 6], jobs: [5, 31, 20, 19, 17, 8], recommendations: [5, 28, 17, 20, 10, 14, 6], companyJobs: [32, 24, 20, 16, 8] };
 export function companyDirectoryUi(document) {
   const ui = workspaceUi(document), { node } = ui;
   const icon = name => {
@@ -43,6 +43,7 @@ export function companyDirectoryUi(document) {
       const row = appendTeacherTableRow(document, body, cells);
       [...row.children].forEach((cell, index) => cell.dataset.label = headers[index]);
     }
+    if (table.querySelector('.job-capacity')) { scroll.tabIndex=0; scroll.setAttribute('role','region'); scroll.setAttribute('aria-label',caption); }
   }
   function state(root, { title, description, kind = 'empty', name = 'info', actions = [] }) {
     const card = node('section', undefined, 'f05-state'); card.dataset.state = kind;

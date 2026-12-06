@@ -10,15 +10,15 @@ const {
   NlpMatchingResponseError,
   requestJobMatches,
 } = require("../services/nlpMatching.client");
-const { isUsableResumeText } = require("../services/resumeText.service");
+const { isUsableResumeText, extractResumeText } = require("../services/resumeText.service");
 const { publishedJobWhere } = require("../services/jobEligibility");
 const { Op } = require("sequelize");
 const { jobDisplayInformation, companyVisibilityWhere } = require("../services/internthDevelopmentData");
 const { jobSearchConditions } = require("../services/jobSearchFilters");
 const { matchingSource, readMatchingStudent } = require("../services/jobMatchingProfile.service");
-const { describeAnalysis, explainJob } = require("../services/jobMatchingExplanation.service");
+const { describeAnalysis, explainJob, validateHybridAnalysis, validateHybridMatch } = require("../services/jobMatchingExplanation.service");
 
-const SCHEMA_VERSION = "job-matching.v1";
+const SCHEMA_VERSION = "job-matching.v2";
 const TOP_K = 10;
 const MIN_SCORE = 0.05;
 
@@ -35,6 +35,11 @@ function cleanCandidatePart(value) {
     : "";
 }
 
+// Preserve section boundaries for privacy-aware NLP parsing; never flatten a CV.
+function resumeCandidatePart(value) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').replace(/\r\n?/g, '\n').trim().slice(0, 20_000) : '';
+}
+
 function createCandidateSources(student, resumeText = "") {
   const saved = matchingSource(student);
   // The engine accepts text, not proficiency weights. Include saved skill names
@@ -42,7 +47,7 @@ function createCandidateSources(student, resumeText = "") {
   const computerNames = [...new Set(saved.computer_skills.map((skill) => cleanCandidatePart(skill.skill_name)))];
   return {
     profile: normalizedText(...computerNames, cleanCandidatePart(saved.related_skills)).slice(0, 20_000),
-    resume: cleanCandidatePart(resumeText).slice(0, 20_000),
+    resume: resumeCandidatePart(resumeText),
   };
 }
 
@@ -51,23 +56,45 @@ function createCandidateText(student, resumeText = "") {
   return [profile, resume].filter(Boolean).join(" ");
 }
 
-async function readStudentResumeState(studentId, StudentFileModel) {
+async function readStudentResumeState(studentId, StudentFileModel, { recoverLayout = true } = {}) {
   if (!StudentFileModel) return { text: "", status: "missing" };
   const file = await StudentFileModel.findOne({
     where: { student_id: studentId, file_type: "resume" },
-    attributes: ["extracted_text", "extraction_status"],
+    attributes: ["id", "storage_path", "updatedAt", "extracted_text", "extraction_status"],
     order: [["updatedAt", "DESC"], ["id", "DESC"]],
   });
   if (!file) return { text: "", status: "missing" };
+  const revision=require('node:crypto').createHash('sha256').update(JSON.stringify([file.id,file.storage_path,file.updatedAt,file.extraction_status])).digest('hex');
 
   try {
     const resume = typeof file.get === "function" ? file.get({ plain: true }) : file;
-    if (resume.extraction_status !== "ready") return { text: "", status: ["pending", "failed"].includes(resume.extraction_status) ? resume.extraction_status : "invalid" };
-    const extractedText = cleanCandidatePart(resume.extracted_text);
-    return isUsableResumeText(extractedText) ? { text: extractedText, status: "ready" } : { text: "", status: "invalid" };
+    const builderSource = require('../services/resumeBuilderSource.service');
+    const chosen = await builderSource.active(require('../models'), studentId);
+    if (chosen && chosen.selected_file_id === resume.id && chosen.selected_storage_path === resume.storage_path) {
+      return { text: builderSource.text(chosen.selected_data.resume_data), revision, layout: 'builder_structured', status: 'ready',
+        structured: builderSource.structured(chosen.selected_data.resume_data), origin: { kind: 'builder', id: chosen.id, revision: chosen.selected_version } };
+    }
+    if (resume.extraction_status !== "ready") return { text: "", revision, status: ["pending", "failed"].includes(resume.extraction_status) ? resume.extraction_status : "invalid" };
+    let extractedText = resumeCandidatePart(resume.extracted_text);
+    let layout = extractedText.includes('\n') ? 'section_lines' : 'legacy_flat_text';
+    if (recoverLayout && layout === 'legacy_flat_text' && isUsableResumeText(extractedText)) {
+      // Recover legacy flattened text from the owner's existing private PDF, read-only.
+      // Do not mutate its metadata/version or revive a deleted/replaced Resume.
+      try {
+        const absolute = await require('../services/studentResume.service').ownedPath(studentId, resume.storage_path);
+        const stat = await require('node:fs/promises').stat(absolute);
+        if (stat.size <= 10 * 1024 * 1024) {
+          const bytes = await require('node:fs/promises').readFile(absolute);
+          let recovered = await extractResumeText(bytes, { preserveLines: true });
+          if (!isUsableResumeText(recovered)) recovered = await require('../services/resumeOcr.client').extractResumeWithOcr(bytes);
+          if (isUsableResumeText(recovered) && recovered.includes('\n')) { extractedText = resumeCandidatePart(recovered); layout = 'recovered_private_pdf'; }
+        }
+      } catch { /* Conservative parser will ignore unclassified legacy text; no unsafe whole-CV fallback. */ }
+    }
+    return isUsableResumeText(extractedText) ? { text: extractedText, revision, layout, status: "ready" } : { text: "", revision, layout, status: "invalid" };
   } catch {
     console.warn("Resume text is unavailable for matching");
-    return { text: "", status: "invalid" };
+    return { text: "", revision, status: "invalid" };
   }
 }
 
@@ -84,7 +111,8 @@ function normalizeJobs(jobPostings) {
     const job = toPlainJob(jobPosting);
     return {
       job_posting_id: job.id,
-      text: normalizedText(job.title, job.category, job.description),
+      title: job.title,
+      description: (job.description || '').slice(0, 20_000),
     };
   });
 }
@@ -99,6 +127,7 @@ function validateNlpResponse(response, jobIds) {
     throw new NlpMatchingResponseError();
   }
 
+  validateHybridAnalysis(response.analysis);
   const seenIds = new Set();
   let previousMatch;
 
@@ -128,6 +157,7 @@ function validateNlpResponse(response, jobIds) {
       throw new NlpMatchingResponseError();
     }
 
+    validateHybridMatch(match, response.analysis);
     seenIds.add(match.job_posting_id);
     previousMatch = match;
   });
@@ -149,10 +179,12 @@ function enrichMatches(matches, jobPostings, database = JobPosting.sequelize) {
       job_posting_id: match.job_posting_id,
       score: match.score,
       rank: match.rank,
+      ...(match.breakdown ? { score_breakdown: match.breakdown, matched_skills: match.matched_skills, unmatched_skills: match.unmatched_skills } : {}),
       title: job.title,
       description: job.description,
       category: job.category,
       quota: job.quota,
+      capacity: job.capacity,
       compensation_text: job.compensation_text,
       work_days_per_week: job.work_days_per_week,
       company: {
@@ -161,7 +193,7 @@ function enrichMatches(matches, jobPostings, database = JobPosting.sequelize) {
         province: job.company?.province || null,
       },
       ...jobDisplayInformation(job, database),
-      selectable: true,
+      selectable: !!job.capacity && job.capacity.remaining > 0,
       workModes: (job.workModes || []).map((workMode) => ({
         mode: workMode.mode,
       })),
@@ -207,7 +239,6 @@ function createJobMatchingHandler(dependencies = {}) {
         ? { text: "", status: "not_requested" }
         : await readStudentResumeState(req.user.id, StudentFileModel);
       const { profile: profileText, resume } = createCandidateSources(student, resumeState.text);
-      let candidate;
 
       if (source === "skills") {
         if (!profileText) {
@@ -216,7 +247,6 @@ function createJobMatchingHandler(dependencies = {}) {
             code: "MATCH_PROFILE_TEXT_REQUIRED",
           });
         }
-        candidate = { text: profileText };
       } else if (source === "resume") {
         if (!resume) {
           return res.status(422).json({
@@ -225,7 +255,6 @@ function createJobMatchingHandler(dependencies = {}) {
             resume_status: resumeState.status,
           });
         }
-        candidate = { text: resume };
       } else {
         const candidateText = profileText || resume;
         if (!candidateText) {
@@ -235,10 +264,13 @@ function createJobMatchingHandler(dependencies = {}) {
             resume_status: resumeState.status,
           });
         }
-        candidate = profileText && resume
-          ? { text: profileText, resume_text: resume }
-          : { text: candidateText };
       }
+
+      const candidate = { mode: source || 'combined',
+        profile_text: source === 'resume' ? '' : profileText,
+        profile_skills: source === 'resume' ? [] : savedSource.computer_skills.map(skill => skill.skill_name),
+        resume_text: source === 'skills' ? '' : resume, resume_status: resumeState.status, resume_layout: resumeState.layout || 'not_used',
+        ...(resumeState.structured ? { resume_structured: resumeState.structured } : {}) };
 
       const jobQuery = {
         attributes: [
@@ -266,12 +298,8 @@ function createJobMatchingHandler(dependencies = {}) {
           },
         ],
       };
-      const jobPostings = await JobPostingModel.findAll({ ...jobQuery, where: publishedJobWhere(new Date(), JobPostingModel.sequelize) });
-      const usesProfile = source !== "resume" && Boolean(profileText);
-      const analysis = describeAnalysis({ savedSource, candidate, usesProfile,
-        mode: candidate.resume_text ? "combined" : usesProfile ? "skills" : "resume",
-        requestedMode: source || "combined", resumeStatus: resumeState.status,
-        topK: TOP_K, minScore: MIN_SCORE, jobCount: jobPostings.length });
+      const jobPostings = await require('../services/jobCapacity.service').attachCapacity(require('../models'), await JobPostingModel.findAll({ ...jobQuery, where: publishedJobWhere(new Date(), JobPostingModel.sequelize) }));
+      let analysis = describeAnalysis({ candidate, topK: TOP_K, minScore: MIN_SCORE, jobCount: jobPostings.length });
       // Retain the response key for compatibility; browsing has its own endpoint.
       const developmentPayload = { development_listings: [] };
 
@@ -285,15 +313,21 @@ function createJobMatchingHandler(dependencies = {}) {
         jobs: normalizeJobs(jobPostings),
         options: { top_k: TOP_K, min_score: MIN_SCORE },
       });
+      // Deletion/replacement/extraction during NLP must not return stale Resume evidence.
+      if(source!=='skills' && (await readStudentResumeState(req.user.id,StudentFileModel,{recoverLayout:false})).revision!==resumeState.revision){
+        return res.status(409).json({code:'MATCH_SOURCE_CHANGED',message:'Resume เปลี่ยนระหว่างวิเคราะห์ กรุณาเลือกโหมดและวิเคราะห์ใหม่'});
+      }
       const matches = validateNlpResponse(
         response,
         new Set(jobPostings.map((jobPosting) => toPlainJob(jobPosting).id)),
       );
 
-      const jobsById = new Map(jobPostings.map((job) => [toPlainJob(job).id, toPlainJob(job)]));
-      const jobTexts = new Map(normalizeJobs(jobPostings).map((job) => [job.job_posting_id, job.text]));
-      const explainedMatches = enrichMatches(matches, jobPostings, JobPostingModel.sequelize).map((match) => ({ ...match,
-        explanation: explainJob(jobsById.get(match.job_posting_id), analysis, { jobText: jobTexts.get(match.job_posting_id) }),
+      analysis = response.analysis;
+      if (resumeState.origin) analysis.resume_origin = resumeState.origin;
+      if (analysis.candidate_job_count !== jobPostings.length || analysis.top_k !== TOP_K || analysis.min_score !== MIN_SCORE || analysis.requested_mode !== candidate.mode
+        || (candidate.mode !== 'combined' && analysis.mode !== candidate.mode)) throw new NlpMatchingResponseError();
+      const explainedMatches = enrichMatches(matches, jobPostings, JobPostingModel.sequelize).map(match => ({ ...match,
+        explanation: explainJob(match, analysis),
       }));
       return res.status(200).json({ matches: explainedMatches, ...developmentPayload, ...sourcePayload, matching_analysis: analysis });
     } catch (error) {
@@ -330,7 +364,8 @@ async function listPublishedJobs(req, res) {
       { model: JobPostingWorkMode, as: "workModes", attributes: ["mode"], separate: true }],
       order: [["published_at", "DESC"], ["id", "ASC"]], limit, offset: (page - 1) * limit,
     });
-    const jobs = enrichMatches(result.rows.map((job) => ({ job_posting_id: job.id })), result.rows);
+    const rows = await require('../services/jobCapacity.service').attachCapacity(require('../models'), result.rows);
+    const jobs = enrichMatches(rows.map(job => ({ job_posting_id: job.id })), rows);
     return res.json({ jobs, page, limit, total: result.count });
   } catch (error) {
     if (error.code === "JOB_FILTER_INVALID" || error.status === 400) return res.status(400).json({ message: error.message, code: 'JOB_FILTER_INVALID' });

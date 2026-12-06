@@ -18,7 +18,7 @@ const SPECIALIZATIONS = {
   software_testing: ["software testing", "software tester", "quality assurance", "qa", "ทดสอบซอฟต์แวร์"],
   mobile: ["mobile", "android", "ios", "flutter", "react native", "แอปพลิเคชันมือถือ"],
   ui_ux: ["ui/ux", "ui", "ux", "digital design", "graphic", "motion", "ออกแบบดิจิทัล"],
-  other: [], // This option means the stored broad category, not inferred leftovers.
+  other: [], // Exact IT Other plus the historical category; never inferred leftovers.
 };
 const CATEGORIES = READABLE_JOB_CATEGORIES;
 const normalizeProvince = value => {
@@ -39,7 +39,7 @@ function jobSearchConditions(query = {}) {
   const conditions = [], pattern = value => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
   if (q) conditions.push({ [Op.or]: [{ title: { [Op.iLike]: pattern(q) } }, { description: { [Op.iLike]: pattern(q) } }, { "$company.name$": { [Op.iLike]: pattern(q) } }] });
   if (category) conditions.push({ category });
-  if (specialization === "other") conditions.push({ category: "other" });
+  if (specialization === "other") conditions.push({ category: { [Op.in]: ['IT Other', 'other'] } });
   else if (specialization) conditions.push({ [Op.or]: ["title", "description"].map(field => ({ [field]: { [Op.iRegexp]: specializationPattern(specialization) } })) });
   if (province) {
     const names = province === "กรุงเทพมหานคร" ? [province, "กรุงเทพ", "กรุงเทพฯ", "กทม", "กทม."] : [province];

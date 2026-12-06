@@ -118,6 +118,7 @@ function createRoleWorkflowRouter(role, registry = models) {
     router.get('/teachers/summary', controller.teacherSummary);
     router.get("/teachers", controller.listTeachers);
     router.get('/teachers/:id/profile-image', require('./teacherProfileImage.routes').createHeadTeacherProfileImageHandler(registry));
+    router.get('/teachers/:id', controller.headTeacherDetail);
     router.patch("/teachers/:id", controller.updateTeacher);
     router.patch("/students/:id/coop-advisor", controller.assignProjectAdvisor);
   }

@@ -14,14 +14,19 @@ function isUsableResumeText(value) {
   return text.length >= 80 && meaningful >= 60;
 }
 
-async function extractResumeText(source) {
+function normalizeResumeSections(value) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : '';
+}
+
+async function extractResumeText(source, { preserveLines = false } = {}) {
   let parser;
   try {
     parser = Buffer.isBuffer(source)
       ? new PDFParse({ data: source })
       : new PDFParse({ url: source });
     const result = await parser.getText();
-    return normalizeExtractedText(result?.text);
+    return (preserveLines ? normalizeResumeSections : normalizeExtractedText)(result?.text);
   } catch {
     return "";
   } finally {
@@ -33,4 +38,4 @@ async function extractResumeText(source) {
   }
 }
 
-module.exports = { extractResumeText, normalizeExtractedText, isUsableResumeText };
+module.exports = { extractResumeText, normalizeExtractedText, normalizeResumeSections, isUsableResumeText };

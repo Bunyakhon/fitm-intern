@@ -3,8 +3,8 @@ module.exports = {
   "checks": {
     "f05_mutation_audits": {
       "f05_audit_actor_check": "num_nonnulls(department_staff_id, super_admin_id) = 1",
-      "f05_audit_action_check": "action = ANY (ARRAY['COMPANY_DELETE'::text, 'JOB_POSTING_DELETE'::text, 'JOB_POSTING_WITHDRAW'::text])",
-      "f05_audit_target_check": "(action = 'COMPANY_DELETE'::text AND target_type = 'company'::text) OR (action = ANY (ARRAY['JOB_POSTING_DELETE'::text, 'JOB_POSTING_WITHDRAW'::text]) AND target_type = 'job_posting'::text)",
+      "f05_audit_action_check": "action = ANY (ARRAY['COMPANY_CREATE'::text, 'COMPANY_UPDATE'::text, 'COMPANY_DELETE'::text, 'JOB_POSTING_CREATE'::text, 'JOB_POSTING_UPDATE'::text, 'JOB_POSTING_PUBLISH'::text, 'JOB_POSTING_DELETE'::text, 'JOB_POSTING_WITHDRAW'::text])",
+      "f05_audit_target_check": "(action = ANY (ARRAY['COMPANY_CREATE'::text, 'COMPANY_UPDATE'::text, 'COMPANY_DELETE'::text]) AND target_type = 'company'::text) OR (action = ANY (ARRAY['JOB_POSTING_CREATE'::text, 'JOB_POSTING_UPDATE'::text, 'JOB_POSTING_PUBLISH'::text, 'JOB_POSTING_DELETE'::text, 'JOB_POSTING_WITHDRAW'::text]) AND target_type = 'job_posting'::text)",
       "f05_audit_text_check": "char_length(btrim(resource_name)) > 0 AND char_length(resource_name) <= 255 AND char_length(btrim(reason)) > 0 AND char_length(reason) <= 2000",
       "f05_audit_snapshot_check": "jsonb_typeof(before_snapshot) = 'object'::text AND jsonb_typeof(after_snapshot) = 'object'::text"
     },

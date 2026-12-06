@@ -9,6 +9,7 @@ const {
   uploadProfileImage,
   getProfileImage,
   uploadResume,
+  getResume, deleteResume, previewResume, downloadResume,
 } = require("../controllers/studentProfile.controller");
 
 const {
@@ -20,6 +21,10 @@ const {
 } = require("../middlewares/upload.middleware");
 
 const router = express.Router();
+router.get('/resume',authenticateToken,getResume);
+router.get('/resume/preview',authenticateToken,previewResume);
+router.get('/resume/download',authenticateToken,downloadResume);
+router.delete('/resume',authenticateToken,deleteResume);
 const aggregate = require("../controllers/studentProfileAggregate.controller");
 const { createSingleFileUpload } = require("../middlewares/upload.middleware");
 const { DOCUMENT_MIME } = require("../services/studentProfileFiles.service");

@@ -42,7 +42,7 @@ export function mountCoopSearch({ root, request, getToken, onUnauthorized = () =
   const dialog = ui.modal(root);
   if (teacher) dialog.panel.classList.add('teacher-t03-dialog');
   let listView;
-  const toolbar = mountTeacherSearchToolbar({ document, anchor, status, includeProvince: teacher, placeholder: 'ชื่อ / รหัสนักศึกษา / บริษัท / ตำแหน่ง / จังหวัด', onApply: () => { page = 1; load(); }, pageSize: () => listView?.pageSize || 10 });
+  const toolbar = mountTeacherSearchToolbar({ document, anchor, status, includeProvince: teacher, includeJobCategory: true, placeholder: 'ชื่อ / รหัสนักศึกษา / บริษัท / ตำแหน่ง / จังหวัด', onApply: () => { page = 1; load(); }, pageSize: () => listView?.pageSize || 10 });
   listView = mountTeacherListView({ document, summary: toolbar.summary, menu: `coop-search`, label: 'ผลการค้นหาสหกิจศึกษา', onChange: draw,
     defaultView: teacher ? 'table' : 'card', onSort: () => { page = 1; load(); }, onPageSize: () => { page = 1; load(); } });
   if (teacher) {

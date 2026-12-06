@@ -1,3 +1,6 @@
+import { mountResumeBuilder } from './resumeBuilder.js';
+import { mountStudentResume } from './studentResume.js';
+import { jobCapacityNode } from './jobCapacityView.js';
 import { revealNavigationItem } from "../ui/navigationScroll.js";
 import { mountCoopDocumentStatus } from './coopDocumentStatus.js';
 import { getMyCoopDocumentContent } from '../api/coopRequest.api.js';
@@ -26,14 +29,12 @@ import { getMyJobMatches, getMyJobMatchingSource, getPublishedJobs } from "../ap
 import { createJobCard, renderMatchingAnalysis } from "./studentJobRecommendations.js";
 import { mountStudentCompanyDirectory } from './studentCompanyDirectory.js';
 import { mountStudentPlacementWorkspace } from './studentPlacementWorkspaces.js';
-import { canLeaveCoopAdvising } from './coopAdvisingWorkspace.js';
 import { mountStudentPlacementTabs } from './studentPlacementTabs.js';
 import { studentPlacementRequest } from '../api/studentPlacement.api.js';
 import { addressOptions } from "./studentProfileAddress.js";
 import {
   getMyStudentProfile,
   getStudentProfileImage,
-  uploadStudentResume,
   updateMyStudentProfile,
   updateStudentInfo,
   uploadStudentProfileImage,
@@ -78,6 +79,7 @@ const placementWorkspaces = {
   'panel-work-location': mountStudentPlacementWorkspace({ root: document.getElementById('panel-work-location'), kind: 'work-location', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized, onOpenRequest: () => navigateDashboardPanel('panel-request') }),
   'panel-company-recommendation': mountStudentPlacementWorkspace({ root: document.getElementById('panel-company-recommendation'), kind: 'company-recommendation', request: studentPlacementRequest, getToken: getStudentToken, onUnauthorized: placementUnauthorized, onOpenRequest: () => navigateDashboardPanel('panel-request') }),
 };
+const resumeBuilder = mountResumeBuilder({ root: document.getElementById('resumeBuilder'), getToken: getStudentToken, onUnauthorized: placementUnauthorized });
 const placementTabs = mountStudentPlacementTabs({ document, onNavigate: id => navigateDashboardPanel(id) });
 mountStudentSidebar({ document });
 const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request: studentPlacementRequest, getToken: getStudentToken,
@@ -85,8 +87,8 @@ const studentCompanyWorkspace = mountStudentCompanyDirectory({ document, request
   onBrowse: company => { if (company !== undefined) jobBrowserCompanyId = company?.id || null; resetJobBrowser(); return loadJobBrowser(1); },
   onJobRequest: button => handleJobRequestClick({ target: button }, { fallbackFocus: document.querySelector('#panel-job-matching h2') }),
 });
-function hasUnsavedPlacementWork() { return Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()) || dailyLogWorkspace?.hasChanges() || mentorModal?.classList.contains('open'); }
-function clearPlacementWorkspaces() { currentDocumentTracking?.dispose(); detailDocumentTracking?.dispose(); currentDocumentTracking = null; detailDocumentTracking = null; studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); resetResumeSelection(); }
+function hasUnsavedPlacementWork() { return resumeBuilder.hasChanges() || Object.values(placementWorkspaces).some(workspace => workspace.hasChanges()) || dailyLogWorkspace?.hasChanges() || mentorModal?.classList.contains('open'); }
+function clearPlacementWorkspaces() { resumeBuilder.reset(); currentDocumentTracking?.dispose(); detailDocumentTracking?.dispose(); currentDocumentTracking = null; detailDocumentTracking = null; studentCompanyWorkspace.reset(); dailyLogWorkspace?.reset(); Object.values(placementWorkspaces).forEach(workspace => workspace.reset()); evaluationTabVisited = false; jobBrowserCompanyId = null; invalidateJobMatchingSource(); resetJobBrowser(); resetResumeSelection(); }
 
 // ==============================
 // Elements
@@ -1979,7 +1981,7 @@ function completeStudentLogout(expectedToken) {
 function logout(event) {
   event?.preventDefault();
   if (studentLogoutInProgress || studentLogoutCompleted || studentLogoutConfirmationOpen) return;
-  if (consentDocuments?.isBusy() || dailyLogWorkspace?.isBusy() || Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
+  if (resumeBuilder.isBusy() || consentDocuments?.isBusy() || dailyLogWorkspace?.isBusy() || Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนออกจากระบบ', 'warning'); return; }
   const expectedToken = getStudentToken();
   if (hasUnsavedStudentProfile() || hasUnsavedProjectWork() || hasUnsavedPlacementWork() || consentDocuments?.hasChanges()) {
     studentLogoutConfirmationOpen = true;
@@ -2097,9 +2099,17 @@ async function loadStudentConsentDocuments() {
     if (getStudentToken() === session) await consentDocuments?.load();
   } catch { const root = document.getElementById('studentConsentDocuments'); if (root) root.textContent = 'เปิดเอกสารประกอบไม่สำเร็จ กรุณาลองเปิดเมนูคำร้องอีกครั้ง'; }
 }
-function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false } = {}) {
-  if (!canLeaveCoopAdvising(document.getElementById('panel-advisors'))) { showToast('กรุณาบันทึกหรือปิดหน้าต่างจัดการที่ปรึกษาก่อนเปลี่ยนเมนู ร่างที่ยังไม่บันทึกยังอยู่', 'info'); return Promise.resolve(false); }
+function activateDashboardPanel(targetId, { recordHistory = true, preserveEvaluation = false, resumeAction, allowResumeDraft = false } = {}) {
   if (targetId !== 'panel-request' && consentDocuments?.canLeave() === false) { showToast('กรุณาปิดพื้นที่เอกสารก่อนเปลี่ยนหน้า ร่างที่ยังไม่บันทึกยังอยู่', 'warning'); return Promise.resolve(false); }
+  if (resumeBuilder.isBusy()) { showToast('กรุณารอการบันทึก Resume ก่อนเปลี่ยนเมนู', 'warning'); return Promise.resolve(false); }
+  const leavingResumeBuilder = targetId !== 'panel-resume-builder' && document.getElementById('panel-resume-builder')?.classList.contains('active');
+  if (leavingResumeBuilder && resumeBuilder.hasChanges() && !allowResumeDraft) {
+    const opener = document.activeElement;
+    showConfirmModal({ title: 'ออกจาก Resume ที่ยังไม่บันทึก?', message: 'ร่างยังอยู่เมื่อกลับมาใน Builder แต่จะหายเมื่อรีเฟรชหรือออกจากระบบ กรุณาบันทึกก่อนปิดหน้า', confirmLabel: 'ออกและเก็บร่างไว้',
+      returnFocus: () => document.getElementById('panel-resume-builder')?.classList.contains('active') ? opener : targetId === 'panel-job-matching' ? document.querySelector('#resumeWorkspace h3') : document.querySelector('.sidebar-item.active'),
+      onConfirm: () => activateDashboardPanel(targetId, { recordHistory, preserveEvaluation, resumeAction, allowResumeDraft: true }) });
+    return Promise.resolve(false);
+  }
   if (dailyLogWorkspace?.isBusy() || mentorModal?.classList.contains('open')) { showToast('กรุณาบันทึกหรือปิดฟอร์มที่กำลังใช้งานก่อนเปลี่ยนแท็บ', 'warning'); return Promise.resolve(false); }
   if (Object.values(placementWorkspaces).some(workspace => workspace.isSaving())) { showToast('กรุณารอให้บันทึกข้อมูลเสร็จก่อนเปลี่ยนหน้า', 'warning'); return Promise.resolve(false); }
   if (targetId !== 'panel-job-matching' && !studentCompanyWorkspace.canLeave()) return Promise.resolve(false);
@@ -2110,8 +2120,9 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
   if (!canOpenStudentPanel(currentStudent, targetId)) return Promise.resolve(false);
   const samePanel = document.getElementById(targetId)?.classList.contains('active');
   placementTabs.select(requestedId);
-  sidebarItems.forEach((item) => item.classList.toggle("active", item.dataset.target === targetId));
-  revealNavigationItem(document.querySelector('.sidebar-menu'), [...sidebarItems].find(item => item.dataset.target === targetId));
+  const navigationId = targetId === 'panel-resume-builder' ? 'panel-job-matching' : targetId;
+  sidebarItems.forEach((item) => item.classList.toggle("active", item.dataset.target === navigationId));
+  revealNavigationItem(document.querySelector('.sidebar-menu'), [...sidebarItems].find(item => item.dataset.target === navigationId));
   contentPanels.forEach((panel) => panel.classList.toggle("active", panel.id === targetId));
   dashboardRoute = requestedId;
   const routeUrl = window.location.pathname + window.location.search + `#${requestedId}`;
@@ -2133,12 +2144,16 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
   if (requestedId === 'panel-daily') return dailyLogWorkspace?.load();
   if (targetId === "panel-request") { loadStudentConsentDocuments(); return loadCoopRequests(); }
   if (targetId === "panel-coop") loadStudentCoopProjectSections();
-  if (targetId === "panel-job-matching") refreshJobMatchingSource();
+  if (targetId === 'panel-resume-builder') { resumeWorkspace?.setMode('builder'); resumeBuilder.load({ create: resumeAction === 'new' }); }
+  if (targetId === "panel-job-matching") { refreshJobMatchingSource(); resumeWorkspace?.load(); }
   if (targetId === "panel-google-account") studentGoogleAccount?.load();
   if (['panel-profile', 'panel-google-account'].includes(targetId) && profilePanel.dataset.loadState !== 'loading'
     && !hasUnsavedStudentProfile() && !isStudentInfoSaving && !isStudentProfileSaving && !isProfileImageUploading
     && !profileWorkspace?.busy && !profilePdfImport?.busy) loadStudentProfile();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (targetId === 'panel-job-matching' && leavingResumeBuilder) {
+    document.querySelector('#resumeWorkspace h3')?.focus({ preventScroll: true });
+    document.getElementById('resumeWorkspace')?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } else window.scrollTo({ top: 0, behavior: "smooth" });
   return Promise.resolve(true);
 }
 
@@ -2232,6 +2247,10 @@ const jobMatchingEmpty = document.getElementById("jobMatchingEmpty");
 const jobMatchingResultSource = document.getElementById("jobMatchingResultSource");
 const jobMatchingAnalysis = document.getElementById("jobMatchingAnalysis");
 const jobMatchingRetry = document.getElementById("jobMatchingRetry");
+let resumeWorkspace = null;
+let resumeState = { loaded: false, busy: false, ready: false, status: "unknown" };
+let jobMatchingRequestSequence = 0, jobMatchingAbort = null, requestedMatchingSource = null;
+let resumeChangeSequence = 0, resumeSkillsFallback = false;
 let isJobMatchingLoading = false;
 let lastMatchingSource = null;
 let savedJobMatchingSource = null;
@@ -2337,18 +2356,32 @@ function renderJobMatchingSource() {
       if (!skills.length && !related) target.textContent = "ยังไม่ได้ระบุ";
     }
   }
-  if (jobMatchingSkillsBtn) jobMatchingSkillsBtn.disabled = isJobMatchingLoading || jobMatchingSourceState !== "ready";
-  [[jobMatchingSkillsBtn, "fa-wand-magic-sparkles"], [jobMatchingResumeBtn, "fa-file-lines"], [jobMatchingCombinedBtn, "fa-layer-group"]].forEach(([button, iconName]) => {
-    if (!button) return;
-    const label = button.textContent;
-    const icon = document.createElement("i");
-    icon.className = `fa-solid ${button.classList.contains("is-loading") ? "fa-spinner fa-spin" : iconName}`;
-    icon.setAttribute("aria-hidden", "true");
-    button.replaceChildren(icon, document.createTextNode(` ${label.trim()}`));
-  });
+  const modeButtons = [[jobMatchingSkillsBtn, "skills", "ทักษะ Profile", "fa-wand-magic-sparkles"], [jobMatchingResumeBtn, "resume", "Resume", "fa-file-lines"], [jobMatchingCombinedBtn, "combined", "ทักษะ + Resume", "fa-layer-group"]];
+  for (const [button, mode, label, iconName] of modeButtons) {
+    if (!button) continue;
+    const pending = isJobMatchingLoading && requestedMatchingSource === mode;
+    button.disabled = resumeState.busy || pending || (mode === 'resume' ? !resumeState.ready : mode === 'skills' ? jobMatchingSourceState !== 'ready' : jobMatchingSourceState !== 'ready' && !resumeState.ready);
+    button.setAttribute('aria-pressed', String(lastMatchingSource === mode));
+    button.setAttribute('aria-busy', String(pending));
+    const icon = document.createElement('i'); icon.className = `fa-solid ${pending ? 'fa-spinner fa-spin' : iconName}`; icon.setAttribute('aria-hidden', 'true');
+    button.replaceChildren(icon, document.createTextNode(` ${label}`));
+  }
+  const availability = document.getElementById('jobMatchingAvailability');
+  if (availability) availability.textContent = resumeState.busy ? 'กำลังจัดการ Resume กรุณารอ…' : !resumeState.loaded ? 'ยังตรวจข้อมูล Resume ไม่สำเร็จ กรุณาโหลดข้อมูล Resume ด้านล่าง'
+    : resumeState.ready ? 'Resume พร้อมใช้ · โหมดที่เลือกจะตรงกับแหล่งข้อมูลในผลวิเคราะห์จริง'
+      : `${resumeState.status === 'missing' ? 'ยังไม่มี Resume' : resumeState.status === 'pending' ? 'กำลังอ่านข้อความ Resume' : 'Resume ยังไม่พร้อมใช้วิเคราะห์'} · ปิดโหมด Resume ชั่วคราว โหมดผสมจะใช้ทักษะ 100% เมื่อมีทักษะที่บันทึกไว้`;
+
 }
 
 function invalidateJobMatchingSource() {
+  ++jobMatchingRequestSequence;
+  jobMatchingAbort?.abort(); jobMatchingAbort = null;
+  isJobMatchingLoading = false; requestedMatchingSource = null;
+  stopJobMatchingProgress();
+  if (jobMatchingLoading) jobMatchingLoading.hidden = true;
+  jobMatchingResults?.setAttribute('aria-busy', 'false');
+  if (jobMatchingRetry) jobMatchingRetry.hidden = true;
+  jobMatchingRetrySource = 'skills';
   jobMatchingSourceVersion++;
   jobMatchingSourceSequence++;
   savedJobMatchingSource = null;
@@ -2403,10 +2436,25 @@ function renderJobMatches(matches) {
   const cards = matches.map((match) => createJobCard(match, { recommendation: true, canWrite: canUseCoopFeatures(currentStudent), onCompanyDetails: studentCompanyWorkspace.openCompany }));
   jobMatchingResults.replaceChildren(...cards);
 }
+async function refreshShownJobCapacity() {
+  const token = getStudentToken();
+  await Promise.allSettled([...(jobMatchingResults?.querySelectorAll('button[data-job-posting-id]') || [])].map(async button => {
+    try {
+      const result = await getPublishedJobPostingForCoopRequest(button.dataset.jobPostingId);
+      if (token !== getStudentToken() || !button.isConnected) return;
+      const job = result.data;
+      button.closest('article')?.querySelector('.job-capacity')?.replaceWith(jobCapacityNode(document, job));
+      button.disabled = !canUseCoopFeatures(currentStudent) || !job.capacity || job.capacity.remaining === 0;
+      button.textContent = job.capacity?.remaining === 0 ? 'จำนวนรับเต็มแล้ว' : 'เขียนคำร้องสหกิจศึกษา';
+    } catch { if (token === getStudentToken() && button.isConnected) { button.disabled = true; button.textContent = 'กรุณาค้นหาประกาศใหม่'; } }
+  }));
+  if (token === getStudentToken() && jobBrowserApplied) await loadJobBrowser(1);
+}
 const JOB_MATCHING_ERRORS = {
   400: "เลือกแหล่งข้อมูลสำหรับวิเคราะห์ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง",
   403: "บัญชีนี้ไม่มีสิทธิ์ใช้งานการแนะนำตำแหน่งงาน",
   404: "ไม่พบข้อมูลนักศึกษา",
+  409: "Resume เปลี่ยนระหว่างวิเคราะห์ กรุณาโหลดข้อมูล Resume แล้ววิเคราะห์อีกครั้ง",
   422: "ยังไม่มีข้อมูลเพียงพอ กรุณาบันทึกทักษะหรืออัปโหลด Resume ที่อ่านได้ก่อนวิเคราะห์",
   502: "ระบบได้รับผลการวิเคราะห์ที่ไม่สมบูรณ์ กรุณาลองใหม่อีกครั้ง",
   503: "ระบบวิเคราะห์ตำแหน่งงานไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง",
@@ -2433,15 +2481,17 @@ const RESUME_MATCHING_STATUS = {
 };
 
 async function loadJobMatches(source) {
-  if (isJobMatchingLoading) {
-    return;
-  }
+  if (resumeState.busy || (source === 'resume' && !resumeState.ready)) return;
+  jobMatchingAbort?.abort();
+  jobMatchingAbort = new AbortController();
+  const signal = jobMatchingAbort.signal, requestSequence = ++jobMatchingRequestSequence;
+  requestedMatchingSource = source;
   isJobMatchingLoading = true;
   jobMatchingRetrySource = source;
   if (jobMatchingRetry) jobMatchingRetry.hidden = true;
   const sourceVersion = jobMatchingSourceVersion, sessionToken = getStudentToken();
   const sourceChanged = () => sessionToken !== getStudentToken()
-    || sourceVersion !== jobMatchingSourceVersion;
+    || sourceVersion !== jobMatchingSourceVersion || requestSequence !== jobMatchingRequestSequence;
   lastMatchingSource = null;
   jobMatchingResults.replaceChildren();
   renderMatchingAnalysis(jobMatchingAnalysis, null);
@@ -2462,15 +2512,12 @@ async function loadJobMatches(source) {
     : "กำลังใช้ทักษะที่บันทึกไว้ในประวัตินักศึกษา";
   jobMatchingEmpty.hidden = true;
   jobMatchingResults.setAttribute("aria-busy", "true");
-  setButtonLoading(jobMatchingSkillsBtn, true, source === "skills" ? "กำลังวิเคราะห์ทักษะ..." : "วิเคราะห์จากทักษะ");
-  setButtonLoading(jobMatchingResumeBtn, true, source === "resume" ? "กำลังวิเคราะห์ Resume..." : "วิเคราะห์จาก Resume");
-  setButtonLoading(jobMatchingCombinedBtn, true, source === "combined" ? "กำลังวิเคราะห์ทักษะและ Resume..." : "วิเคราะห์จากทักษะและ Resume");
   renderJobMatchingSource();
   showMessage(jobMatchingMessage, loadingText, "loading");
 
   try {
     // Combined is the existing default API context; never send source=combined.
-    const result = await getMyJobMatches({ source: source === "combined" ? undefined : source });
+    const result = await getMyJobMatches({ source: source === "combined" ? undefined : source, signal });
     if (sourceChanged()) return;
     if (!Array.isArray(result?.matches)) {
       throw new Error("Invalid matching response");
@@ -2488,7 +2535,11 @@ async function loadJobMatches(source) {
     }
     lastMatchingSource = result.matching_analysis.mode;
     sourceLabel = JOB_MATCHING_SOURCE_LABELS[lastMatchingSource];
-    jobMatchingResultSource.textContent = `${result.matching_analysis.computed ? "วิเคราะห์จาก" : "เตรียมวิเคราะห์จาก"}: ${sourceLabel}`;
+    const sourceWeights = Object.entries(result.matching_analysis.weights || {}).map(([key, value]) => `${key === 'profile' ? 'ทักษะ' : 'Resume'} ${Math.round(value * 100)}%`).join(' + ');
+    jobMatchingResultSource.textContent = `พบ ${result.matches.length} ตำแหน่ง · ${result.matching_analysis.computed ? 'ใช้' : 'ยังไม่ได้คำนวณ · เตรียมใช้'} ${sourceWeights || sourceLabel}`;
+    if (result.matching_analysis.computed && !result.matching_analysis.model?.available) jobMatchingResultSource.textContent += ' · Semantic ไม่พร้อม/ไม่มีข้อมูล (ส่วนนี้เป็น 0)';
+    if (result.matching_analysis.fallback_reason) jobMatchingResultSource.textContent += result.matching_analysis.fallback_reason === 'resume_no_allowed_evidence'
+      ? ' · ยังแยกหลักฐาน Resume ที่อนุญาตไม่ได้ จึงใช้ Profile' : ' · ใช้แหล่งข้อมูลที่พร้อมตาม fallback';
     jobMatchingResultSource.hidden = false;
     renderMatchingAnalysis(jobMatchingAnalysis, result.matching_analysis);
     renderJobMatches(result.matches);
@@ -2500,15 +2551,17 @@ async function loadJobMatches(source) {
     }
     clearMessage(jobMatchingMessage);
     if (result.matches.length) {
-      showMessage(jobMatchingMessage, `วิเคราะห์จาก${sourceLabel}เสร็จแล้ว พบตำแหน่งงานตามคะแนนความคล้ายข้อความ ${result.matches.length} ตำแหน่ง`, "success");
+      showMessage(jobMatchingMessage, `วิเคราะห์จาก${sourceLabel}เสร็จแล้ว พบตำแหน่งงานตาม Job Compatibility Score ${result.matches.length} ตำแหน่ง`, "success");
     } else {
       const noCandidates = result.matching_analysis?.candidate_job_count === 0 || result.matching_analysis?.computed === false;
-      const message = noCandidates
-        ? "ยังไม่มีประกาศที่พร้อมวิเคราะห์"
-        : "วิเคราะห์เสร็จแล้ว แต่ยังไม่มีประกาศที่มีคะแนนความสอดคล้องของข้อความถึงเกณฑ์แนะนำ";
+      const noEvidence = result.matching_analysis?.candidate_has_evidence === false;
+      const message = noEvidence ? 'ยังไม่พบหลักฐานทักษะหรือความสนใจตำแหน่งที่อนุญาตให้ใช้คำนวณ'
+        : noCandidates ? "ยังไม่มีประกาศที่พร้อมวิเคราะห์"
+        : "วิเคราะห์เสร็จแล้ว แต่ยังไม่มีประกาศที่มี Job Compatibility Score ถึงเกณฑ์แนะนำ";
       jobMatchingEmpty.querySelector("h4").textContent = message;
-      jobMatchingEmpty.querySelector("p").textContent = noCandidates
-        ? "ลองค้นหาประกาศทั้งหมดด้านล่าง หรือลองวิเคราะห์อีกครั้งเมื่อมีประกาศที่พร้อมใช้งาน"
+      jobMatchingEmpty.querySelector("p").textContent = noEvidence
+        ? 'ตรวจทักษะ Profile หรือหัวข้อ Skills / About Me / ตำแหน่งที่สนใจใน Resume แล้วลองใหม่ ดูข้อจำกัดในวิธีวิเคราะห์'
+        : noCandidates ? "ลองค้นหาประกาศทั้งหมดด้านล่าง หรือลองวิเคราะห์อีกครั้งเมื่อมีประกาศที่พร้อมใช้งาน"
         : "ลองตรวจสอบทักษะที่บันทึกไว้ หรือค้นหาประกาศทั้งหมดด้านล่าง ผลนี้ไม่ใช่การตัดสินคุณสมบัติ";
       showMessage(jobMatchingMessage, message, "info");
     }
@@ -2534,14 +2587,11 @@ async function loadJobMatches(source) {
     );
     jobMatchingMessage.classList.add("job-matching-content-in");
   } finally {
-    stopJobMatchingProgress();
-    jobMatchingLoading.hidden = true;
-    isJobMatchingLoading = false;
-    jobMatchingResults.setAttribute("aria-busy", "false");
-    setButtonLoading(jobMatchingSkillsBtn, false, "กำลังวิเคราะห์ทักษะ...");
-    setButtonLoading(jobMatchingResumeBtn, false, "กำลังวิเคราะห์ Resume...");
-    setButtonLoading(jobMatchingCombinedBtn, false, "กำลังวิเคราะห์ทักษะและ Resume...");
-    renderJobMatchingSource();
+    if (requestSequence === jobMatchingRequestSequence && sessionToken === getStudentToken()) {
+      stopJobMatchingProgress(); jobMatchingLoading.hidden = true;
+      isJobMatchingLoading = false; requestedMatchingSource = null; jobMatchingAbort = null;
+      jobMatchingResults.setAttribute('aria-busy', 'false'); renderJobMatchingSource();
+    }
   }
 }
 
@@ -2549,7 +2599,9 @@ jobMatchingSkillsBtn?.addEventListener("click", () => loadJobMatches("skills"));
 jobMatchingResumeBtn?.addEventListener("click", () => loadJobMatches("resume"));
 jobMatchingCombinedBtn?.addEventListener("click", () => loadJobMatches("combined"));
 jobMatchingRetry?.addEventListener("click", async () => {
-  if (jobMatchingRetrySource === "skills" && jobMatchingSourceState !== "ready") await refreshJobMatchingSource();
+  await resumeWorkspace?.load();
+  if (jobMatchingRetrySource === "resume" && !resumeState.ready) jobMatchingRetrySource = "skills";
+  if (jobMatchingSourceState !== "ready") await refreshJobMatchingSource();
   if (jobMatchingRetrySource !== "skills" || jobMatchingSourceState === "ready") loadJobMatches(jobMatchingRetrySource);
 });
 document.getElementById("editJobMatchingProfileBtn")?.addEventListener("click", () => {
@@ -2632,128 +2684,45 @@ for (const event of ["input", "change", "reset"]) jobBrowserForm?.addEventListen
 // Resume
 // ==============================
 
-const resumeFile =
-  document.getElementById(
-    "resumeFile"
-  );
-
-const uploadResumeBtn =
-  document.getElementById(
-    "uploadResumeBtn"
-  );
-
-const resumeMessage =
-  document.getElementById(
-    "resumeMessage"
-  );
-
-let isResumeUploading = false;
-const resumeUploadArea = document.getElementById("resumeUploadArea");
-const resumeFileName = document.getElementById("resumeFileName"), resumeFileSize = document.getElementById("resumeFileSize");
-function resumeValidation(file) {
-  if (!file) return "กรุณาเลือกไฟล์เรซูเม่";
-  if (file.size > 10 * 1024 * 1024) return "ไฟล์ Resume ต้องไม่เกิน 10MB";
-  if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf")) return "รองรับเฉพาะไฟล์ PDF";
-  return "";
-}
-function syncResumeSelection(uploaded = null) {
-  const file = resumeFile?.files?.[0];
-  resumeFileName.textContent = uploaded ? `อัปโหลดแล้ว: ${uploaded.name}` : file?.name || "ยังไม่ได้เลือกไฟล์";
-  resumeFileName.title = resumeFileName.textContent;
-  resumeFileSize.textContent = file || uploaded ? `${((file || uploaded).size / (1024 * 1024)).toFixed(2)} MB` : "เลือกไฟล์ PDF จากอุปกรณ์ของคุณ";
-  uploadResumeBtn.disabled = isResumeUploading || !!resumeValidation(file);
-  resumeFile.disabled = isResumeUploading;
-  resumeUploadArea.setAttribute("aria-busy", String(isResumeUploading));
-  resumeFile.setAttribute("aria-invalid", String(!!file && !!resumeValidation(file)));
-}
-function resetResumeSelection() {
-  resumeFile.value = ""; isResumeUploading = false;
-  setButtonLoading(uploadResumeBtn, false, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
-  clearMessage(resumeMessage); syncResumeSelection();
-}
-resumeFile?.addEventListener("change", () => {
-  clearMessage(resumeMessage); syncResumeSelection();
-  const file = resumeFile.files?.[0], error = file && resumeValidation(file);
-  if (error) showMessage(resumeMessage, error, "error");
-});
-syncResumeSelection();
-
-uploadResumeBtn?.addEventListener(
-  "click",
-  async () => {
-    if (isResumeUploading) {
-      return;
-    }
-
-    clearMessage(
-      resumeMessage
-    );
-
-    const file =
-      resumeFile?.files?.[0];
-
-    const validation = resumeValidation(file);
-    if (validation) { showMessage(resumeMessage, validation, "error"); return; }
-    const token = getStudentToken();
-    if (!token) return;
-    let uploadedSummary = null;
-    isResumeUploading = true;
+resumeWorkspace = mountStudentResume({ root: document.getElementById('resumeWorkspace'), getToken: getStudentToken,
+  onUnauthorized: placementUnauthorized,
+  onOpenBuilder: action => navigateDashboardPanel('panel-resume-builder', { resumeAction: action }),
+  onState: state => { resumeState = state; renderJobMatchingSource(); resumeSkillsFallbackIfReady(); },
+  onChange: outcome => {
+    const change = ++resumeChangeSequence;
+    resumeSkillsFallback = outcome === 'deleted';
     invalidateJobMatchingSource();
-    setButtonLoading(uploadResumeBtn, true, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
-    syncResumeSelection();
+    if (outcome === 'mutating') return;
+    const token = getStudentToken();
+    refreshJobMatchingSource().then(() => {
+      if (change !== resumeChangeSequence || token !== getStudentToken()) return;
+      resumeSkillsFallbackIfReady();
+    });
+  },
+});
+document.getElementById('resumeBuilderReturn')?.addEventListener('click', () => navigateDashboardPanel('panel-job-matching'));
+function resumeSkillsFallbackIfReady() {
+  if (!resumeSkillsFallback || resumeState.busy || jobMatchingSourceState !== 'ready' || !document.getElementById('panel-job-matching')?.classList.contains('active')) return;
+  resumeSkillsFallback = false; loadJobMatches('skills');
+}
+function resetResumeSelection() { ++resumeChangeSequence; resumeSkillsFallback = false; resumeWorkspace?.reset(); }
+document.addEventListener('student-resume-source', async event => {
+  const token = getStudentToken();
+  invalidateJobMatchingSource();
+  await resumeWorkspace?.load();
+  if (token !== getStudentToken()) return;
+  resumeSkillsFallback = event.detail?.outcome === 'deleted';
+  await refreshJobMatchingSource(); resumeSkillsFallbackIfReady();
+});
 
-    try {
-      const result = await uploadStudentResume(file);
-      if (token !== getStudentToken()) return;
-      invalidateJobMatchingSource();
-      const resume = result?.resume || result?.data || result || {};
-      const details = [];
-      if (resume.original_name) details.push(resume.original_name);
-      if (Number.isFinite(Number(resume.file_size))) {
-        details.push(`${(Number(resume.file_size) / (1024 * 1024)).toFixed(2)} MB`);
-      }
-      const message = result?.superseded ? "Resume หรือสถานะการประมวลผลเปลี่ยนแล้ว ระบบละเว้นผลอ่านข้อความเดิม" : "อัปโหลดเรซูเม่เรียบร้อยแล้ว";
-      const extractionMessage = resume.extraction_status === "ready"
-        ? resume.extraction_method === "ocr"
-          ? "อ่านข้อความด้วย OCR สำเร็จ"
-          : "อ่านข้อความจาก PDF สำเร็จ"
-        : resume.extraction_status === "pending" ? "Resume ล่าสุดยังอยู่ระหว่างอ่านข้อความ"
-          : "อ่านข้อความ Resume ไม่สำเร็จ โหมดทักษะยังใช้ได้ และโหมดรวมจะใช้ทักษะเมื่อมีข้อมูลที่บันทึกไว้";
-      showMessage(resumeMessage, [message, extractionMessage, ...details].join(" · "), result?.superseded ? "info" : "success");
-      showToast(message, result?.superseded ? "warning" : "success");
-      resumeFile.value = "";
-      uploadedSummary = result?.superseded ? null : file;
-    } catch (error) {
-      if (token !== getStudentToken()) return;
-      if (error?.status === 401) {
-        clearAuthentication();
-        redirectToLogin();
-        return;
-      }
-
-      const safeMessages = {
-        400: error.data?.message === "รองรับเฉพาะไฟล์ PDF (application/pdf)"
-          ? "รองรับเฉพาะไฟล์ PDF"
-          : error.data?.message === "ไฟล์ Resume ต้องไม่เกิน 10MB"
-            ? "ไฟล์ Resume ต้องไม่เกิน 10MB"
-            : "ไม่สามารถอัปโหลดเรซูเม่ได้ กรุณาตรวจสอบไฟล์แล้วลองใหม่",
-        404: "ไม่พบข้อมูลนักศึกษา",
-      };
-      showMessage(
-        resumeMessage,
-        safeMessages[error?.status] || "ไม่สามารถอัปโหลดเรซูเม่ได้ กรุณาลองใหม่อีกครั้ง",
-        "error"
-      );
-    } finally {
-      if (token === getStudentToken()) {
-        isResumeUploading = false;
-        setButtonLoading(uploadResumeBtn, false, "กำลังอัปโหลด...", "อัปโหลดเรซูเม่");
-        syncResumeSelection(uploadedSummary);
-        if (document.getElementById("panel-job-matching")?.classList.contains("active")) refreshJobMatchingSource();
-      }
-    }
-  }
-);
+document.querySelector('.job-matching-modes')?.addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(document.activeElement);
+  buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length].focus();
+});
 
 // ==============================
 // Cooperative request
@@ -2869,6 +2838,7 @@ const coopCompanyDuplicateMessage = document.getElementById("coopCompanyDuplicat
 const coopSelectedJobPosting = document.getElementById("coopSelectedJobPosting");
 let selectedCoopCompanyId = null;
 let selectedCoopJobPostingId = null;
+let selectedCoopJobCapacity = null;
 let companySearchTimer = null;
 let companySearchSequence = 0;
 let companyDuplicateSequence = 0;
@@ -2998,7 +2968,7 @@ function renderCoopClassAdvisor() {
   if (status) status.hidden = !warning;
   const retry = document.getElementById('coopClassAdvisorRetry');
   if (retry) { retry.hidden = Boolean(coopClassAdvisor?.ready); retry.disabled = coopClassAdvisorLoading || coopRequestSubmitting; }
-  if (saveCoopRequestBtn) saveCoopRequestBtn.disabled = coopRequestSubmitting || Boolean(coopAdvisorWarning()) || coopCatalogLoading || Boolean(coopCatalogError) || !coopCatalogRevision || coopCriteriaContext?.schema_ready === false || coopEligibilityResult?.status !== 'eligible';
+  if (saveCoopRequestBtn) saveCoopRequestBtn.disabled = coopRequestSubmitting || selectedCoopJobCapacity?.remaining === 0 || Boolean(coopAdvisorWarning()) || coopCatalogLoading || Boolean(coopCatalogError) || !coopCatalogRevision || coopCriteriaContext?.schema_ready === false || coopEligibilityResult?.status !== 'eligible';
 }
 
 async function loadCoopClassAdvisor() {
@@ -3193,6 +3163,7 @@ function resetCoopRequestCreateForm() {
   syncCoopPrerequisiteProgram(true);
   selectedCoopCompanyId = null;
   selectedCoopJobPostingId = null;
+  selectedCoopJobCapacity = null;
   if (coopCompanySearch) coopCompanySearch.value = "";
   if (coopSelectedJobPosting) {
     coopSelectedJobPosting.hidden = true;
@@ -3456,6 +3427,7 @@ function applyCoopCompany(company, { preserveJob = false } = {}) {
   companyDuplicateSequence++;
   if (!preserveJob) {
     selectedCoopJobPostingId = null;
+    selectedCoopJobCapacity = null;
     if (coopSelectedJobPosting) { coopSelectedJobPosting.hidden = true; coopSelectedJobPosting.textContent = ''; }
   }
   selectedCoopCompanyId = company?.id || null;
@@ -3550,6 +3522,7 @@ function getCoopRequestFormData() {
 }
 
 function validateCoopRequestForm(data) {
+  if (data.job_posting_id && selectedCoopJobCapacity?.remaining === 0) return 'จำนวนรับเต็มแล้ว กรุณาเลือกตำแหน่งงานใหม่';
   const requiredFields = ["company_name", "company_province", "letter_recipient_name", "company_address", "work_start_date", "work_end_date"];
   if (requiredFields.some((field) => !data[field])) return "กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน";
   if (!data.delivery_methods.length) return "กรุณาเลือกวิธีจัดส่งหนังสืออย่างน้อย 1 วิธี";
@@ -3578,6 +3551,7 @@ async function submitCoopRequestForm(event) {
     const { prerequisite_courses, ...requestPayload } = data;
     requestPayload.prerequisite_courses = prerequisite_courses.map(({course_code, status, grade}) => ({course_code, status: status || 'unselected', grade}));
     await createCoopRequest(requestPayload);
+    void refreshShownJobCapacity();
     coopRequestSubmitting = false;
     closeCoopRequestModal();
     resetCoopRequestCreateForm();
@@ -3590,6 +3564,15 @@ async function submitCoopRequestForm(event) {
       currentCard?.focus?.({ preventScroll: true });
     }
   } catch (error) {
+    if (error.data?.code === 'JOB_CAPACITY_CONFLICT') {
+      showMessage(coopRequestFormMessage,error.message,'error');
+      selectedCoopJobCapacity = error.data.capacity;
+      if(selectedCoopJobPostingId){
+        try{const latest=await getPublishedJobPostingForCoopRequest(selectedCoopJobPostingId);if(latest?.data){selectedCoopJobCapacity=latest.data.capacity;if(coopSelectedJobPosting)coopSelectedJobPosting.replaceChildren(document.createTextNode(`ตำแหน่งงาน: ${latest.data.title} · `),jobCapacityNode(document,latest.data));}}catch{/* Keep the draft and original capacity conflict visible. */}
+      }
+      void refreshShownJobCapacity();
+      return;
+    }
     if (error.data?.code === 'C04_ELIGIBILITY_REQUIRED' || error.data?.code === 'C04_SCHEMA_REQUIRED') {
       coopEligibilityResult = null;
       showMessage(coopRequestFormMessage, error.message, 'error');
@@ -3857,6 +3840,7 @@ async function cancelCoopRequestAfterConfirmation() {
   showMessage(coopRequestMessage, "กำลังยกเลิกคำร้องสหกิจศึกษา...", "loading");
   try {
     await cancelCoopRequest(currentCoopRequest.id);
+    void refreshShownJobCapacity();
     coopRequestCancelling = false;
     const loaded = await loadCoopRequests();
     if (loaded) {
@@ -3946,6 +3930,7 @@ function handleJobRequestClick(event, { fallbackFocus = jobMatchingSkillsBtn } =
       if (token !== getStudentToken()) throw new Error("สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเปิดรายการใหม่");
       if (!result?.data?.company) throw new Error("ไม่พบข้อมูลตำแหน่งงานที่พร้อมใช้ กรุณาค้นหาใหม่");
       preparedJob = result.data;
+      if(!preparedJob.capacity||preparedJob.capacity.remaining===0){preparedJob=null;throw new Error('จำนวนรับเต็มแล้ว กรุณาค้นหาตำแหน่งงานใหม่');}
     },
     onClose: () => {
       jobContextConfirmationOpen = false;
@@ -3955,9 +3940,11 @@ function handleJobRequestClick(event, { fallbackFocus = jobMatchingSkillsBtn } =
       if (button.isConnected) button.focus();
       if (!openCoopRequestModal()) return;
       selectedCoopJobPostingId = preparedJob.id;
+      selectedCoopJobCapacity = preparedJob.capacity;
       applyCoopCompany(preparedJob.company, { preserveJob: true });
+      renderCoopClassAdvisor();
       if (coopSelectedJobPosting) {
-        coopSelectedJobPosting.textContent = `ตำแหน่งงาน: ${preparedJob.title}`;
+        coopSelectedJobPosting.replaceChildren(document.createTextNode(`ตำแหน่งงาน: ${preparedJob.title} · `),jobCapacityNode(document,preparedJob));
         coopSelectedJobPosting.hidden = false;
       }
     },

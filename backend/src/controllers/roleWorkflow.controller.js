@@ -1,12 +1,12 @@
 const {
   createRoleWorkflowService,
 } = require("../services/roleWorkflow.service");
-function handler(action) {
+function handler(action, { teacherDirectory = false } = {}) {
   return async (req, res) => {
     try {
       return res.json({ success: true, data: await action(req) });
     } catch (error) {
-      const status = [400, 403, 404, 409].includes(error.status)
+      const status = (teacherDirectory ? [400, 401, 403, 404, 409, 503] : [400, 403, 404, 409]).includes(error.status)
         ? error.status
         : error.name === "SequelizeUniqueConstraintError" ||
             ["40001", "40P01"].includes(error.parent?.code)
@@ -18,6 +18,7 @@ function handler(action) {
         .status(status)
         .json({
           success: false,
+          ...(teacherDirectory && ['first_name', 'last_name', 'first_name_en', 'last_name_en', 'academic_title', 'major'].includes(error.field) ? { field: error.field } : {}),
           ...(error.code?.startsWith('C04_') ? { code: error.code, ...(error.eligibility ? { eligibility: error.eligibility } : {}) } : {}),
           message:
             error.status === status
@@ -65,9 +66,9 @@ function createRoleWorkflowController(service = createRoleWorkflowService()) {
     teacherSummary: privateRead(req => service.teacherSummary(req.user.id, req.query)),
     listStaffTeachers: privateRead(req => service.listStaffTeachers(req.user.id, req.query)),
     staffTeacherDetail: privateRead(req => service.staffTeacherDetail(req.user.id, req.params.id)),
-    updateTeacher: handler((req) =>
-      service.updateTeacher(req.user.id, req.params.id, req.body),
-    ),
+    headTeacherDetail: (req, res) => { res.set('Cache-Control', 'private, no-store'); return handler(req => service.headTeacherDetail(req.user.id, req.params.id, req.user), { teacherDirectory: true })(req, res); },
+    updateTeacher: (req, res) => { res.set('Cache-Control', 'private, no-store'); return handler(req =>
+      service.updateTeacher(req.user.id, req.params.id, req.body, { claims: req.user, version: req.get('If-Match') }), { teacherDirectory: true })(req, res); },
     updateOwnProfile: role => roleHandler(role, (req, id) => service.updateOwnProfile(role, id, req.body)),
     profileOptions: role => roleHandler(role, (req, id) => service.profileOptions(role, id)),
     assignProjectAdvisor: handler((req) =>

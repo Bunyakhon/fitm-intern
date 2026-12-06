@@ -38,6 +38,10 @@ app.use('/api/student-documents', (error, req, res, next) => {
   res.status(status).set('Cache-Control', 'private, no-store').json({ success: false, code: 'CONSENT_BODY_INVALID',
     message: status === 413 ? 'ข้อมูลเอกสารมีขนาดเกินที่รองรับ' : 'ข้อมูลเอกสารต้องเป็น JSON ที่ถูกต้องและใช้ application/json' });
 });
+app.use(['/api/student-resumes','/api/admin/students/:studentId/resumes'],express.json({limit:'100kb'}));
+app.use(['/api/student-resumes','/api/admin/students/:studentId/resumes'],(error,req,res,next)=>{
+  if(!error)return next();res.status(error.type==='entity.too.large'?413:400).set('Cache-Control','private, no-store').json({message:'ข้อมูล Resume ต้องเป็น JSON ที่ถูกต้องและขนาดไม่เกิน 100 KB'});
+});
 app.use(express.json());
 app.use('/api/student-documents', require('./routes/studentConsent.routes').createStudentConsentRouter(require('./models')));
 
@@ -76,6 +80,7 @@ app.use('/api/coop-advising', require('./middlewares/auth.middleware').authentic
 
 // Student Profile routes
 app.use("/api/student-profile", studentProfileRoutes);
+app.use('/api/student-resumes', require('./routes/resumeBuilder.routes').createResumeBuilderRouter(require('./models')));
 
 // Teacher routes
 app.use("/api/teachers", teacherRoutes);

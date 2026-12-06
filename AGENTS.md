@@ -76,3 +76,19 @@
 ใช้ Handoff ไฟล์หลักเดียวนี้ ไม่สร้างไฟล์ซ้ำ ไม่ลบประวัติสำคัญ ไม่บันทึกซ้ำเมื่องานไม่มีการเปลี่ยนแปลงจริง. อัปเดตส่วนปัจจุบันอย่างกระชับและระบุเมื่อข้อตกลงใหม่แทนที่ของเดิม. ประวัติเป็น Project Continuity Record ไม่ใช่หลักฐานว่า Source ปัจจุบันทดสอบผ่านโดยอัตโนมัติ. ก่อนจบ ตรวจ Diff/UTF-8/สถานะนอกขอบเขต และสรุปภาษาไทย: ผลงาน ไฟล์เปลี่ยน ผลตรวจ Git ก่อน/หลัง และข้อจำกัด.
 
 อ่าน Diff/เนื้อหา/Git status และตรวจ UTF-8/Static/Syntax เฉพาะไฟล์ที่แก้ได้. README อัปเดตเฉพาะการใช้งาน/สถาปัตยกรรมที่เปลี่ยนจริง; Project Skill เมื่อข้อตกลงเปลี่ยน. ใช้เอกสารมาตรฐานกลางเดียว ไม่สร้างรายงานซ้ำสำหรับงานเล็ก. สรุป `UPDATED FILES`, `RULES APPLIED`, `NOT MODIFIED`, `TESTS`, `PENDING DECISIONS / BLOCKERS`, `NEXT TASK` พร้อม Git ก่อน/หลัง; ไม่ถามปิดท้าย.
+
+## Skill Usage Policy
+
+- `$fitm-intern-workflow`: ใช้เป็น Workflow หลักทุกงาน
+- `$ponytail`: ใช้ลด Overengineering, KISS/YAGNI, Minimal Changes และ Reuse Existing Code
+- `$ui-ux-pro-max`: ใช้เฉพาะงานออกแบบ UX/UI, Layout, CSS และ Responsive ที่จำเป็น
+- ไม่โหลด Skill อื่นโดยไม่จำเป็น
+- AGENTS.md, Project Workflow และ Requirement มีความสำคัญเหนือ External Skills
+- รักษา Global Theme, CSS Variables, Font Awesome และ Shared Components เดิม
+- ห้ามตัดฟังก์ชันเดิมเพื่อประหยัด Token
+- ห้ามลด Validation, RBAC, Ownership, CAS, Audit, Transaction Safety และ Privacy
+- อ่านเฉพาะ Source ที่เกี่ยวข้อง ไม่ Audit ทั้ง Repository หรือ Refactor นอกขอบเขต
+- ไม่เพิ่ม Dependencies โดยไม่จำเป็น
+- ไม่ Test/Build/Lint/Apply SQL/Commit/Push โดยไม่ได้รับอนุญาต
+- รายงานผลและอัปเดต Handoff แบบกระชับ
+- TOKEN-EFFICIENT: ลดการอ่านซ้ำ การวิเคราะห์ซ้ำ และการแก้ไขที่ไม่จำเป็น

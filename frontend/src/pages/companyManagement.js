@@ -1,3 +1,4 @@
+import { jobCapacityNode } from './jobCapacityView.js';
 import { companyRequest, setCompanyContext } from '../api/companyManagement.api.js';
 import { createRecruitJobCard, readRecruitJobCard, fillRecruitJobCard } from './recruitJobFields.js';
 import { mountCompanyCaptcha } from './companyManagementCaptcha.js';
@@ -216,14 +217,16 @@ async function loadJobs(nextPage = page) {
       const detail = button(job.title, () => openJob(job.id, detail), 'company-job-title');
       cell('ตำแหน่งงาน', detail).append(node('small', `ยื่น ${date(job.submitted_at)}`));
       cell('หมวดหมู่', node('span', jobCategoryLabel(job.category)));
-      cell('จำนวนรับ', node('span', `${job.quota} คน`));
+      cell('จำนวนรับ', jobCapacityNode(document,job));
       const statusCell = cell('สถานะ', status);
       if (job.time_expired) statusCell.append(node('small', 'พ้นวันหมดอายุ · ไม่แสดงในหน้าค้นหางาน'));
       const more = button('', () => openActions(job.id, more), 'company-button company-more'); more.append(staffIcon(document, 'more'));
       more.title = `จัดการประกาศ ${job.title}`; more.setAttribute('aria-label', more.title); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', 'staffTeacherActionMenu');
       cell('จัดการ', more); rows.append(row);
     }
-    if (result.items.length) $('companyJobs').append(table);
+    if (result.items.length) {
+      const scroll=node('div',undefined,'company-job-table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','ประกาศรับสมัครงานของสถานประกอบการ');scroll.append(table);$('companyJobs').append(scroll);
+    }
     const from = result.items.length ? (page - 1) * pagination.pageSize + 1 : 0;
     $('paginationText').textContent = `แสดง ${from}–${from ? from + result.items.length - 1 : 0} จาก ${pagination.totalItems} รายการ`;
     renderPageNumbers();
@@ -370,7 +373,7 @@ async function openJob(id, opener, intent = 'detail') {
 function renderJob({ job, reviews }) {
   const body = $('companyModalBody'), dl = node('dl', undefined, 'company-detail-grid'); body.replaceChildren();
   for (const [label, value] of [['ตำแหน่ง', job.title], ['สถานะ', labels[job.status]], ['หมวดงาน', jobCategoryLabel(job.category)], ['รายละเอียด', job.description], ['จำนวนรับ', job.quota], ['ค่าตอบแทน', job.compensation_text], ['วันทำงาน / สัปดาห์', job.work_days_per_week], ['รูปแบบงาน', job.workModes.map(mode => modeLabels[mode]).join(' / ')], ['วันที่ยื่น', date(job.submitted_at)], ['วันที่พิจารณา', date(job.reviewed_at)], ['วันที่เผยแพร่', date(job.published_at)], ['วันหมดอายุ', date(job.expires_at)], ['วันที่ถอน', date(job.withdrawn_at)], ['เหตุผลปฏิเสธ', job.rejection_reason]]) dl.append(node('dt', label), node('dd', value == null || value === '' ? 'ไม่ระบุ' : String(value)));
-  body.append(dl, node('h3', 'ประวัติการพิจารณา'));
+  body.append(dl, jobCapacityNode(document,job), node('h3', 'ประวัติการพิจารณา'));
   if (!reviews.length) body.append(node('p', 'ยังไม่มีประวัติการพิจารณา'));
   for (const review of reviews) body.append(node('p', `${review.actor_display_name || (review.actor_role === 'super_admin' ? 'ผู้ดูแลระบบ' : 'เจ้าหน้าที่')} · ${date(review.createdAt)} · ${labels[review.from_status]} → ${labels[review.to_status]}${review.reason ? ` · ${review.reason}` : ''}`));
   const actions = node('div', undefined, 'company-job-actions');

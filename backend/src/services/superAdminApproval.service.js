@@ -71,8 +71,9 @@ function createSuperAdminApprovalService(models, { now = Date.now } = {}) {
         if (!await principal.comparePassword(input.password)) {
           policy.fail('รหัสผ่านยืนยันไม่ถูกต้อง', 403, 'ADMIN_APPROVAL_PASSWORD_REQUIRED');
         }
-        const reference = await models.CoopRequest.findByPk(command.request_id, { attributes: ['student_id'], transaction });
+        const reference = await models.CoopRequest.findByPk(command.request_id, { attributes: ['student_id', 'job_posting_id'], transaction });
         if (!reference) policy.fail('ไม่พบคำร้อง', 404, 'ADMIN_APPROVAL_NOT_FOUND');
+        await require('./jobCapacity.service').lockRequestJob(models, reference, transaction);
         // Same Student -> Request order as submission, advisor updates and the
         // existing Teacher/Head reviewer. Relationship changes must serialize.
         const student = await models.Student.findByPk(reference.student_id, {

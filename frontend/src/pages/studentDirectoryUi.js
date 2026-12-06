@@ -27,5 +27,13 @@ export function studentDirectoryUi(document) {
       const wrap = node('span', undefined, 's16-search'); search.before(wrap); wrap.append(icon('search'), search);
     }
   }
-  return { ...ui, table, pager, toolbar };
+  function modal(fallback) {
+    const dialog = ui.modal(fallback);
+    dialog.panel.classList.add('student-job-modal');
+    const close = dialog.panel.querySelector('header button');
+    const glyph = node('i'); glyph.className = 'fa-solid fa-xmark'; glyph.setAttribute('aria-hidden', 'true');
+    close.replaceChildren(glyph); close.classList.add('student-job-modal-close'); close.title = 'ปิดหน้าต่าง';
+    return dialog;
+  }
+  return { ...ui, table, pager, toolbar, modal };
 }

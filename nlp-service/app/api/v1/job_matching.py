@@ -8,4 +8,4 @@ router = APIRouter(prefix="/job-matches", tags=["job-matching"])
 
 @router.post("", response_model=JobMatchResponse)
 def post_job_matches(request: JobMatchRequest) -> JobMatchResponse:
-    return JobMatchResponse(matches=match_jobs(request))
+    return match_jobs(request)

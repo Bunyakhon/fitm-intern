@@ -7,6 +7,8 @@ import { renderWorkLocation } from './workLocationView.js';
 import {mountRecommendationModeration} from './recommendationModeration.js';
 import {mountPublishedRecommendations} from './recommendationView.js';
 import { companyDirectoryUi } from './companyDirectoryUi.js';
+import { createRecruitJobCard, fillRecruitJobCard, readRecruitJobCard } from './recruitJobFields.js';
+import { jobCapacityNode } from './jobCapacityView.js';
 
 let instance = 0;
 export function mountCompanyDirectory({ root, request, getToken, role = 'department_staff', canManage = () => true, onUnauthorized = () => {} }) {
@@ -29,10 +31,10 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
   const q = field(form, 'q', 'ค้นหาชื่อ / อีเมล / โทรศัพท์ / จังหวัด'), province = field(form, 'province', 'จังหวัด', [['', 'ทุกจังหวัด']]);
   const verified = field(form, 'verified', 'ยืนยันอีเมล', [['', 'ทุกสถานะ'], ['yes', 'ยืนยันแล้ว'], ['no', 'ยังไม่ยืนยัน']]);
   const status = field(form, 'status', 'สถานะประกาศ', [['', 'ทุกสถานะ'], ...Object.entries(jobStatuses)]); status.value = 'pending_review';
-  const category = field(form, 'category', 'หมวดหมู่งาน', [['', 'ทุกหมวดหมู่']]); populateJobCategorySelect(category, { includeLegacy: true });
+  const category = field(form, 'category', 'หมวดหมู่งาน', [['', 'ทุกหมวดหมู่']]); populateJobCategorySelect(category);
   const search = node('button', 'ค้นหา', 'teacher-button teacher-button--primary'); search.type = 'submit';
   const clear = decorate(button('ล้างตัวกรอง', () => { form.reset(); apply(); }), 'refresh'); decorate(search, 'search');
-  const add = button('เพิ่มสถานประกอบการ', () => editCompany(null, add), true);
+  const add = button('เพิ่มสถานประกอบการ', () => tab === 'jobs' ? chooseJobCompany(add) : editCompany(null, add), true);
   decorate(add, 'plus');
   sectionHeader.append(add); form.append(search, clear); panel.append(sectionHeader, form, resultInfo, message, results, pagination); main.append(tabs, panel); root.replaceChildren(breadcrumb, heading, summary, summaryMessage, main);
   const dialog = ui.modal(root);
@@ -78,7 +80,8 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
     panel.setAttribute('aria-labelledby', tabButtons.get(tab).id);
     for (const [value, b] of tabButtons) { b.setAttribute('aria-selected', String(value === tab)); b.tabIndex = value === tab ? 0 : -1; }
     verified.parentElement.hidden = tab !== 'companies'; status.parentElement.hidden = category.parentElement.hidden = tab !== 'jobs';
-    add.hidden = tab !== 'companies' || !canManage();
+    add.hidden = tab === 'recommendations' || !canManage();
+    add.lastChild.textContent = tab === 'jobs' ? 'เพิ่มประกาศรับสมัคร' : 'เพิ่มสถานประกอบการ';
     q.parentElement.firstChild.textContent = tab === 'jobs' ? 'ค้นหาบริษัท / ตำแหน่ง / หมวดหมู่' : 'ค้นหาชื่อ / อีเมล / โทรศัพท์ / จังหวัด';
     applied = { q: q.value.trim(), province: province.value, ...(tab === 'jobs' ? { status: status.value, category: category.value } : { verified: verified.value }) };
     syncSummary();
@@ -258,13 +261,14 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
         const detail = button(row.title, () => openJob(row.id, detail)); detail.classList.add('f05-company-name');
         const more = moreButton(`จัดการประกาศ ${row.title}`, () => actions.open(more, async () => {
           const value = await api(`/job-postings/${row.id}`);
-          return [{label:'ดูรายละเอียด / ประวัติการพิจารณา',icon:'eye',run:()=>openJob(row.id,more)},...mutationItems(value,'job',row.id,more)];
+          return [{label:'Preview / รายละเอียดประกาศ',icon:'eye',run:()=>openJob(row.id,more)},...jobEditItems(value,more),...mutationItems(value,'job',row.id,more)];
         }));more.setAttribute('aria-controls',`${prefix}-actions`);
-        return [number,stack(detail,row.company_name,`วันที่ส่ง ${dateText(row.created_at)}`),jobCategoryLabel(row.category),String(row.quota),badge(row.status),more];
+        return [number,stack(detail,row.company_name,`วันที่ส่ง ${dateText(row.created_at)}`),jobCategoryLabel(row.category),jobCapacityNode(document,row),badge(row.status),more];
       }
       const more = moreButton(`จัดการ ${row.name}`, () => actions.open(more, async () => { const value = await api(`/${row.id}`); return [
         { label: 'ดูรายละเอียด', icon: 'eye', run: () => openCompany(row.id, 'info', more) },
         ...(canManage() ? [{ label: 'แก้ไขข้อมูล', icon: 'squarePen', run: async () => { const current = serial; const value = await api(`/${row.id}`); if (live() && active && current === serial) editCompany(value.company, more); } }] : []),
+        ...(canManage() ? [{ label: 'เพิ่มประกาศรับสมัคร', icon: 'plus', run: () => editJobs(value.company,null,more) }] : []),
         { label: 'ดูประกาศรับสมัครนักศึกษาสหกิจศึกษา', icon: 'briefcase', run: () => openCompany(row.id, 'jobs', more) },
         { label: 'ดูนักศึกษาสหกิจที่เกี่ยวข้อง', icon: 'person', run: () => openCompany(row.id, 'students', more) },
         ...mutationItems(value,'company',row.id,more),
@@ -305,8 +309,8 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
           }
           if (which === 'jobs') table(body, ['ตำแหน่งงาน / หมวดหมู่', 'จำนวนรับ', 'ค่าตอบแทน', 'สถานะ', 'จัดการ'], result.items.map(row => {
             const detail = button(row.title, () => openJob(row.id, opener)); detail.classList.add('f05-company-name');
-            const more = moreButton(`จัดการประกาศ ${row.title}`, () => modalActions.open(more, async () => { const current = await api(`/job-postings/${row.id}`); return [{label:'ดูรายละเอียดประกาศ',icon:'eye',run:()=>openJob(row.id,opener)},...mutationItems(current,'job',row.id,more,()=>openCompany(id,'jobs',opener))]; }));more.setAttribute('aria-controls',`${prefix}-modal-actions`);
-            return [stack(detail,jobCategoryLabel(row.category)),String(row.quota),row.compensation_text,badge(row.status),more];
+            const more = moreButton(`จัดการประกาศ ${row.title}`, () => modalActions.open(more, async () => { const current = await api(`/job-postings/${row.id}`); return [{label:'Preview / รายละเอียดประกาศ',icon:'eye',run:()=>openJob(row.id,opener)},...jobEditItems(current,opener),...mutationItems(current,'job',row.id,more,()=>openCompany(id,'jobs',opener))]; }));more.setAttribute('aria-controls',`${prefix}-modal-actions`);
+            return [stack(detail,jobCategoryLabel(row.category)),jobCapacityNode(document,row),row.compensation_text,badge(row.status),more];
           }), 'ประกาศรับสมัครนักศึกษาสหกิจศึกษาของสถานประกอบการ','companyJobs');
           else table(body, ['รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สาขา', 'ปี/ภาคเรียน', 'ตำแหน่ง', 'สถานะ', 'สถานที่ปฏิบัติงาน'], result.items.map(row => {
             const location = node('div'); renderWorkLocation(location, row.work_location);
@@ -321,9 +325,82 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
       }
       dialog.footer.append(button('ปิด', () => dialog.close()));
       if (canManage()) { const edit = decorate(button('แก้ไขข้อมูล', () => editCompany(value.company, opener)), 'squarePen'); edit.classList.add('f05-action-button'); dialog.footer.append(edit); }
+      if (canManage()) dialog.footer.append(decorate(button('เพิ่มประกาศรับสมัคร',()=>editJobs(value.company,null,opener),true),'plus'));
       appendMutationButtons(value,'company',id,opener);
       await drawTab(selected);
     } catch (error) { if (ticket === detailSerial) failure(error, dialog.message); }
+  }
+  function jobEditItems(value, opener) {
+    return value.can_edit ? [{ label:'แก้ไขประกาศ',icon:'squarePen',run:()=>editJobs(value.company,value.job,opener) }] : [];
+  }
+  function chooseJobCompany(opener) {
+    dialog.open('เลือกสถานประกอบการเพื่อเพิ่มประกาศ',opener,()=>++detailSerial);
+    const ticket=++detailSerial, picker=node('form',undefined,'coop-workspace-filters'), query=field(picker,'q','ค้นหาสถานประกอบการ'), find=node('button','ค้นหา'), entries=node('div'), pages=node('div',undefined,'coop-workspace-pager');
+    let sequence=0;
+    find.type='submit'; picker.append(find); dialog.body.append(picker,entries,pages); dialog.footer.append(button('ปิด',()=>dialog.close()));
+    async function searchCompanies(page=1) {
+      const current=++sequence; entries.replaceChildren(node('p','กำลังโหลด...')); pages.replaceChildren();
+      try {
+        const result=await api(`?${new URLSearchParams({q:query.value.trim(),page})}`);
+        if(!live()||ticket!==detailSerial||current!==sequence)return;
+        entries.replaceChildren();
+        if(!result.items.length)entries.append(node('p','ไม่พบสถานประกอบการ กรุณาเพิ่มทะเบียนบริษัทก่อน'));
+        for(const company of result.items)entries.append(button(`${company.name} · ${company.province}`,async()=>{try{const detail=await api(`/${company.id}`);if(live()&&ticket===detailSerial)editJobs(detail.company,null,opener);}catch(error){if(ticket===detailSerial)failure(error,dialog.message);}}));
+        pager(pages,result,searchCompanies);
+      } catch(error){if(ticket===detailSerial&&current===sequence)failure(error,dialog.message);}
+    }
+    picker.addEventListener('submit',event=>{event.preventDefault();searchCompanies();});searchCompanies();
+  }
+  function editJobs(company, job, opener) {
+    if(!canManage()||!live())return;
+    actions.close();modalActions.close();
+    dialog.open(job?'แก้ไขประกาศ':'เพิ่มประกาศรับสมัคร',opener,()=>{++detailSerial;dialog.panel.classList.remove('f05-job-modal');});dialog.setContext(company.name,'briefcase');
+    dialog.panel.classList.add('f05-job-modal');
+    const ticket=++detailSerial, form=node('form',undefined,'coop-workspace-form f05-job-editor'), cards=node('div',undefined,'recruit-job-cards'), preview=node('section',undefined,'coop-workspace-card');
+    form.id=`${prefix}-job-editor`;preview.hidden=true;
+    let next=0;
+    const addCard=button('เพิ่มตำแหน่งงาน',appendCard), summary=node('p','', 'coop-workspace-note'); summary.setAttribute('role','status');
+    addCard.classList.add('f05-job-add');const addIcon=node('i',undefined,'fa-solid fa-plus');addIcon.setAttribute('aria-hidden','true');addCard.prepend(addIcon);
+    function renumber(){const items=[...cards.children];items.forEach((card,index)=>{card.querySelector('.recruit-job-card__title').textContent=`ตำแหน่งที่ ${index+1}`;card.querySelector('.recruit-remove-job').hidden=items.length===1;});addCard.disabled=items.length>=10;summary.textContent=`${items.length} / 10 ตำแหน่ง`;}
+    function appendCard(){
+      if(dialog.busy||cards.children.length>=10)return;
+      const card=createRecruitJobCard({key:`${prefix}-job-${++next}`,onRemove:()=>{dialog.dirty=true;renumber();},onChange:()=>{dialog.dirty=true;preview.hidden=true;}});
+      for(const [name,max] of [['title',255],['description',20000],['compensation',500]])card.querySelector(`[data-job-field="${name}"]`).maxLength=max;
+      card.querySelector('[data-job-field="title"]').minLength=2;card.querySelector('[data-job-field="description"]').minLength=20;card.querySelector('[data-job-field="quota"]').max=9999;
+      cards.append(card);if(job)fillRecruitJobCard(card,job);renumber();
+    }
+    appendCard();addCard.hidden=!!job;
+    form.append(cards,addCard,summary,preview);dialog.body.append(form,node('p','ใช้ข้อมูลบริษัทเดิม ไม่ส่งอีเมลหรือสร้าง Magic Link; บันทึกแล้วเผยแพร่ได้จากรายละเอียดประกาศ','coop-workspace-note'));
+    if(job)dialog.body.prepend(jobCapacityNode(document,job));
+    const save=node('button','บันทึกประกาศ','teacher-button teacher-button--primary');save.type='submit';save.setAttribute('form',form.id);
+    const publish=node('button','บันทึกและเผยแพร่','teacher-button teacher-button--primary');publish.type='submit';publish.setAttribute('form',form.id);publish.hidden=!!job||!(role==='department_staff'||company.can_publish===true);
+    function values(){
+      if([...cards.children].some(card=>card.querySelector('[data-job-field="category"]').disabled)){dialog.message.textContent='กำลังโหลดหมวดหมู่งาน กรุณารอสักครู่';return null;}
+      if(!form.reportValidity())return null;
+      for(const card of cards.children){const modes=card.querySelector('[data-job-work-modes]'),missing=!card.querySelector('[data-work-mode]:checked');modes.querySelector('.recruit-field__error').textContent=missing?'เลือกรูปแบบการทำงานอย่างน้อยหนึ่งประเภท':'';if(missing){card.querySelector('[data-work-mode]').focus();return null;}}
+      return [...cards.children].map(readRecruitJobCard);
+    }
+    const previewButton=button('Preview',()=>{
+      const jobs=values();if(!jobs)return;
+      preview.replaceChildren(node('h3',`Preview · ${company.name}`));
+      for(const value of jobs){const section=node('section');grid(section,[['ตำแหน่ง',value.title],['หมวดหมู่',jobCategoryLabel(value.category)],['รายละเอียด',value.description],['จำนวนรับทั้งหมด',value.quota],['ค่าตอบแทน',value.compensation],['วันทำงานต่อสัปดาห์',value.workDaysPerWeek],['รูปแบบงาน',value.workModes.join(', ')]]);preview.append(section);}preview.hidden=false;preview.scrollIntoView({block:'nearest'});
+    });
+    dialog.footer.append(button('ยกเลิก',()=>dialog.close()),previewButton,save,publish);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();if(dialog.busy||dirtyConfirmation||!live())return;
+      const jobs=values();if(!jobs)return;const publishing=event.submitter===publish;
+      let succeeded=false;
+      dirtyConfirmation=showConfirmModal({title:publishing?'ยืนยันเผยแพร่ประกาศ':'ยืนยันบันทึกประกาศ',message:`${company.name} · ${jobs.length} ตำแหน่ง${publishing?' · เผยแพร่ให้นักศึกษาค้นหาได้ทันที':''}${job?.status==='published'?' · การแก้ไขมีผลกับประกาศที่เผยแพร่อยู่':''}`,parentModal:dialog.parent,returnFocus:publishing?publish:save,
+        onConfirm:async()=>{
+          if(!live()||ticket!==detailSerial)return;
+          dialog.busy=true;save.disabled=publish.disabled=true;
+          try{await api(job?`/job-postings/${job.id}`:`/${company.id}/jobs`,{method:job?'PATCH':'POST',body:job?{version:job.version,job:jobs[0]}:{jobPostings:jobs,...(publishing?{publish:true,confirmed:true}:{})}});if(live()&&ticket===detailSerial){succeeded=true;dialog.dirty=false;++summarySerial;summaryRequest=null;showToast(publishing?'เผยแพร่ประกาศแล้ว':'บันทึกประกาศแล้ว','success');}}
+          catch(error){failure(error,dialog.message);throw error;}
+          finally{dialog.busy=false;save.disabled=publish.disabled=false;}
+        },
+        onClose:()=>{dirtyConfirmation=null;if(succeeded)queueMicrotask(async()=>{if(!live()||ticket!==detailSerial)return;dialog.close();await load();if(live())await(job?openJob(job.id,opener):openCompany(company.id,'jobs',opener));});},
+      });
+    });
   }
   function editCompany(company, opener) {
     if (!canManage() || !live()) return;
@@ -375,7 +452,7 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
       const overview=card(j.title,'f05-job-overview');overview.append(node('p',value.company.name),badge(j.status),node('p',jobCategoryLabel(j.category),'f05-cell-secondary'));
       const metrics=node('div',undefined,'f05-job-metrics');
       for(const [label,content,image] of [['จำนวนที่รับ',`${j.quota} คน`,'person'],['ค่าตอบแทน',j.compensation_text,'info'],['วันทำงานต่อสัปดาห์',`${j.work_days_per_week} วัน`,'calendar'],['รูปแบบงาน',value.workModes.map(row=>({onsite:'On-site',work_from_home:'Work from Home',hybrid:'Hybrid'})[row.mode]).join(', '),'briefcase']]) {const metric=node('section');metric.append(icon(image),node('span',label),node('strong',content||'ไม่ระบุ'));metrics.append(metric);}
-      dialog.body.append(metrics,node('p','จำนวนที่รับตามประกาศ ไม่ใช่จำนวนที่ว่างคงเหลือ','coop-workspace-note'));
+      dialog.body.append(metrics,jobCapacityNode(document,j));
       grid(card('ข้อมูลประกาศ'),[['วันที่ส่ง',dateText(j.submitted_at)],['วันหมดอายุ',dateText(j.expires_at)],['ยืนยันอีเมลชุดประกาศ',value.submission?.verification_status==='verified'?'ยืนยันแล้ว':'ยังไม่ยืนยัน']]);
       card('รายละเอียดงาน').append(node('p',j.description,'f05-job-description'));
       if(j.rejection_reason)card('เหตุผลไม่อนุมัติ').append(node('p',j.rejection_reason,'f05-job-description'));
@@ -388,7 +465,10 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
       if (value.review_notice) dialog.body.append(node('p', value.review_notice, 'coop-workspace-note'));
       dialog.footer.append(button('ปิด', () => dialog.close()));
       appendMutationButtons(value,'job',id,opener);
-      if (value.can_review) for (const [action, label] of [['reject', 'ไม่อนุมัติ'], ['publish', 'อนุมัติและเผยแพร่']]) {
+      if (value.can_edit) dialog.footer.append(button('แก้ไขประกาศ',()=>editJobs(value.company,j,opener)));
+      if (value.source === 'authenticated_management') dialog.body.append(node('p','ประกาศเพิ่มโดยเจ้าหน้าที่/ผู้ดูแล สามารถเผยแพร่ได้โดยตรง สถานะอีเมลยังแสดงตามหลักฐานจริง','coop-workspace-note'));
+      if (value.can_review || value.can_publish) for (const [action, label] of [['reject', 'ไม่อนุมัติ'], ['publish', 'เผยแพร่ประกาศ']]) {
+        if(action==='reject'&&!value.can_review)continue;
         const b = button(label, () => {
           if (dialog.busy || dirtyConfirmation) return;
           dirtyConfirmation = showConfirmModal({ title: label, message: `${label}ประกาศ ${j.title}`, parentModal: dialog.parent,
@@ -396,7 +476,7 @@ export function mountCompanyDirectory({ root, request, getToken, role = 'departm
             onConfirm: async reason => {
               if (action === 'reject' && !reason?.trim()) throw Error('กรุณาระบุเหตุผล');
               dialog.busy = true;
-              try { await api(`/job-postings/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason } : {} });
+              try { await api(`/job-postings/${id}/${action}`, { method: 'POST', body: { version:j.version,...(action === 'reject' ? { reason } : value.can_publish ? {confirmed:true} : {}) } });
                 if (!live() || ticket !== detailSerial) return;
                 ++summarySerial; summaryRequest = null;
                 showToast('บันทึกผลพิจารณาแล้ว', 'success');

@@ -85,3 +85,7 @@ frontend/dist/
 
 # Private PostgreSQL backups/restore receipts; restricted local ACL required.
 /.local-db-backups/
+
+# User resume visual references contain personal data; never publish them.
+/backend/resources/resume-templates/Resume.pdf
+/backend/resources/resume-templates/*.pdf

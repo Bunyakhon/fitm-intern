@@ -36,7 +36,8 @@ function createCompanyManagementService(m, sessions) {
     const editable = !expired && ['pending_email_verification', 'pending_review', 'rejected'].includes(data.status);
     // Published editing requires immutable content revisions for reviewed evidence.
     // Preserve the existing review/history contract until that policy is approved.
-    return { ...data, workModes, version: version([data, workModes]), can_edit: editable,
+    const [capacityView] = await require('./jobCapacity.service').attachCapacity(m, [data], tx);
+    return { ...capacityView, workModes, version: version([data, workModes]), can_edit: editable,
       can_withdraw: !['withdrawn', 'expired'].includes(data.status), time_expired: expired };
   }
   async function ownedJob(company, id, tx, lock = false) {
@@ -113,11 +114,12 @@ function createCompanyManagementService(m, sessions) {
   }
   function updateJob(raw, id, input) {
     body(input, ['version', 'job']);
-    return withSession(raw, async ({ company, tx }) => {
+    return m.sequelize.transaction({ isolationLevel: 'READ COMMITTED' }, transaction => withSession(raw, async ({ company, tx }) => {
       const job = await ownedJob(company, id, tx, true), current = await jobView(job, tx);
       expected(input.version, current.version);
       if (!current.can_edit) fail(409, 'COMPANY_JOB_NOT_EDITABLE', 'แก้ไขได้เฉพาะประกาศรอยืนยันอีเมล รอพิจารณา หรือปฏิเสธที่ยังไม่หมดอายุ ประกาศเผยแพร่แล้วถอนได้หรือเพิ่มตำแหน่งใหม่');
       const values = validateJobPostingUpdatePayload(input.job, job.category);
+      await require('./jobCapacity.service').checkCapacity(m, job, tx, values.quota);
       // No submission lock here: verification locks Submission before Company.
       const submission = await m.JobSubmission.findOne({ where: { id: job.submission_id, company_id: company.id }, transaction: tx });
       if (!submission || !['pending_email_verification', 'verified'].includes(submission.verification_status))
@@ -127,7 +129,7 @@ function createCompanyManagementService(m, sessions) {
       await m.JobPostingWorkMode.destroy({ where: { job_posting_id: job.id }, transaction: tx });
       await m.JobPostingWorkMode.bulkCreate(values.workModes.map(mode => ({ job_posting_id: job.id, mode })), { transaction: tx });
       return { job: await jobView(job, tx) };
-    });
+    }, transaction));
   }
   function withdrawJob(raw, id, input) {
     body(input, ['version']);

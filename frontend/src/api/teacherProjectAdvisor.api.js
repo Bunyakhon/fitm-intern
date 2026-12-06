@@ -4,11 +4,12 @@ import { getRoleToken } from "../auth/roleAuthStorage.js";
 export const TEACHER_TOKEN_KEY = "teacherToken";
 
 export async function teacherRequest(path, options = {}) {
+  const { version, ...requestOptions } = options;
   const token = getRoleToken("teacher");
   const changed = () => Object.assign(new Error("สถานะเข้าสู่ระบบเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่"), { status: 401 });
   if (!token) throw changed();
   try {
-    const result = await apiRequest(path, { ...options, auth: false, headers: { Authorization: `Bearer ${token}` } });
+    const result = await apiRequest(path, { ...requestOptions, auth: false, headers: { ...(version ? { 'If-Match': version } : {}), Authorization: `Bearer ${token}` } });
     if (getRoleToken("teacher") !== token) throw changed();
     return result;
   } catch (error) {

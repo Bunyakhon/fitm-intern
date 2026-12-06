@@ -35,15 +35,19 @@ export function deleteStudentProfileImage(revision) {
   return apiRequest("/api/student-profile/profile-image", { method: "DELETE", headers: withRevision(revision) });
 }
 
-export function uploadStudentResume(file) {
+export function uploadStudentResume(file, { builderToken } = {}) {
   const formData = new FormData();
   formData.append("resume", file);
+  if (builderToken) formData.append('builder_token', builderToken);
 
   return apiRequest("/api/student-profile/resume", {
     method: "POST",
     body: formData,
   });
 }
+export const getStudentResume=()=>apiRequest('/api/student-profile/resume');
+export const deleteStudentResume=resume=>apiRequest('/api/student-profile/resume',{method:'DELETE',body:{id:resume.id,...(resume.version?{version:resume.version}:{})}});
+export const readStudentResume=(resume,download=false)=>apiRequest(`/api/student-profile/resume/${download?'download':'preview'}?${new URLSearchParams({id:resume.id,version:resume.version})}`,{responseType:'blob'});
 
 export function updateStudentInfo(data, revision) {
   if (!revision) throw new Error("กรุณาโหลดข้อมูลประวัติล่าสุดก่อนบันทึก");

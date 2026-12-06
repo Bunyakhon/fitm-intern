@@ -39,6 +39,7 @@ function createSuperAdminRouter({ authenticate = authenticateToken, service = cr
     }
   };
   router.get('/me', handle(null, req => service.own(req.user)));
+  router.use('/students/:studentId/resumes', require('./resumeBuilder.routes').createResumeBuilderRouter(require('../models'), 'super_admin'));
   router.use('/coop-prerequisite-catalog/criteria', require('./coopEligibilityCriteria.routes').createCriteriaRouter(require('../models'), 'super_admin'));
   router.use('/f05', require('./coopWorkspace.routes').createCompanyDirectoryRouter(require('../models'), 'super_admin'));
   router.use('/t03', require('./coopWorkspace.routes').createCoopSearchRouter(require('../models'), 'super_admin'));

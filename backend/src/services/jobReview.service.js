@@ -29,7 +29,8 @@ async function reviewHistory(m, id, transaction, publicView = false) {
 function createJobReviewService(m) {
   return { async review(context, id, decision, body) {
     if(!['department_staff','super_admin'].includes(context?.role))throw new WorkflowError('ไม่มีสิทธิ์พิจารณาประกาศ',403);
-    uuid(id); const reason = decisionPayload(body, decision);
+    uuid(id); const { version, ...decisionBody } = body || {};
+    const reason = decisionPayload(decisionBody, decision);
     if (!['approve', 'reject'].includes(decision)) throw new WorkflowError('Unsupported review decision');
     return m.sequelize.transaction(async transaction => {
       await m.sequelize.query("SET LOCAL lock_timeout='5s'", { transaction });
@@ -39,13 +40,25 @@ function createJobReviewService(m) {
       if (!job || job.archived_at) throw new WorkflowError('Job posting was not found', 404);
       if (job.status !== 'pending_review' || (job.expires_at && job.expires_at <= new Date())) throw new WorkflowError('Job is no longer eligible for review', 409);
       const submission = await m.JobSubmission.findByPk(job.submission_id, { transaction });
-      if (!submission || submission.verification_status !== 'verified') throw new WorkflowError('Submission email must be verified before review', 409);
+      const directory = require('./companyDirectoryJobs.service');
+      const managed = await directory.managedOrigin(m, id, transaction);
+      const before = await directory.directoryJobView(m, job, transaction);
+      if ((managed || version !== undefined) && version !== before.version) throw new WorkflowError('ประกาศเปลี่ยนแล้ว กรุณาเปิดรายละเอียดล่าสุดก่อนยืนยัน', 409);
+      if (!submission || submission.verification_status !== 'verified' && !managed) throw new WorkflowError('Submission email must be verified before review', 409);
+      if (decision === 'approve') {
+        // Revalidate complete content on direct publication; legacy values may remain unchanged.
+        require('../validators/jobSubmission.validator').validateJobPostingUpdatePayload({ title: job.title, category: job.category,
+          description: job.description, quota: job.quota, compensation: job.compensation_text,
+          workDaysPerWeek: job.work_days_per_week, workModes: before.workModes }, job.category);
+        await directory.requireDirectoryAudit(m, transaction);
+      }
       const now = new Date(), status = decision === 'approve' ? 'published' : 'rejected';
       await job.update({ status, reviewed_at: now, published_at: decision === 'approve' ? now : null, rejection_reason: decision === 'reject' ? reason : null }, { transaction });
       const review = await m.JobPostingReview.create({ job_posting_id: id,
         department_staff_id: context.role === 'department_staff' ? principal.id : null,
         super_admin_id: context.role === 'super_admin' ? principal.id : null,
         from_status: 'pending_review', to_status: status, decision, reason }, { transaction });
+      if (decision === 'approve') await directory.directoryAudit(m, context, principal, job, 'JOB_POSTING_PUBLISH', before, await directory.directoryJobView(m, job, transaction), transaction);
       if (context.role === 'super_admin') await m.AdminAuditLog.create({ actor_id: principal.id, action: `job-postings.${decision}`,
         target_type: 'job_posting', target_id: id, changes: { actor_role: 'super_admin', decision, review_id: review.id, reason_recorded: Boolean(reason) } }, { transaction });
       await authorizeWorkspace(m, context, context.role === 'super_admin' ? 'job-postings.review' : 'companies.manage', transaction);

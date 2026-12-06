@@ -25,6 +25,10 @@ function requireRecruitmentSubmissionEnabled(req, res, next) {
 
 function createJobSubmissionRouter(dependencies = {}) {
   const router = express.Router();
+  router.get('/job-categories', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ categories: require('../constants/jobCategories').JOB_CATEGORIES });
+  });
   router.get('/captcha-config', (req, res) => {
     res.set('Cache-Control', 'no-store');
     try { res.json(require('../services/captcha.service').getPublicRecruitmentCaptchaConfig()); }

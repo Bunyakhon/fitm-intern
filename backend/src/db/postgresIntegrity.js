@@ -886,3 +886,4 @@ for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].
 const advising = require('./coopAdvisingIntegrity');
 module.exports.constraints = module.exports.constraints.filter(item => !advising.constraints.some(next => next.table_name === item.table_name && next.name === item.name));
 for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...advising[key]);
+for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].push(...require('./resumeBuilderIntegrity')[key]);

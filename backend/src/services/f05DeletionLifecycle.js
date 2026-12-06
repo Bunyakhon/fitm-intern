@@ -33,6 +33,11 @@ function createF05DeletionLifecycle(m) {
     const tokens = await m.CompanyAccessToken.findAll({where:{company_id:companyId,...(kind === 'job' ? {job_submission_id:row.submission_id} : {})},
       attributes:['id','job_submission_id','revoked_at'],order:[['id','ASC']],transaction,...(lock ? {lock:transaction.LOCK.UPDATE} : {})});
     const retained = await retainedReferences('job_postings',jobIds,['public.job_posting_work_modes.job_posting_id'],transaction);
+    // Direct publication has an immutable F05 audit rather than a self-review.
+    // Match the existing database deletion guard even when no review FK exists.
+    const historicalJobs = jobs.filter(job => !['pending_email_verification','pending_review'].includes(job.status)
+      || job.published_at || job.reviewed_at || job.withdrawn_at);
+    if (historicalJobs.length) retained.push({reference:'job_posting_lifecycle',count:historicalJobs.length});
     if (kind === 'company') {
       retained.push(...await retainedReferences('companies',[companyId],['public.job_postings.company_id','public.job_submissions.company_id','public.company_access_tokens.company_id'],transaction));
       retained.push(...await retainedReferences('job_submissions',submissionIds,['public.job_postings.submission_id','public.company_access_tokens.job_submission_id'],transaction));

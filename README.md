@@ -4,6 +4,31 @@
 
 Branding ปัจจุบัน (14 พฤศจิกายน 2026): Header ใช้ **CWIE-IT CoopConnect** และคำอธิบาย **ระบบจัดการสหกิจศึกษา** สองบรรทัด พร้อมโลโก้เดิม `/images/logo_kiwi.png`; ลิงก์แบรนด์กลับ `/index.html` และ Browser Title ใช้ `ชื่อหน้า | CWIE-IT CoopConnect`. เปลี่ยนเฉพาะ Branding; เนื้อหา Privacy/Terms ยังรอเจ้าของเอกสารทบทวนชื่อเดิม. **Tests: NOT RUN — USER-OWNED TESTING; PENDING USER VERIFICATION.** รายการไฟล์และ Manual Acceptance สำหรับงานนี้อยู่ใน [Current Handoff](HANDOFF_fitm-intern.md).
 
+## Resume Builder — 6 ธันวาคม 2026
+
+เข้า Resume Builder จาก Card **Resume ของคุณ** ในเมนูค้นหาสถานประกอบการ แทนเมนูแยกใน Student Sidebar: เลือก **อัปโหลด Resume PDF** เพื่อใช้ Upload/Preview/Download/Replace/Delete เดิม หรือ **สร้าง Resume เอง** เพื่อสร้างร่างใหม่/เปิด Dashboard และ Editor เดิม; ปุ่มกลับและการย้อนกลับจาก Builder คืนมาที่ Card Resume. การสลับตัวเลือก UI ไม่เปลี่ยนแหล่ง Matching; แถบสถานะแสดง PDF ที่อัปโหลดหรือชื่อ Builder/revision ที่เลือกจริง และคง confirmation/unsaved draft guards เดิม.
+
+Builder รองรับหลาย Draft และ Classic v1. ร่างใหม่ Auto Fill ข้อมูลจริงจาก Profile อัตโนมัติ: ชื่อไทย/อังกฤษ รูป อีเมล โทรศัพท์ ที่อยู่ปัจจุบัน การศึกษา/GPA ที่มีจริง Technical/Language/Related Skills และ Training; ข้อมูลที่ไม่มีเว้นว่าง ไม่ทับ Draft เดิม. นำเข้าเพิ่มเติมได้พร้อมเลือกส่วนและยืนยันก่อนเขียนทับ. รูปใหม่เก็บชั่วคราวในร่าง/Preview และบันทึกด้วย API เดิมเมื่อกดบันทึก; เปิด Editor ไม่บันทึก DB หรือเลือก Matching. Workspace Desktop 45/55 และ Mobile สลับ Editor/Preview; Preview ว่างแสดง A4 และแยก validation/loading/error พร้อม debounce. คง Preview/Download/Duplicate/เลือก revision ด้วย confirmation, CAS และ immutable snapshot ใน `student_files`/Private Storage เดิม; บันทึก Draft ไม่เปลี่ยน Matching และลบฉบับที่เลือกใช้ fallback เดิม. ไม่เปลี่ยน Profile/คำร้อง; Preview/Export ใช้ PDF generator เดียวกัน (pdf-lib + fontkit/Noto Sans Thai และ PDF.js เดิม) โดยคง Layout/Typography ของ Classic v1.
+
+**Source implemented; SQL activation / manual acceptance pending.** ผู้ใช้ยืนยันวันที่ 6 ธันวาคม 2026 ให้ใช้ `backend/resources/resume-templates/Resume.pdf` เป็น Visual Reference โดยตรง แทนชื่อ `classic-reference.pdf` ในข้อกำหนดก่อนหน้า; ปิด blocker เรื่องชื่อไฟล์แล้ว. Classic v1 วัดตำแหน่ง/ขนาดจากไฟล์นี้: margin ซ้ายประมาณ 34 pt, เนื้อหา 140 pt, photo 85.5×107.3 pt, ชื่อ 24 pt แยกสองบรรทัด, title ด้านขวา, body 10 pt/leading 15 pt, contact สองคอลัมน์ และเส้นแบ่งจากคอลัมน์เนื้อหาไปขอบขวา. ใช้ Noto Sans Thai จาก assets เดิมของโปรเจกต์พร้อม OFL license ที่คัดลอกเข้า Backend; ไม่เพิ่ม dependency. ใช้ weight emphasis และ Noto สำหรับตัวละตินแทน DMSans/PPNeueMachina ใน reference จึงยังรอผู้ใช้ตรวจ typography/Thai text extraction/pagination จริง. Runtime สร้าง PDF ใหม่จากข้อมูลนักศึกษา ไม่อ่าน/ฝังหน้า ข้อความ รูปถ่าย หรือ subset fonts จาก reference; ระบุ ignore path ของ `Resume.pdf` โดยตรงและคง wildcard เดิม.
+
+ผู้ใช้ตรวจ/Apply SQL ใน `backend/src/db/migrations/` ตามลำดับ: `20261206_resume_builder_preflight.sql` → `20261206_resume_builder_forward.sql` → `20261206_resume_builder_postflight.sql` (PostgreSQL 16 / intern_system / public). เพิ่มเพียง `student_resumes`, owner/FK/JSON checks/CAS และ unique active selection; ขยาย permission allowlist เดิมโดยไม่ grant บัญชี. Docker ปฏิเสธสิทธิ์อ่าน Schema จึงยังไม่ตรวจเทียบฐานข้อมูลจริง และไม่ได้ Apply SQL.
+
+API: `/api/student-resumes` สำหรับ Student เจ้าของ; `/api/admin/students/:studentId/resumes` สำหรับ Super Admin ผ่าน live RBAC เดิม. ทั้งสองรองรับ CRUD, `autofill`, `preview`, `:id/duplicate`, `:id/select`, `:id/preview`, `:id/download`, `:id/photo`. Super Admin ต้องมี `student-resumes.read` และ permission เฉพาะ `student-resumes.manage`, `student-resumes.select`, `student-resumes.delete`; คง development gate/นโยบายห้ามแก้สิทธิ์ตนเองและ audit actor จริง. ไม่เปิด Draft ให้ Teacher/Staff และไม่เพิ่มหน้า Admin ใหม่.
+
+Backend/NLP ต้อง deploy คู่กัน: Builder ส่งเฉพาะ technical skills/desired title/About Me ของ snapshot ที่เลือกผ่าน optional `candidate.resume_structured` ใน `job-matching.v2`; ไม่สกัด PDF ซ้ำและไม่เปลี่ยนสูตร/normalization/calibration. External Resume upload ยังใช้ระบบเดิม; แทน Builder ที่ใช้อยู่ต้องยืนยัน current source token.
+
+คำสั่งสำหรับผู้ใช้รันเองจาก repository root (Codex ไม่ได้ติดตั้ง/Build/Deploy):
+
+```powershell
+npm --prefix backend install
+npm --prefix frontend install
+docker compose build backend frontend nlp-service
+docker compose up -d --force-recreate backend frontend nlp-service
+```
+
+หาก Compose ใช้ anonymous `node_modules` volume เดิมที่ยังไม่มี dependencies ให้ผู้ใช้อัปเดตด้วย `docker compose exec backend npm install` และ `docker compose exec frontend npm install` แล้ว restart ทั้งสอง service. Local NLP ที่ไม่ใช้ Docker: `python -m pip install -r nlp-service/requirements.txt`. Local E5 provisioning ใช้แนวทางใน [NLP README](nlp-service/README.md); รอบนี้ไม่ดาวน์โหลด/ติดตั้ง model. Dependency/lockfile และ model provisioning ที่ค้างจากงานเดิมยังต้องตรวจโดยผู้ใช้; ไม่เพิ่ม dependency ใหม่ในงาน Builder. **Tests: NOT RUN — USER-OWNED TESTING.**
+
 ## Week 4 — ติดตามคำร้องและหนังสือ — 5 ธันวาคม 2026
 
 S06 อยู่ในหน้า Student Coop เมนูคำร้องเดิม: ดูสถานะคำร้อง หนังสือขอความอนุเคราะห์ หนังสือส่งตัว วันที่อัปเดต และประวัติฉบับเอกสาร พร้อม preview/download ฉบับที่สร้างไว้ผ่าน API ที่ตรวจเจ้าของคำร้อง. Staff ใช้เมนูตรวจสอบคำร้องและจัดการเอกสารเดิมร่วมกัน: จำนวนสรุปจากฐานข้อมูล ตาราง ค้นหา ตัวกรองปี/สาขา/สถานะ pagination รายละเอียดและ timeline; ยกเลิกด้วยเหตุผล/confirmation และ transition เดิมเท่านั้น.
@@ -30,9 +55,9 @@ Staff ดูผล/รายละเอียด/สถานะ/ประว�
 
 **Migration Phase1 และ Phase2–4 ทั้ง 6 ไฟล์ Apply สำเร็จตามผลผู้ใช้ ห้ามแก้หรือรันซ้ำ. ไม่ต้องมี SQL ใหม่สำหรับรอบนี้.** ไม่มี C04 Human Approval แยก และไม่เปิด Admin Approval. S03/S04 เดิมคงไว้. Source scope ครบ; Permissions/Criteria Configuration/ข้อมูลจริงสำหรับ Matching และ Manual Acceptance ยังรอผู้ใช้. [Week 3 Manual Acceptance ทั้ง 6 Requirements](docs/testing/C04_PHASE1_MANUAL_ACCEPTANCE.md). **Tests: NOT RUN — USER-OWNED TESTING.**
 
-## Student Matching — 2 ธันวาคม 2026
+## Student Matching — 6 ธันวาคม 2026
 
-Student Job Recommendations มี 3 โหมด: Skills 100%, Resume 100% และ Combined **Skills 30% + Resume 70%** เมื่อข้อมูลครบ; Combined ใช้แหล่งเดียว 100% เมื่ออีกแหล่งไม่มีข้อมูลพร้อมใช้ พร้อมแสดง actual mode/weights/fallback. ใช้ API เดิมโดย Combined ไม่ส่ง `source`; คะแนนคือ TF-IDF/Cosine text similarity. Matching รักษา Technical Tokens แยกจาก Chatbot และ Resume Extraction ผูกผลกับ file identity ปัจจุบัน. [Manual Acceptance/Focused Regression Cases](docs/testing/JOB_MATCHING_MANUAL_RETEST.md) ยัง PENDING USER RESULTS; ไม่มี Database/SQL/Dependency ใหม่.
+S04/S19 ใช้ **Job Compatibility Score**: Skills = Normalized Skills 70% + Semantic 30%; Resume = Technical Skills 45% + Desired Job Title 35% + Semantic 20%; Combined = Profile 30% + Resume 70%. ใช้ Local `intfloat/multilingual-e5-small` ผ่าน NLP Service เดิม โดยแยกเฉพาะ Skills/About Me/ความสนใจตำแหน่งและสกัดเป็นแนวคิดทางเทคนิคก่อน Embedding; ไม่ใช้การศึกษา/สาขา/GPAX/ประสบการณ์/โครงงาน/ใบรับรอง/ข้อมูลส่วนตัว. ขาดแหล่งข้อมูลใช้ fallback เดิม; ขาดองค์ประกอบหรือโมเดลไม่พร้อมคิดส่วนนั้นเป็น 0 ไม่แจกน้ำหนักเพิ่ม. API Frontend เดิมคงอยู่; Backend ↔ NLP ใช้ `job-matching.v2` ต้อง deploy คู่กัน. ไม่มี Schema/SQL ใหม่; เพิ่ม dependencies เฉพาะ Local Embedding และต้อง provision โมเดลเองตาม [NLP setup](nlp-service/README.md#s04s19-local-hybrid-matching). Source complete; Model provisioning/runtime acceptance ยังรอผู้ใช้ตาม [Current Handoff](HANDOFF_fitm-intern.md). **Tests: NOT RUN — USER-OWNED TESTING.**
 
 ## Project Development Standard — 30 พฤศจิกายน 2026
 

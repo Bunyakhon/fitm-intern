@@ -324,8 +324,9 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   async function logs(query) {
     p.object(query, ['page', 'limit', 'action', 'target_type'], { empty: true });
     const q = p.listQuery(Object.fromEntries(['page', 'limit'].filter(key => query[key] !== undefined).map(key => [key, query[key]])));
-    const actions = ['account.create', 'account.delete', 'account.roles', 'account.update', 'account.status', 'account.permissions', 'membership.status', 'setting.update', 'account.password', 'session.logout', 'week5'];
-    const targets = ['student', 'teacher', 'department_staff', 'super_admin', 'setting', 'coop_advising', 'coop_chairman'];
+    const actions = ['account.create', 'account.delete', 'account.roles', 'account.update', 'account.status', 'account.permissions', 'membership.status', 'setting.update', 'account.password', 'session.logout', 'week5',
+      'companies.create', 'companies.update', 'companies.delete', 'job-postings.create', 'job-postings.update', 'job-postings.publish', 'job-postings.approve', 'job-postings.reject', 'job-postings.delete', 'job-postings.withdraw'];
+    const targets = ['student', 'teacher', 'department_staff', 'super_admin', 'setting', 'coop_advising', 'coop_chairman', 'company', 'job_posting'];
     const where = {};
     for (const [key, allowed] of [['action', actions], ['target_type', targets]]) {
       if (query[key] === undefined || query[key] === 'all') continue;

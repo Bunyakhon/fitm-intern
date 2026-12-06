@@ -14,7 +14,7 @@ function getNlpMatchingConfig() {
 
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""),
-    timeoutMs: readIntegerEnv("NLP_SERVICE_TIMEOUT_MS", 5000, 1000, 30000),
+    timeoutMs: readIntegerEnv("NLP_SERVICE_TIMEOUT_MS", 25000, 1000, 30000),
   };
 }
 

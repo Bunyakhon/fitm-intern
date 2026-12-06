@@ -1,6 +1,10 @@
 const { object, text, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
 const { hasPermission } = require('./permissionPolicy');
 const PERMISSIONS = Object.freeze({
+  'student-resumes.read': 'อ่าน Resume Builder ของนักศึกษาตามสิทธิ์ผู้ดูแลโดยชัดแจ้ง',
+  'student-resumes.manage': 'สร้าง/แก้ไข/สำเนา Resume โดยบันทึกผู้ดูแลจริง',
+  'student-resumes.select': 'เลือก revision Resume สำหรับ Matching หลังยืนยัน',
+  'student-resumes.delete': 'ลบ Resume ตาม lifecycle โดยรักษาไฟล์ที่อ้างอิงร่วมกัน',
   'week5.read': 'ค้นหาและอ่านข้อมูลที่ปรึกษา/อาจารย์นิเทศทุกขอบเขตพร้อมประวัติ Week 5',
   'week5.requests.manage': 'สร้างและแก้ไขคำขอที่ปรึกษา/อาจารย์นิเทศโดยบันทึก Admin ผู้กระทำจริง',
   'week5.confirmations.manage': 'จัดการการตอบรับและยืนยัน Week 5 โดยแสดงหลักฐานว่า Admin เป็นผู้ดำเนินการ',
@@ -11,8 +15,8 @@ const PERMISSIONS = Object.freeze({
   'coop-prerequisite-catalog.IT.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา IT แยกตามปีการศึกษา',
   'coop-prerequisite-catalog.INE.manage': 'จัดการเกณฑ์และรายวิชาสหกิจศึกษา INE แยกตามปีการศึกษา',
   'companies.read': 'อ่านทะเบียนบริษัทและประกาศงาน F05',
-  'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัท F05 และตรวจความคิดเห็นขอเผยแพร่ S19 (ใช้ Workspace ร่วมกับ companies.read)',
-  'job-postings.review': 'พิจารณาประกาศ F05 ด้วยผู้กระทำจริง',
+  'companies.manage': 'เพิ่ม/แก้ไขทะเบียนบริษัทและประกาศ F05 รวมจำนวนรับ และตรวจความคิดเห็น S19 (ใช้ร่วมกับ companies.read)',
+  'job-postings.review': 'พิจารณาประกาศ Public และเผยแพร่ประกาศ F05 จากพื้นที่จัดการด้วยผู้กระทำจริง',
   'companies.delete': 'ลบสถานประกอบการ F05 หรือเก็บถาวรเมื่อมีประวัติที่ต้องรักษา',
   'job-postings.delete': 'ลบประกาศ F05 ทุกสถานะ หรือเก็บถาวรเมื่อมีประวัติอ้างอิง',
   'job-postings.withdraw': 'ถอนประกาศ F05 ที่เผยแพร่ โดยรักษาคำร้องและประวัติ',

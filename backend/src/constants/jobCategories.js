@@ -1,5 +1,4 @@
-// Keep aligned with frontend/src/data/jobCategories.js across the separately
-// packaged services. New writes accept only JOB_CATEGORIES.
+// Authoritative catalog, also served to every frontend through the catalog API.
 const JOB_CATEGORIES = Object.freeze([
   'Software Development',
   'Web Development',
@@ -13,6 +12,10 @@ const JOB_CATEGORIES = Object.freeze([
   'IT Support',
   'Software Testing / QA',
   'IoT & Embedded Systems',
+  'System Administration',
+  'UI/UX Design',
+  'IT Business Analysis',
+  'IT Other',
 ]);
 const LEGACY_JOB_CATEGORIES = Object.freeze([
   'information_technology', 'business', 'design', 'engineering', 'other',

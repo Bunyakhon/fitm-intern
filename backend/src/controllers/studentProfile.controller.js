@@ -9,8 +9,9 @@ const {
   resolveStoragePath,
   toStorageRelativePath,
 } = require("../config/storage");
-const { extractResumeText, normalizeExtractedText, isUsableResumeText } = require("../services/resumeText.service");
+const { extractResumeText, normalizeResumeSections, isUsableResumeText } = require("../services/resumeText.service");
 const { extractResumeWithOcr } = require("../services/resumeOcr.client");
+const resumes = require('../services/studentResume.service').createStudentResumeService(require('../models'));
 
 // All profile mutations use the same aggregate transaction/revision service.
 const aggregateController = require("./studentProfileAggregate.controller");
@@ -26,7 +27,8 @@ const removeFileIfPresent = async (storagePath) => {
   }
 
   try {
-    await fs.unlink(resolveStoragePath(storagePath));
+    const owner=storagePath.match(/^students\/([a-f0-9-]{36})\/resume\//i)?.[1];
+    if(owner)await resumes.cleanup(owner,storagePath);
   } catch (error) {
     if (error.code !== "ENOENT") {
       throw error;
@@ -57,6 +59,11 @@ const uploadResume = async (req, res) => {
       await fs.unlink(uploadedFile.path).catch(() => {});
       return res.status(400).json({ message: "ตำแหน่งจัดเก็บไฟล์ไม่ถูกต้อง" });
     }
+    const absolute=await require('../services/studentResume.service').ownedPath(student.id,newStoragePath);
+    const bytes=await fs.readFile(absolute);
+    if(bytes.length>10*1024*1024 || !bytes.subarray(0,5).equals(Buffer.from('%PDF-'))){
+      await fs.unlink(absolute);return res.status(400).json({message:'รองรับเฉพาะไฟล์ PDF (application/pdf) ขนาดไม่เกิน 10MB'});
+    }
 
     const originalName = (
       path.basename(uploadedFile.originalname.replace(/\\/g, "/")) || "resume.pdf"
@@ -66,6 +73,7 @@ const uploadResume = async (req, res) => {
       async (transaction) => {
         // Serialize first uploads too, when there is no Resume row to lock yet.
         await Student.findByPk(student.id, { attributes: ["id"], transaction, lock: transaction.LOCK.UPDATE });
+        await require('../services/resumeBuilderSource.service').release(require('../models'),student.id,transaction,req.body?.builder_token,true);
         const existingResume = await StudentFile.findOne({
           where: {
             student_id: student.id,
@@ -126,12 +134,12 @@ const uploadResume = async (req, res) => {
     let extractionMethod = null;
     try {
       const pdfBytes = await fs.readFile(resolveStoragePath(newStoragePath));
-      const nativeText = normalizeExtractedText(await extractResumeText(pdfBytes));
+      const nativeText = normalizeResumeSections(await extractResumeText(pdfBytes, { preserveLines: true }));
       if (isUsableResumeText(nativeText)) {
         extracted = nativeText;
         extractionMethod = "pdf_text";
       } else {
-        const ocrText = normalizeExtractedText(await extractResumeWithOcr(pdfBytes));
+        const ocrText = normalizeResumeSections(await extractResumeWithOcr(pdfBytes));
         if (isUsableResumeText(ocrText)) {
           extracted = ocrText.slice(0, 20_000);
           extractionMethod = "ocr";
@@ -177,7 +185,7 @@ const uploadResume = async (req, res) => {
     }
 
     console.error("UPLOAD RESUME ERROR:", error);
-    return res.status(500).json({ message: "ไม่สามารถอัปโหลด Resume ได้" });
+    return res.status(error.status === 409 ? 409 : 500).json({ message: error.status === 409 ? error.message : "ไม่สามารถอัปโหลด Resume ได้" });
   }
 };
 
@@ -190,4 +198,27 @@ module.exports = {
   uploadProfileImage,
   getProfileImage,
   uploadResume,
+  getResume: resumeAction((req)=>resumes.get(req.user.id)),
+  deleteResume: resumeAction((req)=>resumes.remove(req.user.id,req.body)),
+  previewResume: resumeContent(false),
+  downloadResume: resumeContent(true),
 };
+
+function resumeAction(action){return async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  try{res.json(await action(req));}catch(error){resumeError(error,res);}
+};}
+function resumeError(error,res){
+  const code=error.original?.code || error.parent?.code;
+  const status=['23503','55P03','40P01','40001'].includes(code)?409:error.code==='ENOENT'?404:[400,403,404,409].includes(error.status)?error.status:503;
+  res.status(status).json({message:code==='23503'?'Resume นี้มีข้อมูลอ้างอิงที่ต้องรักษา จึงยังลบไม่ได้':code&&status===409?'Resume กำลังถูกแก้ไข กรุณาโหลดใหม่':status===503?'ยังจัดการไฟล์ Resume ไม่สำเร็จ กรุณาลองใหม่':status===404?'ไม่พบไฟล์ Resume':error.message});
+}
+function resumeContent(download){return async(req,res)=>{
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"});
+  try{
+    const file=await resumes.file(req.user.id,req.query.id,req.query.version);
+    res.type('application/pdf');
+    if(download)res.download(file.path,file.name,{headers:{'Content-Type':'application/pdf'}},error=>{if(error&&!res.headersSent)resumeError(error,res);});
+    else{res.attachment(file.name);res.type('application/pdf');res.set('Content-Disposition',res.get('Content-Disposition').replace(/^attachment/,'inline'));res.sendFile(file.path,error=>{if(error&&!res.headersSent)resumeError(error,res);});}
+  }catch(error){resumeError(error,res);}
+};}

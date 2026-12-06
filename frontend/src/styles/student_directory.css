@@ -35,20 +35,21 @@
 #panel-job-matching .s16-data-table[data-directory-kind=companies] tr > :nth-child(4),
 #panel-job-matching .s16-data-table[data-directory-kind=jobs] tr > :nth-child(5) { text-align: center; font-variant-numeric: tabular-nums; }
 #panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(1) { width: 5%; }
-#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(2) { width: 25%; }
-#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(3) { width: 16%; }
-#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(4) { width: 12%; }
-#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(5) { width: 32%; }
+#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(2) { width: 24%; }
+#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(3) { width: 14%; }
+#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(4) { width: 20%; }
+#panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(5) { width: 27%; }
 #panel-job-matching .s16-data-table[data-directory-kind=companies] col:nth-child(6) { width: 10%; }
 #panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(1) { width: 4%; }
-#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(2) { width: 22%; }
-#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(3) { width: 10%; }
+#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(2) { width: 20%; }
+#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(3) { width: 9%; }
 #panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(4) { width: 12%; }
-#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(5) { width: 7%; }
-#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(6) { width: 12%; }
-#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(7) { width: 14%; }
+#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(5) { width: 15%; }
+#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(6) { width: 10%; }
+#panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(7) { width: 11%; }
 #panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(8) { width: 11%; }
 #panel-job-matching .s16-data-table[data-directory-kind=jobs] col:nth-child(9) { width: 8%; }
+#panel-job-matching .s16-data-table:has(.job-capacity) :is(th,td) { padding-block:10px; }
 #panel-job-matching .s16-company-name { display: flex; align-items: flex-start; gap: var(--space-2); }
 #panel-job-matching .s16-company-name > svg { width: 20px; height: 20px; flex: 0 0 20px; color: var(--primary); }
 #panel-job-matching .s16-data-table .f05-cell-stack strong { color: var(--primary-dark); }

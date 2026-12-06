@@ -113,6 +113,7 @@ module.exports = (sequelize) => {
       tableName: "coop_requests",
       underscored: true,
       timestamps: true,
+      indexes: [{ name: 'coop_requests_job_capacity_idx', fields: ['job_posting_id', 'status'] }],
       // Optional before C04 Phase 2 activation; readers use the compatibility accessor.
       defaultScope: { attributes: { exclude: ['eligibility_criteria_snapshot', 'eligibility_criteria_set_id'] } },
       validate: {

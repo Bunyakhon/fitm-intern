@@ -73,14 +73,20 @@ function createStudentCompanyDirectoryService(m) {
         const companies = await m.Company.findAll({ where: { [Op.and]: [{ id: { [Op.in]: selectedIds } }, companyVisibilityWhere(database)] },
           attributes: COMPANY_FIELDS, include: [{ model: m.JobPosting, as: 'jobPostings', separate: true, limit: 1,
             attributes: ['id', 'company_id', 'description'], where: jobsWhere(now), order: [['published_at', 'DESC'], ['id', 'ASC']] }], transaction });
-        const counts = await m.JobPosting.findAll({ where: { company_id: { [Op.in]: selectedIds }, ...jobsWhere(now) },
-          attributes: ['company_id', [fn('COUNT', col('id')), 'jobs'], [fn('SUM', col('quota')), 'quota']], group: ['company_id'], raw: true, transaction });
-        const byId = new Map(companies.map(row => [row.id, row])), byCount = new Map(counts.map(row => [row.company_id, row]));
+        const capacityJobs = await require('./jobCapacity.service').attachCapacity(m, await m.JobPosting.findAll({
+          where: { company_id: { [Op.in]: selectedIds }, ...jobsWhere(now) }, attributes: ['id', 'company_id', 'quota'], transaction }), transaction);
+        const byId = new Map(companies.map(row => [row.id, row])), byCount = new Map();
+        for (const job of capacityJobs) {
+          const count = byCount.get(job.company_id) || { jobs: 0, quota: 0, reserved: 0, remaining: 0, overbooked: false };
+          count.jobs++; count.quota += job.capacity.total; count.reserved += job.capacity.reserved;
+          count.remaining += job.capacity.remaining; count.overbooked ||= job.capacity.overbooked; byCount.set(job.company_id, count);
+        }
         for (const id of selectedIds) {
           const company = byId.get(id), count = byCount.get(id);
           if (!company || !count) fail(409, 'STUDENT_DIRECTORY_CHANGED', 'ข้อมูลเปลี่ยนแล้ว กรุณาค้นหาอีกครั้ง');
           items.push({ ...await companyView(company, now, transaction, company.jobPostings?.[0] || null), published_job_count: Number(count.jobs),
-            announced_quota: Number(count.quota), recommendation_state: 'not_loaded' });
+            announced_quota: Number(count.quota), capacity: { ...require('./jobCapacity.service').capacity(count.quota, count.reserved), remaining: count.remaining, overbooked: count.overbooked,
+              availability: count.remaining === 0 ? 'full' : count.remaining === 1 ? 'last_place' : 'available' }, recommendation_state: 'not_loaded' });
         }
       }
       return { items, pagination: { page, pageSize: 12, totalItems, totalPages }, visibility: 'eligible_published_jobs_only' };
@@ -99,7 +105,8 @@ function createStudentCompanyDirectoryService(m) {
       const rows = await m.JobPosting.findAll({ where, attributes: ['id', 'title', 'description', 'category', 'quota', 'compensation_text', 'work_days_per_week'],
         include: [{ model: m.Company, as: 'company', attributes: COMPANY_FIELDS, required: true, where: companyVisibilityWhere(database) },
           { model: m.JobPostingWorkMode, as: 'workModes', attributes: ['mode'], separate: true }], order: [['published_at', 'DESC'], ['id', 'ASC']], limit: 12, offset: (page - 1) * 12, transaction });
-      const items = require('../controllers/jobMatching.controller').enrichMatches(rows.map(row => ({ job_posting_id: row.id })), rows, database);
+      const capacityRows = await require('./jobCapacity.service').attachCapacity(m, rows, transaction);
+      const items = require('../controllers/jobMatching.controller').enrichMatches(capacityRows.map(row => ({ job_posting_id: row.id })), capacityRows, database);
       return { items, pagination: { page, pageSize: 12, totalItems, totalPages } };
     });
   }

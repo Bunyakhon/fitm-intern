@@ -5,12 +5,13 @@ const { authorizeWorkspace } = require('./coopWorkspaceAccess');
 const STATUSES = ['submitted', 'staff_review', 'advisor_review', 'department_head_review', 'approved', 'document_issued', 'in_progress', 'rejected', 'cancelled'];
 
 function searchFilters(query = {}) {
-  object(query, ['search', 'year', 'semester', 'major', 'metadata', 'sort', 'page_size', 'page', 'status', 'province'], { empty: true });
+  object(query, ['search', 'year', 'semester', 'major', 'metadata', 'sort', 'page_size', 'page', 'status', 'province', 'category'], { empty: true });
+  if (query.category !== undefined && (typeof query.category !== 'string' || query.category && !require('../constants/jobCategories').READABLE_JOB_CATEGORIES.includes(query.category))) throw new WorkflowError('หมวดหมู่งานไม่ถูกต้อง');
   if (query.page !== undefined && (typeof query.page !== 'string' || !/^[1-9]\d{0,5}$/.test(query.page))) throw new WorkflowError('หน้าไม่ถูกต้อง');
   if (query.status !== undefined && (typeof query.status !== 'string' || (query.status && !STATUSES.includes(query.status)))) throw new WorkflowError('สถานะไม่ถูกต้อง');
   if (query.province !== undefined && (typeof query.province !== 'string' || query.province.length > 100)) throw new WorkflowError('จังหวัดไม่ถูกต้อง');
   return { ...filters({ ...query, page_size: query.page_size ?? '10' }, { listPagination: true }), page: Number(query.page || 1),
-    status: query.status || null, province: query.province?.trim() || null };
+    status: query.status || null, province: query.province?.trim() || null, category: query.category || null };
 }
 function createCoopSearchService(m) {
   const select = (sql, bind, transaction) => m.sequelize.query(sql, { bind, transaction, type: QueryTypes.SELECT });
@@ -36,7 +37,7 @@ function createCoopSearchService(m) {
         r.company_name snapshot_company_name,COALESCE(c.name,r.company_name) company_name,
         COALESCE(c.province,r.company_province) province,c.email company_email,c.phone company_phone,
         CASE WHEN c.id IS NOT NULL THEN concat_ws(' ',c.address_no,c.moo,c.subdistrict,c.district,c.province) ELSE r.company_address END company_address,
-        j.title job_title,concat_ws(' ',a.first_name,a.last_name) class_advisor,concat_ws(' ',t.first_name,t.last_name) project_advisor
+        j.title job_title,j.category job_category,concat_ws(' ',a.first_name,a.last_name) class_advisor,concat_ws(' ',t.first_name,t.last_name) project_advisor
       FROM students s LEFT JOIN coop_requests r ON r.student_id=s.id AND ${requestScope}
       LEFT JOIN coop_academic_periods p ON p.id=r.academic_period_id
       LEFT JOIN companies c ON c.id=r.company_id LEFT JOIN job_postings j ON j.id=r.job_posting_id
@@ -46,11 +47,11 @@ function createCoopSearchService(m) {
   const predicates = `($search::text IS NULL OR concat_ws(' ',student_id,first_name,last_name,company_name,snapshot_company_name,job_title,province) ILIKE $search ESCAPE '!')
     AND ($year::int IS NULL OR academic_year=$year::int) AND ($semester::int IS NULL OR semester=$semester::int)
     AND ($major::text IS NULL OR major=$major) AND ($status::text IS NULL OR status=$status)
-    AND ($province::text IS NULL OR province ILIKE $province ESCAPE '!')`;
+    AND ($province::text IS NULL OR province ILIKE $province ESCAPE '!') AND ($category::text IS NULL OR job_category=$category)`;
   function bindings(context, f) {
     return { teacher: context.claims.id, search: f.search ? `%${f.search.replace(/[!%_]/g, '!$&')}%` : null,
       year: f.year ? Number(f.year) : null, semester: f.semester ? Number(f.semester) : null, major: f.major || null,
-      status: f.status, province: f.province ? `%${f.province.replace(/[!%_]/g, '!$&')}%` : null };
+      status: f.status, category: f.category, province: f.province ? `%${f.province.replace(/[!%_]/g, '!$&')}%` : null };
   }
   function order(f) {
     const direction = f.sort === 'year_asc' ? 'ASC' : 'DESC';

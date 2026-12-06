@@ -6,6 +6,7 @@ import { mountStaffTeacherActions } from './staffTeacherActions.js';
 import { staffIcon } from './staffIcons.js';
 import { mountHeadTeacherImages } from './departmentHeadTeacherImages.js';
 import '../styles/staff_teachers.css';
+import { teacherDirectoryErrors, teacherMajorOptions, renderTeacherDirectoryInfo, renderTeacherDirectoryProfile, teacherCatalogLoading, teacherCatalogEmpty } from './teacherDirectoryProfile.js';
 
 export function mountStaffTeachers({ document, target = document.defaultView, storage,
   me = getCurrentStaff, list = getStaffTeachers, detail = getStaffTeacher, options = getStaffTeacherOptions,
@@ -450,25 +451,20 @@ export function mountStaffTeachers({ document, target = document.defaultView, st
     for (const error of Object.values(fieldErrors)) error.textContent = '';
   }
   function majorOptions(selected = value('major')) {
-    const select = get(fields.major); select.replaceChildren(node('option', 'ยังไม่ระบุ')); select.firstChild.value = '';
-    // Keep an existing legacy major visible, but never invent new catalog values.
-    for (const major of new Set([...majors, ...(selected ? [selected] : [])])) {
-      const option = node('option', major); option.value = major; select.append(option);
-    }
-    select.value = selected || '';
+    teacherMajorOptions(document, get(fields.major), majors, selected);
   }
   async function loadOptions() {
     if (!editing || catalogBusy || saving || modalOpen) return;
     const token = tokenNow(), ticket = sequence, editorTicket = editorSequence;
     const isCurrent = () => current(ticket, token) && editorTicket === editorSequence && !!editing;
-    catalogBusy = true; get('staffTeacherCatalogRetry').hidden = true; say('staffTeacherCatalogNote', 'กำลังโหลดสาขา...'); controls();
+    catalogBusy = true; get('staffTeacherCatalogRetry').hidden = true; say('staffTeacherCatalogNote', teacherCatalogLoading); controls();
     try {
       const response = await options(); if (!isCurrent()) return;
       if (response?.success !== true || response.data?.department !== profile.department || !Array.isArray(response.data.majors)
         || response.data.majors.some(major => typeof major !== 'string' || !major.trim())) throw Error('Invalid teacher options');
       majors = response.data.majors; catalogReady = majors.length > 0; majorOptions();
       say('staffTeacherCatalogNote', catalogReady ? ''
-        : 'ยังไม่มีสาขาใน Catalog จึงยังเปลี่ยนสาขาไม่ได้ สามารถคงค่าเดิมหรือเว้นว่างเมื่อเพิ่มข้อมูล');
+        : teacherCatalogEmpty + (editing === 'create' ? ' หรือเว้นว่างเมื่อเพิ่มข้อมูล' : ''));
     } catch (error) {
       if (!isCurrent() || await accessError(error, isCurrent) || !isCurrent()) return;
       catalogReady = false; say('staffTeacherCatalogNote', error.message || 'โหลดสาขาไม่สำเร็จ คงค่าเดิมไว้และลองโหลดอีกครั้ง', true);
@@ -520,25 +516,10 @@ export function mountStaffTeachers({ document, target = document.defaultView, st
   function validateForm() {
     clearValidation();
     const fail = (key, text) => { fieldErrors[key].textContent = text; get(fields[key]).setAttribute('aria-invalid', 'true'); };
-    for (const [key, id] of Object.entries(fields)) {
-      const input = get(id);
-      if (key === 'email' && editing !== 'create' || englishFields.includes(key) && editing === 'create') continue;
-      if (input.required && !value(key)) fail(key, 'กรุณากรอกข้อมูลในช่องนี้');
-      else if (input.value.length > Number(input.maxLength) && input.maxLength > 0) fail(key, `ข้อมูลต้องไม่เกิน ${input.maxLength} ตัวอักษร`);
-    }
-    for (const key of ['first_name', 'last_name']) {
-      if (!/^[\u0e01-\u0e3a\u0e40-\u0e4e]+(?:[ '-][\u0e01-\u0e3a\u0e40-\u0e4e]+)*$/.test(value(key))) {
-        fail(key, 'กรุณากรอกชื่อหรือนามสกุลภาษาไทย ไม่มีตัวเลขหรือคำนำหน้า');
-      }
-    }
-    if (editing === 'edit') for (const key of englishFields) {
-      const raw = get(fields[key]).value.trim();
-      if (raw && !/^[A-Za-z]+(?:[ '-][A-Za-z]+)*$/.test(raw)) fail(key, 'ใช้ A–Z คั่นด้วยช่องว่าง apostrophe หรือขีดกลางเท่านั้น');
-    }
+    const inputs = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'email' && (editing !== 'create' || !englishFields.includes(key))).map(([key, id]) => [key, get(id)]));
+    for (const [key, message] of Object.entries(teacherDirectoryErrors(inputs))) fail(key, message);
+    if (editing === 'create' && get(fields.email).value.length > get(fields.email).maxLength) fail('email', `ข้อมูลต้องไม่เกิน ${get(fields.email).maxLength} ตัวอักษร`);
     if (editing === 'create' && (!get(fields.email).validity.valid || !/^[^\s@]+@itm\.kmutnb\.ac\.th$/i.test(value('email')))) fail('email', 'กรุณาใช้อีเมลมหาวิทยาลัย @itm.kmutnb.ac.th');
-    for (const key of ['academic_title', 'major']) if (value(key) && /[\u0000-\u001f\u007f]/.test(value(key))) {
-      fail(key, 'ข้อมูลมีอักขระที่ไม่รองรับ');
-    }
     const first = Object.keys(fields).find(key => fieldErrors[key].textContent);
     if (first) get(fields[first]).focus();
     return !first;
@@ -791,22 +772,10 @@ export function mountStaffTeachers({ document, target = document.defaultView, st
         if (refreshAfterClose) Promise.resolve().then(() => { if (isCurrent()) refreshAfterClose(); }); } });
   }
   function renderProfile(id, row, compact = false) {
-    const card = get(id), identity = node('div', null, 'staff-teacher-profile-text');
-    const name = [row.academic_title, row.first_name, row.last_name].filter(Boolean).join(' ');
-    identity.append(node('p', name, 'staff-teacher-profile-name'));
-    if (!compact) identity.append(node('p', [row.first_name_en, row.last_name_en].filter(Boolean).join(' ') || 'ยังไม่ระบุชื่อภาษาอังกฤษ'));
-    identity.append(node('p', compact ? row.email || 'ยังไม่ระบุอีเมล' : row.department));
-    identity.append(teacherStatusBadge(document, row.status === 'active' ? 'ใช้งานอยู่' : 'ปิดใช้งาน', row.status === 'active' ? 'verified' : 'inactive'));
-    card.replaceChildren(images.avatar(row.id, { eager: true }), identity); images.prune();
+    renderTeacherDirectoryProfile(document, get(id), row, images, compact);
   }
   function renderInfo(row) {
-    const info = get('staffTeacherInfo'), access = get('staffTeacherAccessInfo'); info.replaceChildren(); access.replaceChildren();
-    const append = (root, label, value) => { const item = node('div'); item.append(node('dt', label), node('dd', value || 'ยังไม่ระบุ')); root.append(item); };
-    for (const [label, value] of [['คำนำหน้าทางวิชาการ', row.academic_title], ['ชื่อจริงภาษาไทย', row.first_name], ['นามสกุลภาษาไทย', row.last_name],
-      ['ชื่อภาษาอังกฤษ', [row.first_name_en, row.last_name_en].filter(Boolean).join(' ')], ['อีเมลมหาวิทยาลัย', row.email], ['สาขาวิชา', row.major],
-      ['ภาควิชา', row.department], ['ตำแหน่ง', row.position]]) append(info, label, value);
-    for (const [label, value] of [['บทบาท', 'อาจารย์'], ['สถานะบัญชี', row.status === 'active' ? 'ใช้งานอยู่' : 'ปิดใช้งาน'],
-      ['สิทธิ์หัวหน้าภาควิชา', row.is_department_head ? 'ได้รับสิทธิ์' : 'ไม่ได้รับสิทธิ์'], ['สิทธิ์ผู้ดูแลระบบ', row.has_admin_membership ? 'ได้รับสิทธิ์' : 'ไม่ได้รับสิทธิ์']]) append(access, label, value);
+    renderTeacherDirectoryInfo(document, row, get('staffTeacherInfo'), get('staffTeacherAccessInfo'), 'อาจารย์');
     renderProfile('staffTeacherProfile', row); get('staffTeacherDetailContent').hidden = false;
     get('staffTeacherResetPassword').title = row.password_reset_reason || '';
     get('staffTeacherResetReason').textContent = row.password_reset_reason || '';

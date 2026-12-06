@@ -1,22 +1,18 @@
 import { isJobCategory, jobCategoryLabel, populateJobCategorySelect } from '../data/jobCategories.js';
 
-const unchangedLegacyCategories = new WeakMap();
+const legacyCategoryNotes = new WeakMap();
 
 export function syncRecruitJobCategory(card) {
   const select = card.querySelector('[data-job-field="category"]');
-  const legacy = unchangedLegacyCategories.get(select);
-  if (legacy !== undefined && select.value !== legacy) {
-    unchangedLegacyCategories.delete(select);
-    select.querySelector('[data-legacy-category]')?.remove();
-  }
-  const unchanged = legacy !== undefined && select.value === legacy;
-  select.setCustomValidity(select.value && !isJobCategory(select.value) && !unchanged
+  const legacy = legacyCategoryNotes.get(select);
+  if (select.value) legacyCategoryNotes.delete(select);
+  select.setCustomValidity(select.value && !isJobCategory(select.value)
     ? 'กรุณาเลือกหมวดหมู่งานจากรายการที่กำหนด' : '');
   const description = card.querySelector('.recruit-category-description');
-  description.textContent = unchanged
-    ? `${jobCategoryLabel(select.value)} (หมวดหมู่เดิม) — คงค่าเดิมได้ หากเปลี่ยนหมวดหมู่ให้เลือกจาก 12 รายการใหม่`
+  description.textContent = legacy && !select.value
+    ? `หมวดเดิม: ${jobCategoryLabel(legacy)} · กรุณาเลือกหมวด IT/INE ก่อนบันทึก`
     : select.value;
-  description.hidden = !select.value;
+  description.hidden = !select.value && !legacy;
   select.title = jobCategoryLabel(select.value) || 'เลือกหมวดหมู่งาน';
 }
 
@@ -93,7 +89,7 @@ export function createRecruitJobCard({ key, onRemove = () => {}, onChange = () =
     </div>
   `;
 
-  populateJobCategorySelect(card.querySelector('[data-job-field="category"]'));
+  card.categoryReady = populateJobCategorySelect(card.querySelector('[data-job-field="category"]'));
   syncRecruitJobCategory(card);
 
   card.querySelector(".recruit-remove-job").addEventListener("click", () => {
@@ -128,20 +124,21 @@ export function readRecruitJobCard(card) {
 }
 
 export function fillRecruitJobCard(card, job) {
-  const category = card.querySelector('[data-job-field="category"]');
-  unchangedLegacyCategories.delete(category);
-  category.querySelector('[data-legacy-category]')?.remove();
-  if (job.category && !isJobCategory(job.category)) {
-    // Show the exact stored value without mapping it or offering it to new jobs.
-    const option = document.createElement('option');
-    option.value = job.category; option.textContent = `${jobCategoryLabel(job.category)} (หมวดหมู่เดิม)`;
-    option.disabled = true; option.dataset.legacyCategory = '';
-    category.append(option); unchangedLegacyCategories.set(category, job.category);
-  }
-  const fields = { title: job.title, category: job.category, description: job.description, quota: job.quota,
+  // Fill ordinary fields immediately; classify the stored category after catalog loading.
+  const fields = { title: job.title, description: job.description, quota: job.quota,
     compensation: job.compensation_text, workDaysPerWeek: job.work_days_per_week };
   for (const [key, value] of Object.entries(fields)) card.querySelector(`[data-job-field="${key}"]`).value = value ?? '';
   for (const input of card.querySelectorAll('[data-work-mode]')) input.checked = job.workModes.includes(input.value);
+  card.categoryReady.then(ready => { if (ready) fillCategory(card, job); });
+}
+function fillCategory(card, job) {
+  const category = card.querySelector('[data-job-field="category"]');
+  legacyCategoryNotes.delete(category);
+  if (job.category && !isJobCategory(job.category)) {
+    // Preserve the stored label as a note; dropdown choices are active IT only.
+    legacyCategoryNotes.set(category, job.category);
+  }
+  category.value = isJobCategory(job.category) ? job.category : '';
   syncRecruitJobCategory(card);
 }
 

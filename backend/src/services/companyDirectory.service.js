@@ -4,6 +4,8 @@ const { object, uuid, WorkflowError } = require('../validators/roleWorkflow.vali
 const { validateCompanyProfilePayload, JobSubmissionValidationError } = require('../validators/jobSubmission.validator');
 const { READABLE_JOB_CATEGORIES } = require('../constants/jobCategories');
 const { authorizeWorkspace } = require('./coopWorkspaceAccess');
+const { attachCapacity } = require('./jobCapacity.service');
+const { directoryJobView, managedOrigin, requireDirectoryAudit, directoryAudit } = require('./companyDirectoryJobs.service');
 const JOB_STATUSES = ['pending_email_verification', 'pending_review', 'published', 'rejected', 'withdrawn', 'expired'];
 const COMPANY_ATTRIBUTES = ['id', 'name', 'email', 'phone', 'address_no', 'moo', 'subdistrict', 'district', 'province', 'email_verified_at', 'archived_at', 'createdAt', 'updatedAt'];
 const COMPANY_SELECT = 'c.id,c.name,c.email,c.phone,c.address_no,c.moo,c.subdistrict,c.district,c.province,c.email_verified_at,c.created_at,c.updated_at';
@@ -70,7 +72,8 @@ function createCompanyDirectoryService(m) {
     return row;
   }
   async function detail(context, id) {
-    const result = await read(context, async tx => ({ company: companyView(await company(tx, id)),
+    const result = await read(context, async tx => ({ company: { ...companyView(await company(tx, id)),
+      can_publish: context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'job-postings.review') },
       job_count: await m.JobPosting.count({ where: { company_id: id, archived_at:null }, transaction: tx }),
       relation_notice: 'แสดงนักศึกษาเฉพาะคำร้องที่มี Company ID จริง ข้อมูลตามคำร้องเป็นประวัติและไม่ถูกแก้ไขย้อนหลัง' }));
     result.recommendations = await require('./companyRecommendation.service').recommendationAvailability(m, id);
@@ -81,7 +84,9 @@ function createCompanyDirectoryService(m) {
     return m.sequelize.transaction(async tx => {
       await m.sequelize.query("SET LOCAL lock_timeout='5s'", { transaction: tx });
       const actor = await authorizeWorkspace(m, context, 'companies.manage', tx, true);
+      await requireDirectoryAudit(m, tx);
       const row = id ? await company(tx, id, true) : null;
+      const before = row ? companyView(row) : {};
       if (row && input.version !== companyView(row).version) throw new WorkflowError('ข้อมูลเปลี่ยนแล้ว กรุณาเปิดข้อมูลล่าสุดก่อนบันทึก', 409);
       let values;
       if (row) values = validateCompanyProfilePayload(input.company, row.email);
@@ -99,6 +104,7 @@ function createCompanyDirectoryService(m) {
         : await m.Company.create({ ...fields, email: values.email, normalized_email: values.email, email_verified_at: null }, { transaction: tx });
       if (context.role === 'super_admin') await m.AdminAuditLog.create({ actor_id: actor.id, action: row ? 'companies.update' : 'companies.create',
         target_type: 'company', target_id: saved.id, changes: { actor_role: 'super_admin', fields: changed } }, { transaction: tx });
+      await directoryAudit(m, context, actor, saved, row ? 'COMPANY_UPDATE' : 'COMPANY_CREATE', before, { ...companyView(saved), source: context.role }, tx);
       await authorizeWorkspace(m, context, 'companies.manage', tx);
       const [{ duplicates }] = await select('SELECT count(*)::int duplicates FROM companies WHERE id<>$id AND (normalized_name=$name OR normalized_email=$email)',
         { id: saved.id, name: values.normalizedName, email: saved.normalized_email || values.email }, tx);
@@ -116,19 +122,26 @@ function createCompanyDirectoryService(m) {
         AND ($province::text IS NULL OR c.province=$province) AND ($category::text IS NULL OR j.category=$category)
         AND ($status::text IS NULL OR j.status=$status) AND ($company::uuid IS NULL OR j.company_id=$company::uuid)`, f, f.page, tx);
       result.provinces = (await select('SELECT DISTINCT c.province FROM companies c JOIN job_postings j ON j.company_id=c.id WHERE c.archived_at IS NULL AND j.archived_at IS NULL ORDER BY c.province', {}, tx)).map(row => row.province);
+      result.items = await attachCapacity(m, result.items, tx);
       return result;
     });
   }
   function jobDetail(context, id) {
     return read(context, async tx => {
-      const job = await m.JobPosting.findByPk(uuid(id), { attributes: JOB_ATTRIBUTES, transaction: tx });
+      const job = await m.JobPosting.findByPk(uuid(id), { transaction: tx });
       if (!job || job.archived_at) throw new WorkflowError('ไม่พบประกาศ', 404);
       const submission = await m.JobSubmission.findByPk(job.submission_id, { attributes: ['verification_status', 'verified_at', 'submitted_at'], transaction: tx });
       const workModes = await m.JobPostingWorkMode.findAll({ where: { job_posting_id: id }, attributes: ['mode'], transaction: tx });
       const reviews = await require('./jobReview.service').reviewHistory(m, id, tx);
       const jobs = await m.JobPosting.findAll({ where: { submission_id: job.submission_id, archived_at:null }, attributes: ['id', 'title', 'status'], order: [['id', 'ASC']], transaction: tx });
-      return { job, jobs, company: companyView(await company(tx, job.company_id)), submission, workModes, reviews,
-        can_review: await require('./jobReview.service').jobReviewReady(m, tx) && (context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'job-postings.review')) && submission?.verification_status === 'verified' && job.status === 'pending_review' && (!job.expires_at || new Date(job.expires_at) > new Date()),
+      const sourceManaged = await managedOrigin(m, id, tx);
+      const manager = context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'companies.manage');
+      const publisher = context.role === 'department_staff' || require('./superAdmin.policy').allowed(await authorizeWorkspace(m, context, 'companies.read', tx), 'job-postings.review');
+      return { job: await directoryJobView(m, job, tx), jobs, company: companyView(await company(tx, job.company_id)), submission, workModes, reviews,
+        source: sourceManaged ? 'authenticated_management' : 'public_or_company',
+        can_edit: manager && !['withdrawn', 'expired'].includes(job.status) && (!job.expires_at || new Date(job.expires_at) > new Date()),
+        can_publish: sourceManaged && publisher && ['pending_email_verification', 'pending_review', 'rejected'].includes(job.status) && (!job.expires_at || new Date(job.expires_at) > new Date()),
+        can_review: await require('./jobReview.service').jobReviewReady(m, tx) && publisher && submission?.verification_status === 'verified' && job.status === 'pending_review' && (!job.expires_at || new Date(job.expires_at) > new Date()),
         review_notice: null };
     });
   }

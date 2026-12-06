@@ -207,6 +207,8 @@ function normalizeRequestPayload(body) {
 }
 
 function toErrorResponse(error, res, fallbackMessage) {
+  if (error.code === 'JOB_CAPACITY_CONFLICT') return res.status(409).json({ success: false, code: error.code, message: error.message, capacity: error.capacity });
+  if (['55P03', '40P01', '40001'].includes(error.original?.code || error.parent?.code)) return res.status(409).json({ success: false, message: 'มีการบันทึกพร้อมกัน กรุณาโหลดข้อมูลล่าสุดแล้วลองใหม่' });
   if (error.code === 'C04_ELIGIBILITY_REQUIRED') return res.status(409).json({ success: false, code: error.code, message: error.message, eligibility: error.eligibility });
   if (error.status === 503 && error.code === 'C04_SCHEMA_REQUIRED') return res.status(503).json({ success: false, code: error.code, message: error.message });
   if ([404, 409].includes(error.status) && !error.code) return res.status(error.status).json({ success: false, message: error.message });
@@ -307,7 +309,9 @@ exports.createCoopRequest = async (req, res) => {
 
   try {
     const payload = normalizeRequestPayload(req.body);
-    transaction = await sequelize.transaction();
+    transaction = await sequelize.transaction({ isolationLevel: 'READ COMMITTED' });
+
+    await sequelize.query("SET LOCAL lock_timeout='5s'", { transaction });
 
     let company = null;
     if (payload.company_id) {
@@ -319,9 +323,16 @@ exports.createCoopRequest = async (req, res) => {
     }
     let jobPosting;
     if (payload.job_posting_id) {
-      jobPosting = await JobPosting.findByPk(payload.job_posting_id, { transaction, lock: transaction.LOCK.SHARE });
+      // Preserve Company -> Job -> Student -> Request ordering even for API callers
+      // that supply a posting without company_id.
+      if (!company) {
+        const candidate = await JobPosting.findByPk(payload.job_posting_id, { attributes: ['company_id'], transaction });
+        if (candidate) company = await Company.findOne({ where: { [Op.and]: [{ id: candidate.company_id }, companyVisibilityWhere(sequelize)] }, transaction, lock: transaction.LOCK.SHARE });
+      }
+      jobPosting = await JobPosting.findByPk(payload.job_posting_id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!isPublishedJobAvailable(jobPosting)) { await transaction.rollback(); transaction = null; return res.status(400).json({ success: false, code: "JOB_POSTING_UNAVAILABLE", message: "Job posting is unavailable" }); }
       if (company && jobPosting.company_id !== company.id) { await transaction.rollback(); transaction = null; return res.status(400).json({ success: false, code: "JOB_COMPANY_MISMATCH", message: "Job posting does not belong to the selected company" }); }
+      if (company) { payload.company_id = company.id; payload.company_name = company.name; payload.company_province = company.province; payload.company_address = companyRequestAddress(company); }
       if (!company) {
         company = await Company.findOne({ where: { [Op.and]: [{ id: jobPosting.company_id }, companyVisibilityWhere(sequelize)] }, transaction, lock: transaction.LOCK.SHARE });
         if (!company) { await transaction.rollback(); transaction = null; return res.status(404).json({ success: false, code: "COMPANY_UNAVAILABLE", message: "Company is unavailable" }); }
@@ -372,6 +383,7 @@ exports.createCoopRequest = async (req, res) => {
 
     // Expiration can pass while waiting for the owner's submission lock.
     if (jobPosting && !isPublishedJobAvailable(jobPosting)) { await transaction.rollback(); transaction = null; return res.status(400).json({ success: false, code: "JOB_POSTING_UNAVAILABLE", message: "Job posting is unavailable" }); }
+    if (jobPosting) await require('../services/jobCapacity.service').checkCapacity(require('../models'), jobPosting, transaction);
     const request = await CoopRequest.create(
       {
         ...payload,
@@ -514,9 +526,9 @@ exports.getPublishedJobPostingForCoopRequest = async (req, res) => {
   try {
     const id = normalizeOptionalUuid(req.params.id, "job_posting_id");
     if (!id) throw Object.assign(validationError("job_posting_id must be a valid identifier"), { code: "COOP_REFERENCE_INVALID" });
-    const job = await JobPosting.findOne({ where: { id, ...publishedJobWhere() }, attributes: ["id", "title", "company_id"], include: [{ model: Company, as: "company", required: true, where: companyVisibilityWhere(sequelize), attributes: ["id", "name", "province", "address_no", "moo", "subdistrict", "district"] }] });
+    const job = await JobPosting.findOne({ where: { id, ...publishedJobWhere() }, attributes: ["id", "title", "company_id", "quota"], include: [{ model: Company, as: "company", required: true, where: companyVisibilityWhere(sequelize), attributes: ["id", "name", "province", "address_no", "moo", "subdistrict", "district"] }] });
     if (!job || !job.company) return res.status(404).json({ success: false, code: "JOB_POSTING_UNAVAILABLE", message: "Published job posting was not found" });
-    const plain = job.get({ plain: true });
+    const [plain] = await require('../services/jobCapacity.service').attachCapacity(require('../models'), [job]);
     return res.json({ success: true, data: { ...plain, company: decorateCompany(plain.company) } });
   } catch (error) { return toErrorResponse(error, res, "Unable to load job posting"); }
 };
@@ -525,8 +537,11 @@ exports.cancelCoopRequest = async (req, res) => {
   let transaction;
 
   try {
-    transaction = await sequelize.transaction();
-    // Match academic updates/reviews: Student -> Request, avoiding opposite FK locks.
+    transaction = await sequelize.transaction({ isolationLevel: 'READ COMMITTED' });
+    await sequelize.query("SET LOCAL lock_timeout='5s'", { transaction });
+    const reference = await findOwnedRequest(req.params.id, req.user.id, { transaction });
+    await require('../services/jobCapacity.service').lockRequestJob(require('../models'), reference, transaction);
+    // Capacity mutex first, then the existing Student -> Request order.
     await Student.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
     const request = await findOwnedRequest(req.params.id, req.user.id, {
       transaction,

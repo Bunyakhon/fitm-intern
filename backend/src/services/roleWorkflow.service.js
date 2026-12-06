@@ -273,20 +273,21 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     const stage = role === 'department_staff' ? {from: STAFF_CANCELLABLE_STATUSES, next: 'cancelled'} : STAGES[role];
     if (!stage || !(role === 'department_staff' ? ['cancel'] : ['approve','reject']).includes(decision))
       throw new WorkflowError("Unsupported review decision");
-    return m.sequelize.transaction(async (transaction) => {
+    return m.sequelize.transaction({ isolationLevel: 'READ COMMITTED' }, async (transaction) => {
       const currentActor = await actor(
         role,
         actorId,
         transaction,
         transaction.LOCK.SHARE,
       );
-      // Student first: serializes advisor changes and matches submission locking.
+      // Capacity mutex first, then the existing Student -> Request order.
       const reference = await m.CoopRequest.findByPk(id, {
-        attributes: ["student_id"],
+        attributes: ["student_id", "job_posting_id"],
         transaction,
       });
       if (!reference)
         throw new WorkflowError("Coop request was not found", 404);
+      await require('./jobCapacity.service').lockRequestJob(m, reference, transaction);
       const student = await m.Student.findByPk(reference.student_id, {
         attributes: STUDENT_FIELDS,
         transaction,
@@ -331,7 +332,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     const status = query.status ?? "pending_review";
     if (!JOB_STATUSES.includes(status))
       throw new WorkflowError("Unsupported job status");
-    return m.JobPosting.findAll({
+    return require('./jobCapacity.service').attachCapacity(m, await m.JobPosting.findAll({
       where: { status, archived_at:null },
       include: [
         { model: m.Company, as: "company" },
@@ -343,7 +344,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
         ["id", "ASC"],
       ],
       ...page(query),
-    });
+    }));
   }
   async function jobDetail(staffId, id) {
     uuid(id);
@@ -525,36 +526,61 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       ...(transaction ? { lock: transaction.LOCK.SHARE } : {}) }) : [];
     return { majors: rows.map(row => row.program), department_change_available: false };
   }
-  async function updateTeacher(headId, teacherId, body) {
+  async function directoryHead(headId, claims, transaction) {
+    if (!claims || claims.id !== headId || claims.actor_type !== 'teacher' || claims.teacher_id !== headId || claims.role !== 'department_head')
+      throw new WorkflowError('Head session is required', 403);
+    if (!Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000)
+      throw new WorkflowError('Session หมดอายุ กรุณาเข้าสู่ระบบใหม่', 401);
+    const head = await actor('department_head', headId, transaction, transaction.LOCK.SHARE);
+    await require('./adminAccountAccess.service').assertAccountAccess(m, 'teacher', headId, { transaction, issuedAt: claims.iat });
+    return head;
+  }
+  async function directoryProfile(teacher, transaction) {
+    const { membershipReady } = require('./teacherAdminGrant.service');
+    const admin = await membershipReady(m, transaction) && !!await m.SuperAdmin.count({ where: { teacher_id: teacher.id }, transaction });
+    // Preserve PostgreSQL timestamp precision for CAS; never accept a client snapshot as authority.
+    const [stamp] = await m.sequelize.query('SELECT extract(epoch FROM updated_at)::text AS revision FROM public.teachers WHERE id=:id',
+      { replacements: { id: teacher.id }, type: QueryTypes.SELECT, transaction });
+    const data = { ...toSafeTeacherProfile(teacher), has_admin_membership: admin, can_edit: !admin };
+    data.version = '"' + require('node:crypto').createHash('sha256').update(JSON.stringify({ data, revision: stamp.revision })).digest('hex') + '"';
+    return data;
+  }
+  async function headTeacherDetail(headId, teacherId, claims) {
+    uuid(teacherId);
+    return m.sequelize.transaction(async transaction => {
+      await m.sequelize.query(require('./superAdmin.service').ADMIN_LOCK, { transaction });
+      const head = await directoryHead(headId, claims, transaction);
+      const teacher = await m.Teacher.findOne({ where: { id: teacherId, department: head.department },
+        attributes: TEACHER_PROFILE_FIELDS, transaction, lock: transaction.LOCK.SHARE });
+      if (!teacher) throw new WorkflowError('ไม่พบอาจารย์ในภาควิชาที่เข้าถึงได้', 404);
+      return directoryProfile(teacher, transaction);
+    });
+  }
+  async function updateTeacher(headId, teacherId, body, { claims, version } = {}) {
     uuid(teacherId);
     const values = teacherUpdate(body);
-    return m.sequelize.transaction(async (transaction) => {
-      const head = await actor(
-        "department_head",
-        headId,
-        transaction,
-        transaction.LOCK.UPDATE,
-      );
-      const teacher =
-        teacherId === headId
-          ? head
-          : await m.Teacher.findByPk(teacherId, {
-              transaction,
-              lock: transaction.LOCK.UPDATE,
-            });
-      if (!teacher) throw new WorkflowError("Teacher was not found", 404);
-      if (teacher.department !== head.department)
-        throw new WorkflowError("Teacher is outside this department", 403);
+    if (typeof version !== 'string' || !/^"[a-f0-9]{64}"$/.test(version))
+      throw new WorkflowError('กรุณาโหลดรายละเอียดล่าสุดก่อนบันทึก (If-Match is required)', 400);
+    return m.sequelize.transaction(async transaction => {
+      await m.sequelize.query(require('./superAdmin.service').ADMIN_LOCK, { transaction });
+      const head = await directoryHead(headId, claims, transaction);
+      const teacher = await m.Teacher.findOne({ where: { id: teacherId, department: head.department },
+        attributes: TEACHER_PROFILE_FIELDS, transaction, lock: transaction.LOCK.UPDATE });
+      if (!teacher) throw new WorkflowError('ไม่พบอาจารย์ในภาควิชาที่เข้าถึงได้', 404);
+      const current = await directoryProfile(teacher, transaction);
+      if (!current.can_edit) throw new WorkflowError('บัญชีผู้ดูแลระบบอ่านได้เท่านั้น ไม่อนุญาตให้แก้ไขผ่านหน้าจัดการอาจารย์', 403);
+      if (current.version !== version) throw new WorkflowError('ข้อมูลเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนบันทึกอีกครั้ง', 409);
       if (values.major != null && values.major !== teacher.major) {
         const options = await profileOptions('department_head', headId, transaction);
         if (!options.majors.includes(values.major))
-          throw new WorkflowError('กรุณาเลือกสาขาจาก Catalog ที่เปิดใช้งานในระบบ');
+          throw Object.assign(new WorkflowError('กรุณาเลือกสาขาจาก Catalog ที่มีอยู่ในระบบ'), { field: 'major' });
       }
-      await teacher.update(values, {
-        transaction,
-        fields: Object.keys(values),
-      });
-      return toSafeTeacherProfile(teacher);
+      const changed = Object.keys(values).filter(key => values[key] !== teacher[key]);
+      if (changed.length) await teacher.update(Object.fromEntries(changed.map(key => [key, values[key]])), { transaction, fields: changed });
+      // Existing durable audit tables require Staff/Admin actor FKs. Do not
+      // impersonate either actor or write unrelated Week 5 business history.
+      await directoryHead(headId, claims, transaction);
+      return directoryProfile(teacher, transaction);
     });
   }
   async function assignProjectAdvisor(headId, studentId, body, claims) {
@@ -586,6 +612,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     listStaffTeachers,
     staffTeacherDetail,
     updateTeacher,
+    headTeacherDetail,
     assignProjectAdvisor,
   };
 }

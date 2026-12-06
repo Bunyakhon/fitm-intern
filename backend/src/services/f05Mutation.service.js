@@ -79,6 +79,9 @@ function createF05MutationService(m) {
       await audit.write('f05', { actor:{id:access.actor.id,role:context.role}, action,
         resource:{type:type(kind),id,name:resourceName}, before, after,
         reason:payload.reason,requestId:payload.request_id }, transaction);
+      if(context.role==='super_admin')await audit.write('admin',{actor:{id:access.actor.id,role:context.role},
+        action:kind==='company'?'companies.delete':`job-postings.${operation}`,resource:{type:type(kind),id},
+        changes:{before,after,reason:payload.reason,request_id:payload.request_id}},transaction);
       await mutationAccess(m,context,transaction,{permission,write:true});
       return {id,action,replayed:false,...after};
     });

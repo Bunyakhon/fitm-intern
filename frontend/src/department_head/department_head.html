@@ -79,28 +79,47 @@
             <div class="teacher-pagination head-teachers-pagination"><div class="head-teachers-page-info"><label for="headTeachersPageSize">รายการต่อหน้า<select id="headTeachersPageSize"><option value="10">10</option><option value="15">15</option><option value="20">20</option><option value="25">25</option><option value="50">50</option></select></label><span id="headTeachersPage" role="status" aria-live="polite"></span></div><nav class="head-teachers-page-controls" aria-label="หน้ารายชื่ออาจารย์"><button id="headTeachersPrevious" class="teacher-button" type="button" disabled>ก่อนหน้า</button><div id="headTeachersPageNumbers" class="head-teachers-page-numbers"></div><button id="headTeachersNext" class="teacher-button" type="button" disabled>ถัดไป</button></nav></div>
           </div>
           <div id="headTeacherOverlay" class="head-teachers head-teacher-overlay" hidden>
-          <section id="headTeacherDetail" class="head-card head-teacher-detail" role="dialog" aria-modal="true" aria-labelledby="headTeacherDetailHeading" tabindex="-1" hidden>
-            <div class="head-section-heading"><h2 id="headTeacherDetailHeading" tabindex="-1">รายละเอียดอาจารย์</h2><button id="headTeacherClose" class="teacher-button" type="button">ปิดรายละเอียด</button></div>
-            <div id="headTeacherIdentity" class="head-teacher-identity"></div>
-            <p id="headTeacherMessage" class="teacher-message" role="status" aria-live="polite"></p>
-            <dl id="headTeacherInfo" class="head-teacher-info"></dl>
-            <button id="headTeacherEdit" class="teacher-button teacher-button--primary" type="button">แก้ไขข้อมูล</button>
-            <form id="headTeacherForm" hidden>
-              <fieldset id="headTeacherFields"><legend>แก้ไขชื่อและสาขาวิชา</legend>
-                <div class="head-teacher-fields">
-                  <label for="headTeacherFirstName">ชื่อ<input id="headTeacherFirstName" type="text" maxlength="255" required aria-describedby="headTeacherFirstNameError" /><span id="headTeacherFirstNameError" class="head-teacher-field-error" aria-live="polite"></span></label>
-                  <label for="headTeacherLastName">นามสกุล<input id="headTeacherLastName" type="text" maxlength="255" required aria-describedby="headTeacherLastNameError" /><span id="headTeacherLastNameError" class="head-teacher-field-error" aria-live="polite"></span></label>
-                  <label for="headTeacherEmail">อีเมล<input id="headTeacherEmail" type="email" readonly aria-describedby="headTeacherEmailHint" /><small id="headTeacherEmailHint">ไม่สามารถแก้ไขอีเมลในหน้านี้</small></label>
-                  <label for="headTeacherMajorValue">สาขาวิชา<select id="headTeacherMajorValue" aria-describedby="headTeacherMajorError headTeacherMajorHint"><option value="">ยังไม่ระบุ</option></select><small id="headTeacherMajorHint">เลือกจาก Catalog หรือคงสาขาเดิม</small><span id="headTeacherMajorError" class="head-teacher-field-error" aria-live="polite"></span></label>
+          <div id="headTeacherDialog" role="dialog" aria-labelledby="headTeacherDetailHeading" tabindex="-1" hidden>
+            <section id="headTeacherDetail" hidden>
+              <header class="staff-teacher-modal-header"><div><h2 id="headTeacherDetailHeading" tabindex="-1">รายละเอียดอาจารย์</h2><p>ข้อมูลประจำตัวและสถานะบัญชี</p></div><button id="headTeacherClose" class="teacher-button staff-teacher-modal-x" type="button" aria-label="ปิดรายละเอียดอาจารย์">×</button></header>
+              <div class="staff-teacher-modal-body">
+                <p id="headTeacherMessage" role="status" aria-live="polite"></p>
+                <button id="headTeacherRetry" class="teacher-button" type="button" hidden>ลองโหลดรายละเอียดอีกครั้ง</button>
+                <div id="headTeacherIdentity" class="staff-teacher-profile-card"></div>
+                <section class="staff-teacher-section"><h3>ข้อมูลอาจารย์</h3><dl id="headTeacherInfo" class="staff-teacher-info"></dl></section>
+                <section class="staff-teacher-section"><h3>ข้อมูลบัญชีและสิทธิ์</h3><dl id="headTeacherAccessInfo" class="staff-teacher-info"></dl></section>
+                <p id="headTeacherProtection" class="staff-teachers-note"></p>
+              </div>
+              <footer class="staff-teacher-modal-footer"><button id="headTeacherDismiss" class="teacher-button" type="button">ปิด</button><button id="headTeacherEdit" class="teacher-button teacher-button--primary" type="button">แก้ไขข้อมูล</button></footer>
+            </section>
+            <section id="headTeacherEditor" hidden>
+              <header class="staff-teacher-modal-header"><h2 id="headTeacherEditorHeading" tabindex="-1">แก้ไขข้อมูลอาจารย์</h2><button id="headTeacherEditorClose" class="teacher-button staff-teacher-modal-x" type="button" aria-label="ปิดหน้าต่างแก้ไข">×</button></header>
+              <form id="headTeacherForm" novalidate>
+                <div class="staff-teacher-modal-body">
+                  <div id="headTeacherEditorSummary" class="staff-teacher-profile-card"></div>
+                  <fieldset id="headTeacherFields" class="staff-teacher-fieldset"><legend class="head-teachers-visually-hidden">ข้อมูลอาจารย์</legend>
+                    <section class="staff-teacher-field-group"><h3>ข้อมูลภาษาไทย</h3><div class="staff-teacher-fields">
+                      <label for="headTeacherFirstName">ชื่อจริง *<input id="headTeacherFirstName" name="first_name" type="text" maxlength="255" required autocomplete="off" aria-describedby="headTeacherFirstNameError"><span id="headTeacherFirstNameError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                      <label for="headTeacherLastName">นามสกุล *<input id="headTeacherLastName" name="last_name" type="text" maxlength="255" required autocomplete="off" aria-describedby="headTeacherLastNameError"><span id="headTeacherLastNameError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                    </div></section>
+                    <section class="staff-teacher-field-group"><h3>ข้อมูลภาษาอังกฤษ</h3><div class="staff-teacher-fields">
+                      <label for="headTeacherFirstNameEn">First Name<input id="headTeacherFirstNameEn" name="first_name_en" type="text" maxlength="255" autocomplete="off" spellcheck="false" lang="en" aria-describedby="headTeacherEnglishHint headTeacherFirstNameEnError"><span id="headTeacherFirstNameEnError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                      <label for="headTeacherLastNameEn">Last Name<input id="headTeacherLastNameEn" name="last_name_en" type="text" maxlength="255" autocomplete="off" spellcheck="false" lang="en" aria-describedby="headTeacherEnglishHint headTeacherLastNameEnError"><span id="headTeacherLastNameEnError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                    </div><p id="headTeacherEnglishHint" class="staff-teachers-note">เว้นว่างได้ ใช้ A–Z คั่นด้วยช่องว่าง apostrophe หรือขีดกลาง ระบบแปลงเป็นตัวพิมพ์ใหญ่ก่อนบันทึก</p></section>
+                    <section class="staff-teacher-field-group"><h3>ข้อมูลทางวิชาการ</h3><div class="staff-teacher-fields">
+                      <label for="headTeacherTitle">คำนำหน้าทางวิชาการ<input id="headTeacherTitle" name="academic_title" type="text" maxlength="255" placeholder="เช่น ผศ.ดร." autocomplete="off" aria-describedby="headTeacherTitleError"><span id="headTeacherTitleError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                      <label for="headTeacherMajorValue">สาขาวิชา<select id="headTeacherMajorValue" name="major" aria-describedby="headTeacherMajorError headTeacherCatalogNote"><option value="">ยังไม่ระบุ</option></select><span id="headTeacherMajorError" class="staff-teacher-field-error" aria-live="polite"></span></label>
+                    </div></section>
+                  </fieldset>
+                  <p id="headTeacherCatalogNote" class="staff-teachers-note" role="status" aria-live="polite"></p><button id="headTeacherCatalogRetry" class="teacher-button" type="button" hidden>โหลดสาขาอีกครั้ง</button>
+                  <section class="staff-teacher-compact"><h3>ข้อมูลบัญชี · อ่านอย่างเดียว</h3><dl id="headTeacherEditorAccess" class="staff-teacher-info staff-teacher-compact-info"></dl></section>
+                  <details class="staff-teacher-compact"><summary>ตรวจสอบข้อมูลที่บันทึกล่าสุด</summary><div id="headTeacherCurrentInfo"></div></details>
+                  <p id="headTeacherSaveMessage" role="status" aria-live="polite"></p><button id="headTeacherReload" class="teacher-button" type="button" hidden>โหลดข้อมูลล่าสุดโดยเก็บร่าง</button>
                 </div>
-              </fieldset>
-              <p id="headTeacherCatalogNote" class="head-count-note" role="status" aria-live="polite"></p>
-              <button id="headTeacherCatalogRetry" class="teacher-button" type="button" hidden>ลองโหลดสาขาอีกครั้ง</button>
-              <p id="headTeacherDraft" class="head-count-note" role="status" aria-live="polite"></p>
-              <div class="head-teachers-actions head-teacher-footer"><button id="headTeacherCancel" class="teacher-button" type="button">ยกเลิก</button><button id="headTeacherSave" class="teacher-button teacher-button--primary" type="submit">บันทึกการเปลี่ยนแปลง</button></div>
-            </form>
-            <button id="headTeacherReload" class="teacher-button" type="button" hidden>โหลดข้อมูลล่าสุดและเก็บร่าง</button>
-          </section>
+                <footer class="staff-teacher-modal-footer"><p id="headTeacherDraft" role="status" aria-live="polite"></p><div class="staff-teachers-actions"><button id="headTeacherCancel" class="teacher-button" type="button">ยกเลิก</button><button id="headTeacherSave" class="teacher-button teacher-button--primary" type="submit">บันทึกข้อมูล</button></div></footer>
+              </form>
+            </section>
+          </div>
           </div>
         </section>
       </main>

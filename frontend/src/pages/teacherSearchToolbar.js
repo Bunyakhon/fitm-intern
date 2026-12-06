@@ -1,7 +1,8 @@
 import '../styles/teacher_search.css';
 import { decorateTeacherButton } from './teacherUi.js';
+import { populateJobCategorySelect } from '../data/jobCategories.js';
 
-export function mountTeacherSearchToolbar({ document, anchor, status, placeholder, onApply, pageSize = () => 25, includeUnknownYear = false, includeProvince = false }) {
+export function mountTeacherSearchToolbar({ document, anchor, status, placeholder, onApply, pageSize = () => 25, includeUnknownYear = false, includeProvince = false, includeJobCategory = false }) {
   if (!anchor) return { query: () => ({}), setBusy() {}, setLoading() {}, update() {}, loading() {}, active: () => false };
   const form = document.createElement('form'); form.className = 'teacher-search-toolbar';
   form.setAttribute('role', 'search'); form.setAttribute('aria-label', 'ค้นหาและกรองรายการ');
@@ -21,6 +22,7 @@ export function mountTeacherSearchToolbar({ document, anchor, status, placeholde
   field('semester', 'ภาคเรียน', [['', 'ทุกภาค'], ['1', 'ภาคเรียนที่ 1'], ['2', 'ภาคเรียนที่ 2']]);
   field('major', 'สาขาวิชา', [['', 'ทุกสาขา'], ['IT', 'IT'], ['INE', 'INE']]);
   if (includeProvince) { const province = field('province', 'จังหวัด'); province.placeholder = 'ทุกจังหวัด'; }
+  if (includeJobCategory) populateJobCategorySelect(field('category', 'หมวดหมู่งาน', [['', 'ทุกหมวดหมู่']]));
   anchor.before(form);
   if (status) { const group = status.parentElement; group.classList.remove('teacher-toolbar'); group.classList.add('teacher-search-field'); form.append(group); }
   const actions = document.createElement('div'); actions.className = 'teacher-search-actions';
@@ -37,6 +39,7 @@ export function mountTeacherSearchToolbar({ document, anchor, status, placeholde
   }
   form.addEventListener('submit', event => { event.preventDefault(); apply(); });
   for (const key of ['year', 'semester', 'major']) fields[key].addEventListener('change', apply);
+  fields.category?.addEventListener('change', apply);
   status?.addEventListener('change', apply);
   reset.addEventListener('click', () => {
     if (locked) return;

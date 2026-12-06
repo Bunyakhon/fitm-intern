@@ -124,7 +124,6 @@
             <span class="sidebar-text"> คำร้องสหกิจศึกษา </span>
           </button>
 
-          <button type="button" class="sidebar-item" data-target="panel-advisors"><span class="sidebar-icon"><i class="fa-solid fa-user-check" aria-hidden="true"></i></span><span class="sidebar-text">อาจารย์ที่ปรึกษาของฉัน</span></button>
           <button type="button" class="sidebar-item" data-target="panel-coop">
             <span class="sidebar-icon">
               <i class="fa-solid fa-graduation-cap"></i>
@@ -654,6 +653,11 @@
            Resume
            ============================== -->
 
+        <section class="content-panel" id="panel-resume-builder">
+          <button type="button" class="btn-secondary" id="resumeBuilderReturn"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> กลับไป Resume ของคุณ</button>
+          <div class="panel-header"><h2>Resume Builder</h2><p>สร้าง Resume ส่วนตัว · Classic v1 · แก้ไข Draft โดยไม่เปลี่ยน Profile หรือฉบับที่เลือกใช้ Matching</p></div>
+          <div id="resumeBuilder"></div>
+        </section>
         <section class="content-panel" id="panel-job-matching">
           <div class="panel-header">
             <h2>ค้นหาสถานประกอบการ</h2>
@@ -675,13 +679,18 @@
           <div class="section-card">
             <div class="section-card-header job-matching-results-header">
               <h3 id="jobMatchingResultsTitle">งานแนะนำสำหรับคุณ · สูงสุด 10 อันดับ</h3>
-              <div class="job-matching-actions">
-                <button type="button" class="btn-primary" id="jobMatchingSkillsBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จากทักษะ</button>
-                <button type="button" class="btn-secondary" id="jobMatchingResumeBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จาก Resume</button>
-                <button type="button" class="btn-secondary" id="jobMatchingCombinedBtn" aria-describedby="jobMatchingModeHelp">วิเคราะห์จากทักษะและ Resume</button>
+              <div class="job-matching-actions job-matching-modes" role="group" aria-label="โหมดวิเคราะห์ตำแหน่งงาน">
+                <button type="button" class="btn-secondary" id="jobMatchingSkillsBtn" aria-pressed="false" aria-describedby="jobMatchingAvailability">ทักษะ Profile</button>
+                <button type="button" class="btn-secondary" id="jobMatchingResumeBtn" aria-pressed="false" aria-describedby="jobMatchingAvailability" disabled>Resume</button>
+                <button type="button" class="btn-secondary" id="jobMatchingCombinedBtn" aria-pressed="false" aria-describedby="jobMatchingAvailability">ทักษะ + Resume</button>
               </div>
             </div>
-            <p id="jobMatchingModeHelp" class="job-matching-note">ทักษะ: ใช้ข้อมูลทักษะ 100% · Resume: ใช้ข้อความ Resume 100% · ทักษะและ Resume: ทักษะ 30% + Resume 70% เมื่อมีข้อมูลครบ หากมีแหล่งเดียวจะใช้แหล่งนั้น 100%</p>
+            <p id="jobMatchingAvailability" class="job-matching-note" role="status" aria-live="polite">กำลังตรวจแหล่งข้อมูล Resume…</p>
+            <details class="job-matching-method">
+              <summary>วิธีวิเคราะห์และแหล่งข้อมูล</summary>
+              <p id="jobMatchingModeHelp" class="job-matching-note">Skills: Normalized Skills 70% + Semantic 30% · Resume: Technical Skills 45% + Job Title 35% + Semantic 20% · Combined: Profile 30% + Resume 70% หากขาดแหล่งข้อมูลใช้แหล่งที่พร้อม 100% ส่วนองค์ประกอบที่ขาดคิดเป็น 0 โดยไม่แจกน้ำหนักเพิ่ม</p>
+              <div id="jobMatchingAnalysis" hidden></div>
+            </details>
             <p class="job-contact-advice">กรุณาติดต่อสถานประกอบการก่อนเขียนคำร้อง</p>
             <p class="message" id="jobMatchingMessage" role="status" aria-live="polite" aria-atomic="true">กดค้นหาเพื่อดูตำแหน่งงานที่เหมาะกับคุณ</p>
             <button type="button" class="btn-secondary" id="jobMatchingRetry" hidden>ลองวิเคราะห์อีกครั้ง</button>
@@ -703,7 +712,6 @@
               </div>
             </div>
             <p id="jobMatchingResultSource" class="job-matching-result-source" hidden></p>
-            <div id="jobMatchingAnalysis" hidden></div>
             <div id="jobMatchingResults" class="job-matching-results" aria-labelledby="jobMatchingResultsTitle" aria-busy="false"></div>
             <div id="jobMatchingEmpty" class="empty-state" hidden>
               <h4>วิเคราะห์เสร็จแล้ว แต่ยังไม่มีประกาศที่มีคะแนนความสอดคล้องของข้อความถึงเกณฑ์แนะนำ</h4>
@@ -726,34 +734,70 @@
             <div id="jobBrowserPagination" class="coop-workspace-pager" aria-label="หน้าประกาศงาน"></div>
           </section>
 
-          <div class="section-card">
-            <p class="job-matching-note" id="resumeMatchingNotice">วิเคราะห์จาก Resume เมื่อระบบสามารถอ่านข้อความจากไฟล์ได้</p>
-            <div class="upload-box" id="resumeUploadArea" aria-busy="false">
+          <div class="section-card resume-workspace" id="resumeWorkspace" aria-busy="false">
+            <div class="resume-heading"><h3 tabindex="-1">Resume ของคุณ</h3></div>
+            <div class="resume-active-source" role="status" aria-live="polite" aria-atomic="true">
+              <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+              <div><strong>Resume ที่ใช้ Matching</strong><p id="resumeMatchingNotice">กำลังตรวจสอบแหล่ง Resume ที่ใช้งาน…</p></div>
+            </div>
+            <div class="resume-mode-options" role="group" aria-label="วิธีจัดการ Resume" aria-describedby="resumeModeHelp">
+              <button type="button" class="resume-mode-card is-active" data-resume-mode="upload" aria-pressed="true" aria-controls="resumeUploadMode">
+                <i class="fa-solid fa-file-arrow-up resume-mode-icon" aria-hidden="true"></i>
+                <span><strong>อัปโหลด Resume PDF</strong><small>ใช้ไฟล์ที่เตรียมไว้ · ดูตัวอย่างและจัดการไฟล์</small></span>
+                <i class="fa-solid fa-circle-check resume-mode-check" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="resume-mode-card" data-resume-mode="builder" aria-pressed="false" aria-controls="resumeBuilderMode">
+                <i class="fa-solid fa-file-pen resume-mode-icon" aria-hidden="true"></i>
+                <span><strong>สร้าง Resume เอง</strong><small>สร้างร่างใหม่ หรือจัดการ Resume ที่บันทึกไว้</small></span>
+                <i class="fa-solid fa-circle-check resume-mode-check" aria-hidden="true"></i>
+              </button>
+            </div>
+            <p class="job-matching-note" id="resumeModeHelp">เลือกวิธีจัดการได้โดยไม่เปลี่ยน Resume ที่ใช้ Matching · อัปโหลดไฟล์หรือกดใช้ Matching ใน Builder เพื่อเปลี่ยนฉบับที่ใช้งาน</p>
+            <button type="button" class="btn-secondary" id="resumeReload" hidden><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> ลองโหลด Resume อีกครั้ง</button>
+            <div class="resume-saved-file" id="resumeSavedFile" hidden>
+              <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
+              <div class="resume-saved-info"><strong id="resumeSavedName"></strong><div class="resume-file-meta"><span id="resumeSavedSize"></span><span id="resumeSavedDate"></span></div><span id="resumeSavedStatus"></span></div>
+              <div class="resume-actions" id="resumeActions">
+                <button type="button" class="btn-secondary" data-resume-action="preview"><i class="fa-solid fa-eye" aria-hidden="true"></i> ดูตัวอย่าง</button>
+                <button type="button" class="btn-secondary" data-resume-action="download"><i class="fa-solid fa-download" aria-hidden="true"></i> ดาวน์โหลด</button>
+                <button type="button" class="btn-secondary" data-resume-action="replace"><i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i> แทนที่ไฟล์</button>
+                <button type="button" class="btn-secondary resume-delete" data-resume-action="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> ลบ Resume</button>
+              </div>
+            </div>
+            <div id="resumeUploadMode" class="resume-mode-content">
+            <div class="upload-box resume-dropzone" id="resumeUploadArea" hidden>
               <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-
-              <h3>อัปโหลดเรซูเม่</h3>
-
-              <p id="resumeFileHelp">PDF เท่านั้น · สูงสุด 10 MB · อัปโหลดใหม่เพื่อแทนที่ไฟล์เดิม</p>
-
               <div class="resume-file-picker">
               <input
                 type="file"
                 id="resumeFile"
                 accept=".pdf,application/pdf"
                 class="resume-native-input"
-                aria-describedby="resumeFileHelp resumeFileName resumeFileSize resumeMessage resumeMatchingNotice"
+                aria-describedby="resumeFileName resumeFileSize resumeMessage resumeMatchingNotice"
                 aria-label="เลือกไฟล์เรซูเม่ PDF"
               />
               <label for="resumeFile" class="btn-secondary resume-file-label"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i>เลือกไฟล์ PDF</label>
-              <div class="resume-file-summary" role="status" aria-live="polite"><strong id="resumeFileName">ยังไม่ได้เลือกไฟล์</strong><span id="resumeFileSize">เลือกไฟล์ PDF จากอุปกรณ์ของคุณ</span></div>
+              <div class="resume-file-summary" role="status" aria-live="polite"><strong id="resumeFileName">ลาก PDF มาวาง หรือเลือกไฟล์</strong><span id="resumeFileSize">PDF เท่านั้น · สูงสุด 10 MB</span></div>
+              <button type="button" class="btn-secondary resume-clear-file" id="resumeClearFile" aria-label="ยกเลิกไฟล์ที่เลือกก่อนอัปโหลด" title="ยกเลิกไฟล์ที่เลือก" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               </div>
 
               <button type="button" class="btn-primary" id="uploadResumeBtn" disabled>
-                <i class="fa-solid fa-upload"></i>
+                <i class="fa-solid fa-upload" aria-hidden="true"></i>
                 อัปโหลดเรซูเม่
               </button>
+              <button type="button" class="btn-secondary" id="resumeCancelReplace" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i> ยกเลิกแทนที่ไฟล์</button>
             </div>
-
+            </div>
+            <div id="resumeBuilderMode" class="resume-mode-content resume-builder-entry" hidden>
+              <h4>Resume Builder · Classic v1</h4>
+              <p>สร้างและเก็บ Resume ได้หลายร่าง พร้อมแก้ไข ดูตัวอย่าง ดาวน์โหลด ทำสำเนา และเลือกฉบับสำหรับ Matching ผ่านหน้าจัดการเดิม</p>
+              <div class="resume-builder-actions">
+                <button type="button" class="btn-primary" data-open-resume-builder="new"><i class="fa-solid fa-plus" aria-hidden="true"></i> สร้าง Resume ใหม่</button>
+                <button type="button" class="btn-secondary" data-open-resume-builder="manage"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> จัดการ Resume ที่บันทึกไว้</button>
+              </div>
+              <p class="job-matching-note">การบันทึก Draft ไม่เปลี่ยน snapshot ที่ใช้ Matching · ร่างที่กำลังแก้ไขจะคงอยู่เมื่อกลับมาจากหน้าค้นหา</p>
+            </div>
+            <div id="resumeCleanup" class="resume-cleanup" role="status" hidden></div>
             <p class="message" id="resumeMessage" role="status" aria-live="polite"></p>
           </div>
         </section>
@@ -952,7 +996,6 @@
            Coop project
            ============================== -->
 
-        <section class="content-panel" id="panel-advisors" data-coop-advising-role="student" aria-label="อาจารย์ที่ปรึกษาของฉัน"></section>
         <section class="content-panel" id="panel-coop">
           <div class="panel-header">
             <h2>โครงการสหกิจศึกษา</h2>
@@ -1647,6 +1690,5 @@
     <div data-coop-assistant-role="student"></div>
     <script type="module" src="/src/ui/coopAssistant.js"></script>
     <script type="module" src="/src/pages/student_coop.js"></script>
-    <script type="module" src="/src/pages/coopAdvisingEntry.js"></script>
   </body>
 </html>

@@ -114,7 +114,7 @@
 .f05-modal.coop-workspace .f05-detail-tabs .teacher-button[aria-selected=true] { border-bottom-color:var(--f05-primary); color:var(--f05-primary); }
 .f05-modal .f05-detail-content { min-width:0; }
 .f05-modal .f05-detail-content > .coop-workspace-grid { margin:0; background:var(--white,#fff); font-size:.875rem; }
-.f05-modal .f05-data-table[data-kind=companyJobs] { table-layout:fixed; min-width:680px; }
+.f05-modal .f05-data-table[data-kind=companyJobs] { table-layout:fixed; min-width:760px; }
 .f05-modal .f05-data-table[data-kind=companyJobs] tr > :first-child { padding-inline:12px; text-align:left; }
 .f05-modal .f05-data-table[data-kind=companyJobs] tr > :nth-child(2) { text-align:center; font-variant-numeric:tabular-nums; }
 .f05-modal .coop-workspace-pager { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:16px 0 0; font-size:.8125rem; }
@@ -135,6 +135,39 @@
 @media(max-width:800px) { .f05-job-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:520px) { .f05-modal.coop-workspace-modal { width:calc(100vw - 24px); max-height:94dvh; } .f05-modal > .f05-modal-header { padding:14px; gap:10px; } .f05-modal .coop-workspace-modal-body { padding:0 14px 14px; } .f05-modal > footer { padding:12px 14px; } .f05-modal-heading-icon { display:none; } .f05-detail-tabs { gap:0 8px; } .f05-detail-card { padding:14px; } }
 .f05-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.f05-job-modal.coop-workspace-modal { width:min(1040px,calc(100vw - 32px)); }
+.f05-job-modal .coop-workspace-modal-body { padding-top:20px; }
+.f05-job-modal .f05-job-editor { grid-template-columns:minmax(0,1fr); gap:14px; min-width:0; }
+.f05-job-editor .recruit-job-cards { display:grid; gap:20px; min-width:0; }
+.f05-job-editor .recruit-job-card { min-width:0; padding:22px; border:1px solid var(--f05-border); border-radius:var(--radius-md,12px); background:var(--white,#fff); }
+.f05-job-editor .recruit-job-card__header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--f05-border); }
+.f05-job-editor .recruit-job-card__eyebrow { margin:0 0 4px; color:var(--f05-muted); font-size:.6875rem; font-weight:600; letter-spacing:.08em; }
+.f05-job-editor .recruit-job-card__title { margin:0; color:var(--f05-heading); font-size:1rem; }
+.f05-job-editor .recruit-fields--job { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 20px; }
+.f05-job-editor .recruit-field { min-width:0; margin:0; }
+.f05-job-editor .recruit-field > label { display:block; margin-bottom:7px; font-size:.875rem; font-weight:600; line-height:1.6; }
+.f05-job-editor :is(label,legend) > span { display:inline; color:var(--color-danger,#b91c1c); }
+.f05-job-editor .recruit-field :is(input:not([type=checkbox]),select,textarea) { display:block; width:100%; max-width:100%; min-height:44px; padding:10px 12px; box-sizing:border-box; border:1px solid var(--f05-border); border-radius:var(--radius-sm,8px); background:var(--white,#fff); color:var(--text,#334155); font:inherit; font-size:.875rem; line-height:1.6; }
+.f05-job-editor .recruit-field textarea { min-height:144px; resize:vertical; }
+.f05-job-editor .recruit-field :is(input,select,textarea):focus-visible { border-color:var(--f05-primary); outline:3px solid var(--focus-ring,#1450a338); outline-offset:1px; }
+.f05-job-editor .recruit-field :is(input,select,textarea)[aria-invalid=true] { border-color:var(--color-danger,#b91c1c); }
+.f05-job-editor .recruit-field--wide,.f05-job-editor .recruit-work-modes { grid-column:1/-1; }
+.f05-job-editor .recruit-work-modes { padding:0; border:0; }
+.f05-job-editor .recruit-work-modes legend { padding:0; margin-bottom:8px; font-size:.875rem; font-weight:600; }
+.f05-job-editor .recruit-work-modes__options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.f05-job-editor .recruit-work-modes__options label { display:flex; align-items:center; gap:9px; min-height:48px; padding:10px 12px; border:1px solid var(--f05-border); border-radius:var(--radius-sm,8px); background:var(--white,#fff); font-size:.8125rem; font-weight:500; line-height:1.5; cursor:pointer; box-sizing:border-box; }
+.f05-job-editor .recruit-work-modes__options label:has(input:checked) { background:var(--primary-soft,#edf3fb); border-color:var(--f05-primary); color:var(--f05-heading); }
+.f05-job-editor .recruit-work-modes__options label:focus-within { outline:3px solid var(--focus-ring,#1450a338); outline-offset:2px; }
+.f05-job-editor .recruit-work-modes input[type=checkbox] { width:18px; height:18px; min-height:18px; margin:0; padding:0; flex:0 0 18px; accent-color:var(--f05-primary); }
+.f05-job-editor :is(.recruit-field__error,.recruit-category-description) { margin:5px 0 0; font-size:.75rem; line-height:1.6; }
+.f05-job-editor .recruit-field__error { color:var(--color-danger,#b91c1c); }
+.f05-job-editor .recruit-category-description { color:var(--f05-muted); }
+.f05-job-editor .recruit-remove-job { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--f05-border); border-radius:var(--radius-sm,8px); background:var(--white,#fff); color:var(--color-danger,#b91c1c); font:inherit; font-size:.75rem; cursor:pointer; }
+.f05-job-editor .recruit-remove-job[hidden] { display:none; }
+.f05-job-modal.coop-workspace .f05-job-add { justify-self:start; min-height:40px; padding:8px 14px; border:1px dashed var(--f05-primary); background:var(--white,#fff); }
+.f05-data-table:has(.job-capacity) :is(th,td) { padding-block:10px; }
+.f05-table-scroll:focus-visible { outline:3px solid var(--focus-ring,#1450a338); outline-offset:2px; }
+@media(max-width:640px) { .f05-job-editor .recruit-fields--job,.f05-job-editor .recruit-work-modes__options { grid-template-columns:minmax(0,1fr); } .f05-job-editor .recruit-job-card { padding:16px; } .f05-job-modal > footer .teacher-button { flex:1 1 140px; } }
 :is(.f05-workspace,.f05-modal) :is(button,a,input,select,textarea,[tabindex]):focus-visible { outline:3px solid var(--f05-primary); outline-offset:3px; }
 @keyframes f05-loading { 50% { opacity:.35; } }
 @media(prefers-reduced-motion:reduce) { .f05-state[data-state=loading] .f05-state-icon { animation:none; } }

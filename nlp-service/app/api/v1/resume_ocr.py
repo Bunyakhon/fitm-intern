@@ -14,7 +14,8 @@ MAX_TEXT_CHARS = 20_000
 
 def normalize_text(value: str) -> str:
     value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", value)
-    return re.sub(r"\s+", " ", value).strip()[:MAX_TEXT_CHARS]
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"[^\S\n]+", " ", value).strip()[:MAX_TEXT_CHARS]
 
 
 @router.post("")
@@ -36,7 +37,7 @@ async def post_resume_ocr(file: UploadFile = File(...)):
                 pixmap = page.get_pixmap(dpi=150, alpha=False)
                 image = Image.open(BytesIO(pixmap.tobytes("png")))
                 pieces.append(pytesseract.image_to_string(image, lang="tha+eng"))
-            text = normalize_text(" ".join(pieces))
+            text = normalize_text("\n".join(pieces))
             return {"text": text, "method": "ocr", "page_count": page_count}
     except HTTPException:
         raise
