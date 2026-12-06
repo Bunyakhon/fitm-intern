@@ -11,8 +11,8 @@ export const studentTopicExamView = {
     <p data-co09="message" class="coop-operation-message" role="status" aria-live="polite" aria-atomic="true"></p>
     <section data-co09="workspace"><div data-co09="identity" hidden></div><div data-co09="detail" class="coop-exam-grid"></div>
       <div data-co09="fileActions" class="co09-actions coop-file-actions" hidden><button type="button" data-co09="preview" class="coop-secondary">${icon('eye')} เปิดดู PDF</button><button type="button" data-co09="download" class="coop-secondary">${icon('download')} ดาวน์โหลด PDF</button></div>
-      <form data-co09="upload"><fieldset><legend>${icon('upload')} อัปโหลดเอกสาร PDF</legend><label>เลือกไฟล์ CO-09<input name="file" type="file" accept=".pdf,application/pdf" aria-describedby="co09StudentPdfHelp" required></label><p id="co09StudentPdfHelp" class="coop-help">PDF ขนาดไม่เกิน 10MB · เมื่อเปลี่ยนไฟล์ เอกสารจะเริ่มรอตรวจอีกครั้ง</p><button type="submit" class="coop-primary">${icon('upload')} อัปโหลด PDF</button></fieldset></form>
-      <form data-co09="url"><fieldset><legend>${icon('link')} ลิงก์เอกสาร CO-09</legend><label>ลิงก์ Overleaf สำหรับเอกสาร CO-09<input name="document_url" type="url" maxlength="2000" placeholder="https://www.overleaf.com/..." aria-describedby="co09StudentUrlHelp"></label><p id="co09StudentUrlHelp" class="coop-help">บันทึกแยกจาก PDF · ตรวจสอบสิทธิ์การแชร์เพื่อให้อาจารย์ที่เกี่ยวข้องเปิดเอกสารได้</p><button type="submit" class="coop-primary">${icon('floppy-disk')} บันทึกลิงก์</button></fieldset></form>
+      <form data-co09="upload"><fieldset><legend>${icon('upload')} อัปโหลด PDF</legend><label class="coop-pdf-upload">เลือกไฟล์เอกสาร<input name="file" type="file" accept=".pdf,application/pdf" aria-describedby="co09StudentPdfHelp" required></label><p id="co09StudentPdfHelp" class="coop-help">PDF ไม่เกิน 10MB · เปลี่ยนไฟล์แล้วเริ่มรอตรวจใหม่</p><button type="submit" class="coop-primary">${icon('upload')} อัปโหลด PDF</button></fieldset></form>
+      <form data-co09="url"><fieldset><legend>${icon('link')} Overleaf</legend><label>ลิงก์เอกสาร<input name="document_url" type="url" maxlength="2000" placeholder="https://www.overleaf.com/..." aria-describedby="co09StudentUrlHelp"></label><p id="co09StudentUrlHelp" class="coop-help">บันทึกแยกจาก PDF · เปิดสิทธิ์แชร์ให้อาจารย์เข้าถึงได้</p><button type="submit" class="coop-primary">${icon('floppy-disk')} บันทึกลิงก์</button></fieldset></form>
     </section>`,
   renderDetail: renderStudentTopicExam,
   clear(document) { document.getElementById('studentProjectExamSchedule')?.replaceChildren(); },
@@ -46,27 +46,32 @@ export function renderStudentTopicExam(document, root, detail) {
   const linked = (parent, url, text) => { const a = safeLink(document, url, text); if (a) parent.append(a); };
   const note = (parent, label, text) => { if (text) parent.append(el('p', `${label}: ${text}`, 'coop-detail-note')); };
   const doc = detail.document, exam = detail.exam;
-  const documentCard = el('section', undefined, 'co09-card coop-document-card');
+  const documentCard = el('section', undefined, 'co09-card coop-co09-document-card');
   const examCard = el('section', undefined, 'co09-card coop-schedule-card');
   const schedule = document.getElementById('studentProjectExamSchedule');
   root.replaceChildren(documentCard);
   if (schedule) schedule.replaceChildren(examCard); else root.append(examCard);
-  documentCard.append(heading('CO-09 — ใบยื่นสอบหัวข้อโครงการสหกิจศึกษา', 'file-lines'), badge(`เอกสาร: ${reviewLabels[doc.review_status] || '-'}`, doc.review_status));
+  documentCard.append(heading('CO-09 — ใบยื่นสอบหัวข้อโครงการสหกิจศึกษา', 'file-lines'));
+  const columns = el('div', undefined, 'coop-document-columns');
+  const uploadTarget = el('div', undefined, 'coop-document-column'), urlTarget = el('div', undefined, 'coop-document-column');
+  columns.append(uploadTarget, urlTarget);
+  uploadTarget.append(badge(`PDF: ${reviewLabels[doc.review_status] || '-'}`, doc.review_status));
   const file = el('div', undefined, 'coop-document-file');
   file.append(el('p', doc.file?.original_name || 'ยังไม่ได้อัปโหลด PDF', 'coop-file-name'));
   if (doc.file) file.append(el('p', `อัปโหลด ${date(doc.file.uploaded_at)}`, 'coop-help'));
-  documentCard.append(file);
+  uploadTarget.append(file);
   if (doc.document_url) {
-    try { linked(documentCard, documentUrl(doc.document_url, 'overleaf'), 'เปิดลิงก์ Overleaf สำหรับเอกสาร CO-09'); }
+    try { linked(urlTarget, documentUrl(doc.document_url, 'overleaf'), 'เปิดเอกสารใน Overleaf'); }
     catch {
       // Legacy HTTPS links remain readable/openable after a safe URL check.
       // This presentation never rewrites stored URLs or review/version metadata.
-      try { linked(documentCard, httpsDocumentUrl(doc.document_url), 'เปิดลิงก์เดิมของเอกสาร CO-09 (HTTPS)'); }
-      catch { note(documentCard, 'ลิงก์เดิม (ไม่เปิดเป็นลิงก์)', doc.document_url); }
-      note(documentCard, 'ข้อมูลเดิม', 'ลิงก์เดิมยังคงอยู่ การบันทึกใหม่ต้องใช้ลิงก์ Overleaf');
+      try { linked(urlTarget, httpsDocumentUrl(doc.document_url), 'เปิดลิงก์เดิมของเอกสาร CO-09 (HTTPS)'); }
+      catch { note(urlTarget, 'ลิงก์เดิม (ไม่เปิดเป็นลิงก์)', doc.document_url); }
+      note(urlTarget, 'ข้อมูลเดิม', 'ลิงก์เดิมยังคงอยู่ การบันทึกใหม่ต้องใช้ลิงก์ Overleaf');
     }
   }
   note(documentCard, 'เหตุผลการตรวจ', doc.review_reason);
+  documentCard.append(columns);
 
   examCard.append(heading('กำหนดการสอบหัวข้อโครงการ', 'calendar-days'));
   {
@@ -108,5 +113,5 @@ export function renderStudentTopicExam(document, root, detail) {
     }
     history.append(list); examCard.append(history);
   }
-  return { documentCard, examCard };
+  return { documentCard, examCard, uploadTarget, urlTarget };
 }

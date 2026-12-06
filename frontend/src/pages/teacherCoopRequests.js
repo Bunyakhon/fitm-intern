@@ -178,7 +178,7 @@ export function mountTeacherCoopRequests({ document, storage, location, role = "
       const card = node("article", "", "teacher-request-card");
       if (!isHead) card.dataset.status = row.status;
       card.append(teacherStatusBadge(document, LABELS[row.status] || "ไม่ทราบสถานะ", row.status), node("h2", name(row)), fields([
-        ["รหัสนักศึกษา", row.student?.student_id], ["สาขา", row.student?.major], ...(!isHead ? [["ปีการศึกษา / ภาคเรียน", academicPeriodText(row)]] : []), ["สถานประกอบการ", row.company_name], ["วันที่ยื่น", date(row.submitted_at)],
+        ["รหัสนักศึกษา", row.student?.student_id], ["สาขา", row.student?.major], ["ปีการศึกษา / ภาคเรียน", academicPeriodText(row)], ["สถานประกอบการ", row.company_name], ["วันที่ยื่น", date(row.submitted_at)],
       ]), courses(row.prerequisite_courses), academicSummaryNode(document, row.academic));
       if (isHead) { const approval = classDecision(row); card.append(fields([["อาจารย์ที่ปรึกษาประจำชั้น", teacherName(row.student?.advisorTeacher)], ["ผู้อนุมัติขั้นอาจารย์ที่ปรึกษา", teacherName(approval?.teacher)], ["วันที่อาจารย์ที่ปรึกษาอนุมัติ", date(approval?.created_at || approval?.createdAt)]])); }
       card.append(detailButton(row), actions(row)); container.append(card);
@@ -223,11 +223,13 @@ export function mountTeacherCoopRequests({ document, storage, location, role = "
       if (!result?.success || !row?.id || row.id !== id || !Array.isArray(reviews)) throw Error("Invalid detail");
       if (!authorized || !storage.getItem(TEACHER_TOKEN_KEY)) return false;
       const studentFields = [["ชื่อ-นามสกุล", name(row)], ["รหัสนักศึกษา", row.student?.student_id], ["สาขา", row.student?.major],
-        ...(isHead ? [["อาจารย์ที่ปรึกษาประจำชั้น", teacherName(row.student?.advisorTeacher)]] : [])];
+        ["อาจารย์ที่ปรึกษาประจำชั้น", teacherName(row.student?.advisorTeacher)]];
       const companyFields = [
         ["สถานประกอบการที่ยื่นคำร้อง", row.company_name], ["จังหวัด", row.company_province], ["ที่อยู่บริษัท", row.company_address],
         ["ผู้รับหนังสือ", row.letter_recipient_name], ["ตำแหน่ง / หน่วยงานผู้รับ", row.letter_recipient_position_department]];
       const requestFields = [
+        ['ปีการศึกษา / ภาคเรียน', academicPeriodText(row)], ['GPAX ณ วันยื่น', row.academic?.criteria_snapshot?.gpax],
+        ['GPAX ที่กำหนด ณ วันยื่น', row.academic?.criteria_snapshot ? `> ${row.academic.criteria_snapshot.threshold}` : 'ไม่มีเกณฑ์รายปีในคำร้องเดิม'],
         ["ตำแหน่งงาน", row.jobPosting?.title], ["รายละเอียดงาน", row.jobPosting?.description], ["เริ่มปฏิบัติงาน", date(row.work_start_date, false)], ["สิ้นสุดปฏิบัติงาน", date(row.work_end_date, false)],
         ["วันที่ยื่น", date(row.submitted_at)], ["สถานะ", LABELS[row.status] || "ไม่ทราบสถานะ"]];
       function section(title, ...content) {

@@ -1,6 +1,6 @@
 """S04/S19 hybrid ranking over allowlisted evidence, with deterministic degradation."""
 from app.nlp.matching.evidence import (
-    RELATIONS, ROLES, job_evidence, normalized_title_score, profile_evidence, resume_evidence,
+    RELATIONS, ROLES, job_evidence, normalized_title_score, profile_evidence, resume_evidence, structured_resume_evidence,
 )
 from app.nlp.matching.local_semantic import CALIBRATION, encode_pairs
 from app.schemas.job_matching import JobMatchRequest, JobMatchResponse, JobMatchResult
@@ -51,12 +51,13 @@ def _score(source, job, weights, semantic_scores, model):
 def match_jobs(request: JobMatchRequest) -> JobMatchResponse:
     candidate = request.candidate
     profile = profile_evidence(candidate.profile_skills, candidate.profile_text) if candidate.mode != 'resume' else {'skills': [], 'semantic_text': '', 'unrecognized_skill_count': 0}
-    resume_text = candidate.resume_text
-    if candidate.resume_structured is not None:
-        # Source adapter only: reuse the same normalization/exclusion/scoring pipeline.
-        structured = candidate.resume_structured
-        resume_text = '\n'.join(['Technical Skills:', *structured.technical_skills, 'Desired Position:', structured.job_title, 'About Me:', structured.about_me])
-    resume = resume_evidence(resume_text) if candidate.mode != 'skills' else {'skills': [], 'semantic_text': '', 'target_titles': [], 'sections': [], 'ignored_lines': 0}
+    resume = {'skills': [], 'semantic_text': '', 'target_titles': [], 'sections': [], 'ignored_lines': 0}
+    if candidate.mode != 'skills':
+        if candidate.resume_structured is not None:
+            structured = candidate.resume_structured
+            resume = structured_resume_evidence(structured.technical_skills, structured.job_title, structured.about_me)
+        else:
+            resume = resume_evidence(candidate.resume_text)
     has_profile = bool(profile['skills'] or profile['semantic_text'])
     has_resume = bool(resume['skills'] or resume['semantic_text'] or resume['target_titles'])
     mode, fallback = candidate.mode, None

@@ -45,6 +45,50 @@ Staff ค้นหา/อ่านเอกสารในหน้าคำร�
 
 **Source implemented / Dependencies + lockfiles pending / SQL activation required / Manual acceptance pending.** ประกาศ `pdf-lib1.17.1`, `@pdf-lib/fontkit1.1.1`, `pdfjs-dist5.4.296`, `signature_pad5.0.4`; npm ติดตั้งไม่สำเร็จเพราะ offline cache ไม่มี package จึงยังไม่อัปเดต lockfiles. Docker อ่าน Schema ถูกปฏิเสธ; ไม่ข้ามสิทธิ์. จัดทำ SQL ใหม่ `20261204_student_consent_{preflight,forward,postflight}.sql` ให้ผู้ใช้ตรวจ/Apply เอง; ห้ามแก้/Reapply C04 SQL6ไฟล์. ขั้นตอนติดตั้ง/SQL/Auto Fill mapping/23กลุ่มตรวจรับอยู่ใน [PDF Manual Acceptance](docs/testing/STUDENT_CONSENT_PDF_MANUAL_ACCEPTANCE.md). **Tests: NOT RUN — USER-OWNED TESTING.**
 
+## Week 3 — Final Bug Fix — 7 ธันวาคม 2026
+
+แก้ Scroll Lock หลังยื่น/ปิดคำร้องโดยคืน `has-app-modal`/Overflow ตาม Modal ที่ยังเปิดอยู่ ไม่ Reload หน้า. ฟอร์มไม่แสดงกล่อง incomplete/pending ซ้ำตาราง; คง Badge/Footer/Confirmation และ `can_submit`. ผู้ใช้ยืนยันในคำขอวันที่ 7 ธันวาคมว่ายื่น pending_grades สำเร็จแล้ว จึงไม่เปลี่ยน Submission/Approval Policy.
+
+รายละเอียดคำร้อง Student ใช้ข้อมูลนักศึกษา/สถานประกอบการ 2 คอลัมน์ (Mobile 1) และ Neutral Eligibility Summary พร้อม Badge/ตารางขั้นต่ำ–เกรดวันยื่น–ล่าสุด/Grade Update History เดิม. Admin รายการคำร้องใช้ Search/Status Filter ฝั่ง Backend เดิมที่ขยายเฉพาะ query, Student Name/Code แยกบรรทัด, Status Badge และ Pagination จากจำนวนจริง โดยไม่เพิ่มสิทธิ์อนุมัติ. CO-09 แยก PDF/Overleaf 50:50 เต็มพื้นที่ แก้ชื่อ CSS ชนกับ Card เอกสาร ไม่เปลี่ยน Upload/URL API หรือเกณฑ์ PDF10MB.
+
+สถานที่ปฏิบัติงานใช้ค่าที่นักศึกษาบันทึกไว้ก่อนเสมอ; เมื่อไม่มีข้อมูลและมีรอบอนุมัติที่ระบุได้ชัดเจน Backend ส่งค่าเริ่มต้นจาก Company ที่ผูกกับคำร้อง ให้แก้ไขช่องทั้งหมดได้ผ่าน Address Dropdown เดิม. ไม่เติมทับร่าง ไม่เขียน Company และคง Save/Confirmation/Link รอบเดิม. Company Model ปัจจุบันมีบ้านเลขที่/หมู่/จังหวัด/อำเภอ/ตำบล; ซอย/ถนน/ไปรษณีย์ไม่มีใน Contract นี้ จึงเว้นว่างให้กรอก ไม่แยกจากข้อความหรือสร้างขึ้นเอง. คำร้องไม่มี Company ที่อ่านได้ใช้ที่อยู่ Snapshot เดิมแบบข้อความ.
+
+**Activation:** Restart backend และ reload/deploy Frontend; ไม่มี SQL/Schema/Dependency ใหม่. **QA:** กฎ can_submit 10 กรณี, Scroll Cleanup 4 สถานะ และ Work Location Projection 4 กรณีผ่านแบบ isolated/synthetic ไม่มี API/DB จริง; Admin Filter/Projection/Invalid Status ผ่านแบบ isolated. Syntax/CSS/HTML/UTF-8/Diff ตรวจเฉพาะไฟล์แก้. Browser QA พยายามแล้วแต่ Debugging Endpoint ใช้งานไม่ได้; Layout/Mouse Scroll/Save-Reload/Session-RBAC กับบัญชีจริงยัง **NOT VERIFIED / PENDING USER ACCEPTANCE**. ยังไม่ประกาศ Week 3 Complete; รายละเอียดใน [Handoff](HANDOFF_fitm-intern.md).
+
+## C04/S05 — ยื่นคำร้องระหว่างรอเกรดและ UX/UI — 6 ธันวาคม 2026
+
+**Source complete / Manual Acceptance: PENDING USER RESULTS.** นโยบายนี้แทนข้อกำหนดเดิมที่ต้องผ่านรายวิชาครบก่อนยื่น: Backend derive `can_submit` จากกฎกลาง อนุญาต `eligible`/`pending_grades` เมื่อ GPAX **มากกว่า** threshold (`>`) และทุกวิชามีเกรดจริงผ่านขั้นต่ำ หรือเลือก **กำลังศึกษา** ชัดเจนพร้อมเกรด `null`. Failed/F/ต่ำกว่าขั้นต่ำ, Missing/Unselected/Invalid, GPAX ไม่ผ่าน/ไม่มี, ภาคหรือเกณฑ์ไม่พร้อมยัง Block. Frontend ใช้ผล Backend ล่าสุดร่วมกับ Validation ฟอร์มเดิม ไม่สร้างสูตรอีกชุด.
+
+Staff/Admin ใช้ตารางชุดเกณฑ์เดิม: **จัดการรายวิชา → แก้ไข → เมนูสามจุด** (เปิด/ปิด ประวัติ เก็บถาวร) พร้อม Keyboard/Focus/Confirmation; เมนูอยู่บน Body ไม่ถูกตารางตัด. Scoped CSS แยกจากกฎ Teacher 7 คอลัมน์/ปุ่มเต็มแถว และแสดงแถวซ้อนเมื่อพื้นที่ Workspace แคบ. ไม่เพิ่ม Legacy UI หรือตัวเลือกภาค/ชุดเกณฑ์แบบ Dropdown.
+
+Student เห็นภาค/หลักสูตร/GPAX/เกณฑ์แบบ Read-only พร้อมผลตรวจ GPAX, ชื่อวิชาหลัก/รหัสรอง, เกรดขั้นต่ำ, Dropdown เดียวรวมกำลังศึกษา และ Badge ตามผลจริง. Footer เดียวอยู่นอกพื้นที่ Scroll แสดงจำนวนผ่าน/กำลังศึกษา/ไม่ผ่าน/ยังไม่ระบุ; Error/Loading ไม่แสดงศูนย์สมมติ. ยื่นรอเกรดมี Shared Confirmation ระบุจำนวนวิชา ยกเลิกคงร่างและกันผลประเมินเก่า/ส่งซ้ำ/Token เปลี่ยน. Network Error แสดงไทยและ Retry เฉพาะจุด.
+
+**T16/H06 ยังต้อง `eligible` ก่อนอนุมัติตามเดิม**; ยื่นรอเกรดไม่ใช่ผ่านคุณสมบัติครบ. ทุก Role ใช้ Academic View เดิม แยกสถานะคำร้อง/คุณสมบัติ แสดง Snapshot วันยื่น ผลล่าสุด จำนวนรอผล และ History. Student อัปเดตเฉพาะวิชาที่เคยกำลังศึกษาใน Update Window เดิม ผ่าน Owner/CAS/Event Guards และประเมินใหม่ ไม่แก้ Immutable Snapshot หรือสร้างคำร้องใหม่. RBAC/Locks/Capacity/Stage/GPAX `>`/Minimum Grade คงเดิม.
+
+**SQL: ไม่ต้องเพิ่มหรือรันซ้ำ.** ผู้ใช้ยืนยันวันที่ 6 ธันวาคม 2026 ว่า Academic Period Preflight/Forward/Postflight ผ่านแล้ว, Staff มีสิทธิ์ IT/INE และ Student โหลดวิชาจริงได้; Codex ไม่ได้ตรวจ Runtime ซ้ำ. Schema เดิมรองรับ `studying` + `null`. ผู้ใช้ Restart **backend** และ reload Frontend เพื่อรับ Source รอบนี้ ไม่ต้อง Restart NLP.
+
+**Manual Acceptance:** Staff/Admin สลับ IT/INE ตรวจตาราง/เมนู Mouse+Keyboard, Manage/Edit/Toggle/History/Archive/Copy/Conflict และ Layout 1920/1440/1366/1024/768/390px. Student เมื่อกรอกส่วนอื่นครบ: GPAX ผ่าน + ผ่านครบ/กำลังศึกษา 1 วิชา/หลายวิชา/ทุกวิชา → Submit Enabled; GPAX เท่า/ต่ำกว่าเกณฑ์/ไม่มี/Invalid, Failed/F/Missing/Invalid, Studying+Failed/Missing, ไม่มีภาค/เกณฑ์ → Block. ตรวจ Confirmation Cancel/Confirm, Preview ช้า/ผิดพลาด, ภาค/เกณฑ์เปลี่ยน, Double Submit/Session หมดอายุ; ยื่นจริงแล้วตรวจ Snapshot, อัปเดตเกรดตาม Flow เดิมและดูผลล่าสุด/History ตรงกันใน Student/Teacher/Head. Approval ยังถูกกันระหว่างรอผล และประเมินได้ตามเดิมเมื่อผ่านครบ. รายละเอียดใน [Handoff](HANDOFF_fitm-intern.md).
+
+**Pending Decision:** หากต้องการอนุมัติระหว่างรอผลต้องกำหนดนโยบายเพิ่ม; รอบนี้รักษา Approval Guard เดิม. Responsive/Visual/Runtime และ Manual Acceptance ยังรอผู้ใช้. **Tests: NOT RUN — USER-OWNED TESTING.**
+
+## Week 3 Integrated Workflow — 6 ธันวาคม 2026
+
+Criteria Workspace ของ Staff/Super Admin ใช้ตารางชุดเกณฑ์รายปีเป็นจุดจัดการเดียว เปิดรายละเอียดรายวิชาจากแต่ละแถวได้ พร้อมภาคเปิดรับและความพร้อมของหลักสูตรที่มีสิทธิ์. นำพื้นที่จัดการ Legacy ออกจาก UI; ข้อมูล/API เดิมคงใช้ Copy Preview และคำร้องย้อนหลัง. ระบบกันการสร้างชุดหลักสูตร/ปีซ้ำที่ยังไม่เก็บถาวร แต่ไม่ลบหรือรวมชุดเดิมหลายชุดในปีเดียวกัน. ชุด Active ต้องสมบูรณ์และมีวิชา Active อย่างน้อยหนึ่งวิชา; ปิด/เก็บวิชาสุดท้ายต้องปิดชุดก่อน. Conflict แยกสาเหตุ ร่างคงเดิม โหลดข้อมูลล่าสุดเพื่อเปรียบเทียบและยืนยันก่อนใช้ร่างบันทึกอีกครั้ง. ประวัติแสดงชื่อผู้ดำเนินการจริง วัน/เวลาไทย และตารางก่อน/หลัง โดยไม่แก้ Audit Log.
+
+Student ยังคงใช้ภาคกลาง/หลักสูตร/GPAX/เกณฑ์จริงอัตโนมัติ ไม่มีตัวเลือกปี/ภาค. หากภาคหรือชุดเปลี่ยน ระบบแจ้งและเก็บร่างรายวิชาแยกตามขอบเขตเดิม ไม่ย้ายเกรดข้ามปี/ชุด; ส่วนอื่นของคำร้องคงอยู่. Backend กันยื่นเมื่อไม่มีหัวหน้าภาคที่พร้อมพิจารณา; กรณีมีหลายคนคงคำเตือนและขอบเขตภาควิชาเดิม ไม่สุ่มเลือกหรือกำหนดผู้พิจารณาใหม่. Teacher/Head List/Detail แสดง Academic Period เดิมและ GPAX/เกณฑ์ ณ วันยื่น พร้อมผล/เหตุผลจากประวัติจริง. คง GPAX `>`, Minimum Grade, Snapshot, Approval Recheck, Capacity และ Active Request ข้ามปีเดิม. S20/T03 ใช้ Work Location/Request ID และ Maps เดิม ไม่เปลี่ยน Source.
+
+**Activation (อัปเดต 6 ธันวาคม 2026):** ผู้ใช้ยืนยันว่า SQL `20261206_c04_request_period_{preflight,forward,postflight}.sql` ผ่านแล้ว ไม่ต้องรันซ้ำหรือเพิ่ม SQL. Restart Backend/reload Frontend หลังอัปเดต Source. Super Admin ที่มี `settings.write` กำหนดภาคจริง; Staff ต้องมี grant หลักสูตรเดิม และ Staff/Admin เปิดชุดเกณฑ์ที่ตรงปี/หลักสูตรและสมบูรณ์. ไม่มีการ Auto Grant/เลือกภาค/สร้างข้อมูล. สิทธิ์เปลี่ยนภาคกลางยังเป็นของผู้ดูแลตามระบบเดิม.
+
+**Manual Acceptance:** ตรวจ Admin/Staff IT–INE → ชุดซ้ำ/ชุดว่าง/วิชาสุดท้าย/Conflict/Audit → ตั้งภาค → Student เลือกงานหรือกรอกบริษัทเอง/โหลดเกณฑ์/ผ่าน GPAX และรายวิชา → Submit/โควตา → Teacher → Head → Student ดูผล/เหตุผล → สถานที่ฝึกงานและ Teacher Search/Maps ของคำร้องเดียวกัน. ตรวจ period เปลี่ยนระหว่างกรอก, Snapshot คำร้องเก่า, Cancel/Reject คืนโควตา, Approve คงโควตา และ RBAC ด้วย. รายละเอียดและข้อจำกัดอยู่ใน [Handoff](HANDOFF_fitm-intern.md). Academic Period ยังไม่มีช่วงวันที่ และยังไม่มีนิยามสถานะสิ้นสุดที่แยกจาก in_progress; ไม่เดาวัน/ปิดคำร้องอัตโนมัติ. **Tests: NOT RUN — USER-OWNED TESTING; Manual Acceptance: PENDING USER RESULTS.**
+
+## C04 Automatic Criteria Loading — 6 ธันวาคม 2026
+
+ฟอร์มคำร้อง Student ใช้หลักสูตร/GPAX ที่บันทึกจริง และภาคที่ Super Admin กำหนดใน **ตั้งค่าระบบ → ภาคการศึกษาที่เปิดรับคำร้องสหกิจศึกษา** (`settings.write` เดิม พร้อม password/confirmation/CAS/Audit). ไม่มีการเลือกภาคโดยนักศึกษาหรือเลือกปีล่าสุดแทนเอง; เมื่อไม่กำหนดภาค/ปิดรับ หรือไม่มี Active Criteria ที่ตรงหลักสูตรและปี ระบบป้องกันการยื่นคำร้อง. คำร้องที่ยื่นแล้วคงภาคและ Immutable Snapshot เดิม.
+
+**SQL activation — USER-CONFIRMED 6 ธันวาคม 2026:** Academic Period Preflight/Forward/Postflight ผ่านแล้วตามรายงานผู้ใช้ ไม่ต้อง Apply ซ้ำ ไม่มี SQL เพิ่มรอบนี้. ภาคเปิดรับกำหนดผ่านหน้าตั้งค่าเดิม ไม่ Auto Grant/เลือกภาค/สร้างข้อมูล; Codex ไม่ได้ตรวจ DB/Runtime ซ้ำ.
+
+รายวิชา/เกรดขั้นต่ำโหลดอัตโนมัติจาก Active Criteria. ผลเก่าจะเติมเฉพาะของเจ้าของคำร้องที่มีประวัติ Verify ล่าสุดตรง Academic/Criteria Revision และ Snapshot Scope; ผลขัดกัน/ข้อมูล Legacy ที่ไม่ยืนยันไม่เติมให้. ส่วนที่ไม่มีหลักฐานให้นักศึกษากรอกตามจริง. Backend อ่านข้อมูลใหม่และตรวจภาค/Criteria Revision/GPAX/ผลเดิมอีกครั้งก่อนสร้าง Snapshot; คง GPAX `>` และ Minimum Grade/S05/T16/H06 เดิม. SQL ผ่านตามรายงานผู้ใช้วันที่ 6 ธันวาคม 2026; Codex ไม่มีผลตรวจ Runtime รอบนี้. **Tests: NOT RUN — USER-OWNED TESTING.**
+
 ## Week 3 Final — 4 ธันวาคม 2026
 
 C04 เป็นการคัดกรองคุณสมบัติอัตโนมัติ: S05 ต้องผ่าน Active Criteria ตาม Academic Period/ปี/สาขา IT หรือ INE ก่อนสร้างคำร้อง โดยใช้ GPAX จริงจาก Backend (ค่าเริ่มต้น >2.50) และผ่านขั้นต่ำทุกวิชา (ค่าเริ่มต้น C); กำลังเรียน/ขาด/เกรดผิดไม่ผ่าน. ไม่มีเกณฑ์ที่สมบูรณ์เป็น configuration_required และส่งไม่ได้. Backend ตรวจ revision/scope แล้วบันทึก immutable Criteria Snapshot พร้อมคำร้องใน transaction เดิม; UI แสดง GPAX/ผลรายวิชา/เหตุผลและปิดปุ่มส่งจนผลผ่าน โดยคงข้อมูลในฟอร์ม.

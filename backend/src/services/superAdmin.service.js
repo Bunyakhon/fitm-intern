@@ -294,11 +294,15 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
         if (!ready.ready) p.fail('สิทธิ์ตรวจ C04 รอเปิดใช้ SQL ส่วนใหม่', 503);
       }
       const current = await detail('department_staff', id, transaction); expected(current.version, version);
+      management.notSelf(admin, 'department_staff', id);
       if (!current.data.active && (body.programs.length || body.review_programs.length)) p.fail('ต้องเปิดใช้งานบัญชีก่อนมอบสิทธิ์', 409);
       const before = current.data.catalog_grants;
       for (const permission of ['coop_prerequisite_catalog.manage', 'coop_eligibility.review']) for (const program of ['IT', 'INE']) {
-        const row = await models.CoopPrerequisiteCatalogGrant.findOne({ where: { department_staff_id: id, permission, program }, transaction, lock: transaction.LOCK.UPDATE });
         const is_active = (permission === 'coop_eligibility.review' ? body.review_programs : body.programs).includes(program);
+        const wasActive = before.some(g => g.permission === permission && g.program === program && g.is_active);
+        if (is_active === wasActive) continue;
+        p.requirePermission(admin, `coop-prerequisite-catalog.${program}.manage`);
+        const row = await models.CoopPrerequisiteCatalogGrant.findOne({ where: { department_staff_id: id, permission, program }, transaction, lock: transaction.LOCK.UPDATE });
         if (row) await row.update({ is_active }, { transaction });
         else if (is_active) await models.CoopPrerequisiteCatalogGrant.create({ department_staff_id: id, permission, program, is_active }, { transaction });
       }
@@ -308,12 +312,16 @@ function createSuperAdminService({ models = require('../models'), now = Date.now
   }
   async function settings() {
     const rows = await settingRows();
-    return Object.entries(p.SETTINGS).map(([key, spec]) => { const row = rows.find(r => r.key === key); return { key, ...spec, value: row?.value ?? spec.default, version: String(row?.version ?? 0) }; });
+    const periods = await models.CoopAcademicPeriod.findAll({ attributes: ['id', 'academic_year', 'semester'], order: [['academic_year', 'DESC'], ['semester', 'ASC']] });
+    return Object.entries(p.SETTINGS).map(([key, spec]) => { const row = rows.find(r => r.key === key); return { key, ...spec, value: row?.value ?? spec.default, version: String(row?.version ?? 0),
+      ...(spec.type === 'academic_period' ? { options: periods.map(period => ({ value: period.id, label: `ปีการศึกษา ${period.academic_year} / ภาค ${period.semester}` })) } : {}) }; });
   }
   async function updateSetting(claims, key, body, version) {
     return privileged(claims, 'settings.write', body, ['value'], async (admin, transaction) => {
       const value = p.settingValue(key, body.value), row = await models.SystemSetting.findByPk(key, { transaction });
       expected('"' + (row?.version ?? 0) + '"', version);
+      if (p.SETTINGS[key].type === 'academic_period' && value.academic_period_id
+        && !await models.CoopAcademicPeriod.findByPk(value.academic_period_id, { transaction, lock: transaction.LOCK.SHARE })) p.fail('ไม่พบภาคการศึกษาที่ระบบกำหนด', 409);
       const before = row?.value ?? p.SETTINGS[key].default;
       if (row) await row.update({ value, version: row.version + 1, updated_by: admin.id }, { transaction });
       else await models.SystemSetting.create({ key, value, version: 1, updated_by: admin.id }, { transaction });

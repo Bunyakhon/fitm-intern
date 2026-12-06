@@ -1,10 +1,14 @@
 import { mountCompanyDirectory } from './companyDirectory.js';
 import { mountCoopSearch } from './coopSearch.js';
 import { mountEligibilityCriteria } from './coopEligibilityCriteria.js';
+import { coopStatuses } from './coopWorkspaceUi.js';
 
 export function mountAdminWorkspaces({ document, target, request, failure, has, getToken }) {
   const get = id => document.getElementById(id);
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  const statusLabel = node('label', 'สถานะคำร้อง'), requestStatus = node('select');
+  for (const [value, label] of [['', 'ทุกสถานะ'], ...Object.entries(coopStatuses)]) { const option = node('option', label); option.value = value; requestStatus.append(option); }
+  statusLabel.append(requestStatus); statusLabel.hidden = true; get('adminWorkspaceSearch').querySelector('button').before(statusLabel);
   let workspace = 'teacher', resource = null, page = 1, serial = 0, detailSerial = 0;
   const urls = new Set();
   let shared = null, sharedModule = null;
@@ -13,6 +17,8 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   function sharedControls(value) {
     get('adminWorkspaceSearch').hidden = value;
     for (const id of ['adminWorkspacePrevious', 'adminWorkspaceNext', 'adminWorkspacePage']) get(id).hidden = value;
+    const shortcut = get('adminCriteriaShortcut');
+    if (value && resource === 'criteria') shortcut.setAttribute('aria-current', 'page'); else shortcut.removeAttribute('aria-current');
   }
   function clearFiles() { for (const url of urls) target.URL.revokeObjectURL(url); urls.clear(); }
   const run = action => Promise.resolve().then(action).catch(failure);
@@ -65,6 +71,7 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   }
   async function rows() {
     if (!resource) return;
+    statusLabel.hidden = resource !== 'requests'; get('adminWorkspaceSearch').classList.toggle('admin-request-filters', resource === 'requests');
     if (resource === 'f05' || resource === 't03' || resource === 'criteria') {
       ++serial; ++detailSerial; clearFiles(); sharedControls(true); get('adminWorkspaceRows').replaceChildren(); get('adminWorkspaceDetail').replaceChildren();
       if (sharedModule !== resource) {
@@ -79,17 +86,30 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
     closeShared(); sharedControls(false);
     const ticket = ++serial, current = resource;
     ++detailSerial; clearFiles();
-    const root = get('adminWorkspaceRows'); root.replaceChildren(node('p', 'กำลังโหลดข้อมูล...', 'admin-empty')); get('adminWorkspaceDetail').replaceChildren(); get('adminWorkspacePrevious').disabled = get('adminWorkspaceNext').disabled = true;
+    const root = get('adminWorkspaceRows'); root.setAttribute('aria-busy', 'true'); root.replaceChildren(node('p', 'กำลังโหลดข้อมูล...', 'admin-empty')); get('adminWorkspaceDetail').replaceChildren(); get('adminWorkspacePrevious').disabled = get('adminWorkspaceNext').disabled = true; get('adminWorkspacePage').textContent = '';
     try {
-      const result = await request(`/workspaces/${workspace}/${current}?` + new URLSearchParams({ search: get('adminWorkspaceQuery').value, page: String(page) }));
+      const result = await request(`/workspaces/${workspace}/${current}?` + new URLSearchParams({ search: get('adminWorkspaceQuery').value, page: String(page), ...(current === 'requests' && requestStatus.value ? { status: requestStatus.value } : {}) }));
       if (ticket !== serial || current !== resource) return;
       const wrapper = node('div', undefined, 'admin-table-wrap'), table = node('table', undefined, 'admin-table'), head = node('thead'), header = node('tr'), body = node('tbody'); wrapper.tabIndex = 0; wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', 'ข้อมูลพื้นที่ทำงาน เลื่อนแนวนอนเพื่อดูทุกคอลัมน์');
-      for (const column of [...result.columns, { label: 'รายละเอียด' }]) { const th = node('th', column.label); th.scope = 'col'; header.append(th); } head.append(header);
-      for (const row of result.rows) { const tr = node('tr'); for (const column of result.columns) tr.append(node('td', row[column.key] ?? 'ไม่ระบุ')); const td = node('td'), button = node('button', 'ดูรายละเอียด', 'admin-button secondary'); button.type = 'button'; button.addEventListener('click', () => run(() => detail(row.id, ticket))); td.append(button); tr.append(td); body.append(tr); }
+      if (current === 'requests') { table.classList.add('admin-request-table'); wrapper.setAttribute('aria-label', 'รายการคำร้องสหกิจศึกษา'); }
+      for (const column of [...result.columns, { label: 'รายละเอียด' }]) { const th = node('th', current === 'requests' ? { label: 'นักศึกษา', description: 'สถานประกอบการ', status: 'สถานะ' }[column.key] || column.label : column.label); th.scope = 'col'; header.append(th); } head.append(header);
+      for (const row of result.rows) {
+        const tr = node('tr');
+        for (const column of result.columns) {
+          const cell = node('td'); cell.dataset.label = current === 'requests' ? { label: 'นักศึกษา', description: 'สถานประกอบการ', status: 'สถานะ' }[column.key] || column.label : column.label;
+          if (current === 'requests' && column.key === 'label' && row.student_name) cell.append(node('strong', row.student_name), node('small', row.student_code));
+          else if (current === 'requests' && column.key === 'status') { const badge = node('span', row.status, 'admin-request-badge'); badge.dataset.status = row.status_key || 'unknown'; cell.append(badge); }
+          else cell.textContent = row[column.key] ?? 'ไม่ระบุ';
+          tr.append(cell);
+        }
+        const td = node('td'), button = node('button', current === 'requests' ? 'รายละเอียด' : 'ดูรายละเอียด', 'admin-button secondary'); td.dataset.label = 'รายละเอียด'; button.type = 'button'; button.addEventListener('click', () => run(() => detail(row.id, ticket))); td.append(button); tr.append(td); body.append(tr);
+      }
       if (!result.rows.length) { const tr = node('tr'), td = node('td', 'ไม่พบข้อมูลตามเงื่อนไข', 'admin-empty'); td.colSpan = result.columns.length + 1; tr.append(td); body.append(tr); }
       table.append(node('caption', result.title), head, body); wrapper.append(table); root.replaceChildren(wrapper);
-      get('adminWorkspacePage').textContent = `หน้า ${result.page} · ${result.total} รายการ`; get('adminWorkspacePrevious').disabled = result.page <= 1; get('adminWorkspaceNext').disabled = result.page * result.limit >= result.total;
+      const from = result.rows.length ? (result.page - 1) * result.limit + 1 : 0;
+      get('adminWorkspacePage').textContent = `แสดง ${from}–${from ? from + result.rows.length - 1 : 0} จาก ${result.total} รายการ · หน้า ${result.page}/${Math.max(1, Math.ceil(result.total / result.limit))}`; get('adminWorkspacePrevious').disabled = result.page <= 1; get('adminWorkspaceNext').disabled = result.page * result.limit >= result.total;
     } catch (error) { if (ticket === serial) { root.replaceChildren(node('p', 'โหลดข้อมูลไม่ได้ กรุณาค้นหาหรือโหลดอีกครั้ง', 'admin-pending')); throw error; } }
+    finally { if (ticket === serial) root.setAttribute('aria-busy', 'false'); }
   }
   async function load() {
     if (shared && !shared.canLeave()) return;
@@ -113,6 +133,7 @@ export function mountAdminWorkspaces({ document, target, request, failure, has, 
   }
   get('adminWorkspace').addEventListener('change', () => { reset(); page = 1; get('adminWorkspaceSearch').reset(); if (get('adminWorkspace').value === 'system') target.location.hash = '#overview'; else if (target.location.hash === '#workspaces') run(load); else target.location.hash = '#workspaces'; });
   get('adminWorkspaceSearch').addEventListener('submit', event => { event.preventDefault(); page = 1; run(rows); });
+  requestStatus.addEventListener('change', () => { page = 1; run(rows); });
   get('adminWorkspacePrevious').addEventListener('click', () => { if (page > 1) page--; run(rows); }); get('adminWorkspaceNext').addEventListener('click', () => { page++; run(rows); });
-  return { load, reset, controls, canLeave: () => !shared || shared.canLeave() };
+  return { load, reset, controls, selectCriteria() { get('adminWorkspace').value = 'department_staff'; resource = 'criteria'; page = 1; }, canLeave: () => !shared || shared.canLeave() };
 }

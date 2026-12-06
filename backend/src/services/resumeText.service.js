@@ -15,11 +15,16 @@ function isUsableResumeText(value) {
 }
 
 function normalizeResumeSections(value) {
-  return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+  return typeof value === 'string' ? value.normalize('NFKC').replace(/[\u200B\uFEFF\u00AD]/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
     .replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() : '';
 }
 
-async function extractResumeText(source, { preserveLines = false } = {}) {
+async function extractResumeText(source, { preserveLines = false, nativeLayout = true } = {}) {
+  if (nativeLayout && preserveLines && Buffer.isBuffer(source)) {
+    const sorted = await require('./resumeOcr.client').extractResumeWithLayout(source);
+    if (isUsableResumeText(sorted)) return normalizeResumeSections(sorted);
+  }
   let parser;
   try {
     parser = Buffer.isBuffer(source)

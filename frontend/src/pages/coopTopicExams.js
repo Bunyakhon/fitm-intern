@@ -72,9 +72,9 @@ export function mountTopicExams({ document, container, role = 'student', client 
   }
   const detailPath = () => manager ? `/manage/students/${current.student.id}` : '/me';
   function render(resetForm) {
-    clearPreview(); const { documentCard } = (view?.renderDetail || renderDetail)(document, get('detail'), current);
-    documentCard.append(documentControls.files);
-    if (!manager) documentCard.append(documentControls.upload, documentControls.url);
+    clearPreview(); const { documentCard, uploadTarget = documentCard, urlTarget = documentCard } = (view?.renderDetail || renderDetail)(document, get('detail'), current);
+    uploadTarget.append(documentControls.files);
+    if (!manager) { uploadTarget.append(documentControls.upload); urlTarget.append(documentControls.url); }
     get('workspace').hidden = false;
     get('fileActions').hidden = !current.document.file;
     get('identity').replaceChildren(el('p', `${current.student.student_id} · ${name(current.student)} · ${current.student.major || '-'}`), el('p', `อาจารย์ที่ปรึกษาโครงการ: ${name(current.advisor)}`));

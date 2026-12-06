@@ -269,13 +269,14 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
   const live = () => !!token && roleSessionStorage.getItem(STAFF_TOKEN_KEY) === token;
   const views = {
     staffOverview: 'ภาพรวมงานเจ้าหน้าที่', staffCoopRequests: 'ตรวจสอบคำร้องสหกิจศึกษา',
-    documents: 'จัดการเอกสารสหกิจศึกษา', staffPrerequisiteCatalog: 'รายวิชาก่อนออกสหกิจศึกษา',
+    documents: 'จัดการเอกสารสหกิจศึกษา', staffPrerequisiteCatalog: 'จัดการเกณฑ์สหกิจศึกษา',
     staffCompanies: 'จัดการสถานประกอบการ', co09Manager: 'จัดการสอบหัวข้อ CO-09',
     staffTeachers: 'จัดการข้อมูลอาจารย์',
     activities: 'ปฏิทินกิจกรรมสหกิจศึกษา', 'own-account': 'ข้อมูลส่วนตัว',
   };
   let authorized = false, overviewBusy = false, overviewLoaded = false, activeView;
   let overviewSerial = 0;
+  const overviewFailures = new Set(), queueCards = new Map();
   const teachers = mountStaffTeachers({ document, target, storage: roleSessionStorage });
   const mountCompanies = () => mountCompanyDirectory({ root: get('staffCompanies'),
     request: (path, options) => staffRequest('/api/staff/companies' + path, options),
@@ -292,6 +293,8 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       authorized = false; ++overviewSerial; companies.dispose();
       get('staffOverviewQueues').replaceChildren();
       get('staffOverviewDocumentsSummary').replaceChildren();
+      get('staffOverviewDocumentsSummary').removeAttribute('aria-busy');
+      queueCards.clear(); overviewFailures.clear();
       controls(); return true;
     }
     return false;
@@ -299,6 +302,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
   function controls() {
     get('staffOverviewRefresh').disabled = !authorized || !live() || overviewBusy;
     get('staffOverviewQueues').setAttribute('aria-busy', String(overviewBusy));
+    for (const retry of get('staffOverview').querySelectorAll('[data-overview-retry]')) retry.disabled = !authorized || !live() || overviewBusy;
   }
   function navigate(focus = false) {
     let hash; try { hash = decodeURIComponent(target.location.hash.slice(1)); } catch { hash = ''; }
@@ -360,43 +364,66 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
   target.addEventListener('hashchange', () => navigate(true));
   document.addEventListener('staff:accountmounted', () => navigate());
 
-  async function refreshOverview() {
+  const overviewSections = [
+    { key: 'requests', title: 'คำร้องรออาจารย์ที่ปรึกษา', icon: 'file-circle-check', action: 'ดูคำร้อง', href: '#staffCoopRequests', load: () => getStaffCoopRequests({ status: 'advisor_review', limit: 5, offset: 0 }), rows: result => result.data, label: row => `${row.student?.first_name || ''} ${row.student?.last_name || ''} · ${row.company_name || 'ไม่ระบุสถานประกอบการ'}` },
+    { key: 'documents', title: 'คำร้องที่ยังไม่มีหนังสือขอความอนุเคราะห์', icon: 'file-lines', action: 'จัดการเอกสาร', href: '#documents', load: () => getDocumentQueue({ document_status: 'missing', limit: 5, offset: 0 }), rows: result => result.data, label: row => `${row.student?.first_name || ''} ${row.student?.last_name || ''} · ${row.company_name || 'ไม่ระบุสถานประกอบการ'}` },
+    { key: 'jobs', title: 'ประกาศรับสมัครงานรอพิจารณา', icon: 'briefcase', action: 'พิจารณาประกาศงาน', href: '#staffJobs', load: () => staffRequest('/api/staff/job-postings?status=pending_review&limit=5&offset=0'), rows: result => result.data, label: row => `${row.title} · ${row.company?.name || 'ไม่ระบุสถานประกอบการ'}` },
+    { key: 'activities', title: 'กิจกรรมที่ยังไม่สิ้นสุด', icon: 'calendar-days', action: 'ดูปฏิทินกิจกรรม', href: '#activities', load: () => listActivities({ from: new Date().toISOString(), limit: 5, offset: 0 }, true), rows: result => result.activities, label: row => `${row.title} · ${date(row.starts_at)}` },
+    { key: 'summary', load: () => getStaffCoopRequests({ metadata: '1', limit: 1, offset: 0 }) },
+  ];
+  const overviewIcon = name => { const el = node('i', undefined, `fa-solid fa-${name}`); el.setAttribute('aria-hidden', 'true'); return el; };
+  function prepareOverview() {
+    if (queueCards.size) return;
+    for (const queue of overviewSections.filter(section => section.key !== 'summary')) {
+      const card = node('section', undefined, 'staff-card staff-work-queue'), header = node('header'), body = node('div', undefined, 'staff-queue-body');
+      header.append(overviewIcon(queue.icon), node('h3', queue.title));
+      const link = node('a', queue.action, 'teacher-button'); link.href = queue.href; link.dataset.staffView = ''; link.append(overviewIcon('arrow-right'));
+      card.append(header, body, link); get('staffOverviewQueues').append(card); queueCards.set(queue.key, { card, body });
+    }
+  }
+  function overviewError(root, key) {
+    const error = node('div', undefined, 'staff-overview-error'), text = node('p', key === 'summary' ? 'ยังโหลดสรุปคำร้องและเอกสารไม่ได้' : 'ยังโหลดคิวงานนี้ไม่ได้'); text.setAttribute('role', 'alert');
+    text.prepend(overviewIcon('circle-exclamation'));
+    const retry = node('button', 'ลองอีกครั้ง', 'teacher-button'); retry.type = 'button'; retry.dataset.overviewRetry = key;
+    retry.prepend(overviewIcon('arrow-rotate-right')); retry.addEventListener('click', () => refreshOverview(key));
+    error.append(text, retry); root.replaceChildren(error);
+  }
+  async function refreshOverview(section = null) {
     if (!authorized || !live() || overviewBusy) return;
     overviewBusy = true; const ticket = ++overviewSerial; controls();
-    const root = get('staffOverviewQueues'); root.replaceChildren(); say('staffOverviewMessage', 'กำลังโหลดคิวงาน...');
-    const queues = [
-      { title: 'คำร้องรออาจารย์ที่ปรึกษา', href: '#staffCoopRequests', load: () => getStaffCoopRequests({ status: 'advisor_review', limit: 5, offset: 0 }), rows: result => result.data, label: row => `${row.student?.first_name || ''} ${row.student?.last_name || ''} · ${row.company_name || 'ไม่ระบุสถานประกอบการ'}` },
-      { title: 'คำร้องที่ยังไม่มีหนังสือขอความอนุเคราะห์', href: '#documents', load: () => getDocumentQueue({ document_status: 'missing', limit: 5, offset: 0 }), rows: result => result.data, label: row => `${row.student?.first_name || ''} ${row.student?.last_name || ''} · ${row.company_name || 'ไม่ระบุสถานประกอบการ'}` },
-      { title: 'ประกาศรับสมัครงานรอพิจารณา', href: '#staffJobs', load: () => staffRequest('/api/staff/job-postings?status=pending_review&limit=5&offset=0'), rows: result => result.data, label: row => `${row.title} · ${row.company?.name || 'ไม่ระบุสถานประกอบการ'}` },
-      { title: 'กิจกรรมที่ยังไม่สิ้นสุด', href: '#activities', load: () => listActivities({ from: new Date().toISOString(), limit: 5, offset: 0 }, true), rows: result => result.activities, label: row => `${row.title} · ${date(row.starts_at)}` },
-    ];
-    const results = await Promise.allSettled([...queues.map(queue => queue.load()), getStaffCoopRequests({ metadata: '1', limit: 1, offset: 0 })]);
-    const trackingResult = results.pop();
+    prepareOverview(); say('staffOverviewMessage', section ? 'กำลังโหลดส่วนที่เลือก...' : 'กำลังโหลดภาพรวม...');
+    const selected = overviewSections.filter(item => section === null || item.key === section);
+    for (const item of selected) {
+      const root = item.key === 'summary' ? get('staffOverviewDocumentsSummary') : queueCards.get(item.key).body;
+      root.setAttribute('aria-busy', 'true'); root.replaceChildren(node('p', 'กำลังโหลดข้อมูล...', 'staff-overview-loading'));
+    }
+    const results = await Promise.allSettled(selected.map(item => Promise.resolve().then(item.load)));
     if (!live() || ticket !== overviewSerial) { overviewBusy = false; controls(); return; }
-    const denied = [...results, trackingResult].find(result => result.status === 'rejected' && [401, 403].includes(result.reason.status));
+    const denied = results.find(result => result.status === 'rejected' && [401, 403].includes(result.reason.status));
     if (denied) { accessError(denied.reason); overviewBusy = false; say('staffOverviewMessage', 'ไม่มีสิทธิ์โหลดภาพรวม กรุณาเข้าสู่ระบบใหม่', true); controls(); return; }
-    let failures = 0;
-    const summaryRoot = get('staffOverviewDocumentsSummary');
-    try {
-      if (trackingResult.status !== 'fulfilled') throw Error('Summary unavailable');
-      renderTrackingSummary(summaryRoot, trackingResult.value.data.summary);
-    } catch { failures++; summaryRoot.textContent = 'โหลดจำนวนคำร้องและเอกสารไม่สำเร็จ กรุณารีเฟรชภาพรวม'; }
     results.forEach((result, index) => {
-      const queue = queues[index], card = node('section', undefined, 'staff-card'); card.append(node('h2', queue.title));
-      const rows = result.status === 'fulfilled' ? queue.rows(result.value) : null;
-      if (!Array.isArray(rows)) { ++failures; card.append(node('p', 'โหลดข้อมูลไม่สำเร็จ กดรีเฟรชภาพรวมเพื่อลองใหม่', 'staff-empty')); }
-      else {
-        if (index === 3 && Number.isInteger(result.value.total)) card.append(node('p', `รวม ${result.value.total} กิจกรรมที่ตรงเงื่อนไข · รวมร่าง / เผยแพร่ / ยกเลิก`));
-        else card.append(node('p', 'ไม่มีจำนวนสรุปรวม · แสดงรายการจากคิวล่าสุด', 'staff-count-note'));
-        if (!rows.length) card.append(node('p', 'ยังไม่มีรายการตรงเงื่อนไข', 'staff-empty'));
-        else { const list = node('ul', undefined, 'staff-queue-list'); for (const row of rows) list.append(node('li', queue.label(row))); card.append(list); }
+      const queue = selected[index], root = queue.key === 'summary' ? get('staffOverviewDocumentsSummary') : queueCards.get(queue.key).body;
+      root.removeAttribute('aria-busy');
+      try {
+        if (result.status !== 'fulfilled') throw result.reason;
+        if (queue.key === 'summary') {
+          renderTrackingSummary(root, result.value.data.summary);
+          ['file-lines', 'clock', 'ban', 'envelope-open-text', 'file-export'].forEach((name, i) => root.children[i].prepend(overviewIcon(name)));
+        } else {
+          const rows = queue.rows(result.value); if (!Array.isArray(rows)) throw Error('Queue unavailable');
+          root.replaceChildren();
+          if (!rows.length) { const empty = node('p', 'ยังไม่มีรายการในคิวนี้', 'staff-empty'); empty.prepend(overviewIcon('circle-check')); root.append(empty); }
+          else { const list = node('ul', undefined, 'staff-queue-list'); for (const row of rows) list.append(node('li', queue.label(row))); root.append(list); }
+        }
+        overviewFailures.delete(queue.key);
+      } catch {
+        overviewFailures.add(queue.key); overviewError(root, queue.key);
       }
-      const link = node('a', 'เปิดพื้นที่งาน →', 'teacher-button'); link.href = queue.href; link.dataset.staffView = ''; card.append(link); root.append(card);
     });
     overviewBusy = false; overviewLoaded = true;
-    say('staffOverviewMessage', failures ? 'โหลดคิวงานได้บางส่วน กดรีเฟรชเพื่อลองใหม่' : `ข้อมูลที่โหลดเมื่อ ${date(new Date().toISOString())} · เปิดพื้นที่งานเพื่อดูรายละเอียดและตัวกรอง`, !!failures); controls();
+    say('staffOverviewMessage', overviewFailures.size ? 'บางส่วนยังโหลดไม่สำเร็จ กรุณาลองอีกครั้งในส่วนนั้น' : `อัปเดตข้อมูลแล้ว · ${date(new Date().toISOString())}`, !!overviewFailures.size); controls();
   }
-  get('staffOverviewRefresh').addEventListener('click', refreshOverview);
+  get('staffOverviewRefresh').addEventListener('click', () => refreshOverview());
   controls(); navigate();
   sessionReady.then(profile => {
     if (!profile || !live()) { say('staffOverviewMessage', 'ยังโหลดบัญชีไม่ได้ กรุณาโหลดหน้าใหม่หรือเข้าสู่ระบบอีกครั้ง', true); return; }

@@ -30,7 +30,7 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
   function resource(workspace, module) {
     if (!Object.hasOwn(MODULES, workspace) || !MODULES[workspace].includes(module) || module === 'co09') p.fail('ไม่พบโมดูลในพื้นที่ทำงานนี้', 404);
   }
-  function pagination(query) { p.object(query, ['search', 'page', 'limit'], { empty: true }); return p.listQuery(query); }
+  function pagination(query) { p.object(query, ['search', 'page', 'limit', 'status'], { empty: true }); const { status, ...rest } = query; return { ...p.listQuery(rest), status }; }
   function descriptor(module) {
     const definitions = {
       requests: { Model: m.CoopRequest, attributes: ['id', 'student_id', 'company_name', 'status', 'submitted_at'], include: [students()], search: ['company_name', '$student.student_id$', '$student.first_name$', '$student.last_name$'] },
@@ -49,7 +49,8 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
     const spec = definitions[module]; if (!spec?.Model) p.fail('โมดูลยังไม่พร้อมใช้งาน', 503); return spec;
   }
   function display(module, row) {
-    if (['requests', 'letters'].includes(module)) return { id: row.id, label: `${row.student?.student_id || ''} · ${name(row.student)}`, description: row.company_name, status: statusNames[row.status] || row.status };
+    if (['requests', 'letters'].includes(module)) return { id: row.id, label: `${row.student?.student_id || ''} · ${name(row.student)}`, description: row.company_name, status: statusNames[row.status] || row.status,
+      ...(module === 'requests' ? { student_name: name(row.student), student_code: row.student?.student_id || '', status_key: row.status } : {}) };
     if (module === 'students') return { id: row.id, label: `${row.student_id} · ${name(row)}`, description: row.major || 'ไม่ระบุสาขา', status: row.coop_advisor_teacher_id ? 'มีที่ปรึกษาโครงการ' : 'ยังไม่มีที่ปรึกษาโครงการ' };
     if (module === 'projects') return { id: row.id, label: `${row.student?.student_id || ''} · ${name(row.student)}`, description: row.topic, status: 'ข้อมูลโครงงาน' };
     if (module === 'supervision') return { id: row.id, label: `${name(row.student)} · ครั้งที่ ${row.visit_number}`, description: `${date(row.scheduled_at)} · ${name(row.teacher)}`, status: statusNames[row.status] || row.status };
@@ -86,6 +87,10 @@ function createSuperAdminWorkspaces({ models: m = require('../models') } = {}) {
       return { title: LABELS[module], columns, total: result.total, page: q.page, limit: q.limit, rows: result.rows.map(row => ({ id: row.id, label: `${row.student_id} · ${name(row)}`, description: row.topic || 'ยังไม่มีหัวข้อ', status: Object.entries(row.documents).map(([key, value]) => `${key}: ${value.state}`).join(' · ') })) };
     }
     const spec = descriptor(module), where = { ...spec.where };
+    if (q.status !== undefined) {
+      if (module !== 'requests' || typeof q.status !== 'string' || !m.CoopRequest.rawAttributes.status.type.values.includes(q.status)) p.fail('สถานะคำร้องไม่ถูกต้อง');
+      where.status = q.status;
+    }
     if (module === 'catalog') Object.assign(where, await legacyScope(m));
     if (q.search) { const pattern = `%${q.search.replace(/[\\%_]/g, '\\$&')}%`; where[Op.or] = spec.search.map(key => ({ [key]: { [Op.iLike]: pattern } })); }
     const result = await spec.Model.findAndCountAll({ attributes: spec.attributes, where, include: spec.include || [], order: [['id', 'ASC']], limit: q.limit, offset: q.offset, distinct: true, subQuery: false });

@@ -56,10 +56,10 @@ function evaluateCourseGrade(status, grade, minimum) {
   return 'missing_invalid';
 }
 // Derived only from the immutable submission criteria and latest academic events.
-// S05 submission and T16/H06 approval require eligible; pending grades never pass.
+// Submission may wait for explicit studying grades; approval still requires eligible.
 function evaluateEligibility(snapshot, actual = []) {
   const counts = { passed: 0, failed: 0, studying_pending: 0, missing_invalid: 0 };
-  const invalid = () => ({ status: 'configuration_required', gpax: null, courses: [], counts,
+  const invalid = () => ({ status: 'configuration_required', can_submit: false, gpax: null, courses: [], counts,
     reasons: ['ยังไม่มีชุดเกณฑ์รายปีที่สมบูรณ์สำหรับคำร้องนี้'], criteria: null });
   if (!snapshot || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshot.id || '') || snapshot.operator !== 'gt' || !['IT', 'INE'].includes(snapshot.program)
     || !Number.isInteger(snapshot.academic_year) || snapshot.academic_year < 1 || snapshot.academic_year > 9999 || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1
@@ -84,6 +84,6 @@ function evaluateEligibility(snapshot, actual = []) {
   const labels = { passed: 'ผ่าน', failed: 'ไม่ผ่านเกณฑ์ขั้นต่ำ', studying_pending: 'กำลังเรียน รอผลการเรียน', missing_invalid: 'ข้อมูลไม่ครบหรือไม่ถูกต้อง' };
   const reasons = courses.filter(c => c.status !== 'passed').map(c => `${c.course_code}: ${labels[c.status]} (ขั้นต่ำ ${c.minimum_grade})`);
   if (gpax.status !== 'passed') reasons.unshift(gpax.status === 'failed' ? `GPAX ต้องมากกว่า ${snapshot.threshold}` : 'GPAX ไม่ครบหรือไม่ถูกต้อง');
-  return { status, gpax, courses, counts, reasons, criteria: { id: snapshot.id, revision: snapshot.revision, academic_year: snapshot.academic_year, program: snapshot.program } };
+  return { status, can_submit: status === 'eligible' || status === 'pending_grades', gpax, courses, counts, reasons, criteria: { id: snapshot.id, revision: snapshot.revision, academic_year: snapshot.academic_year, program: snapshot.program } };
 }
 module.exports = { UPDATE_STATUSES, updateWindow, normalizeAcademicUpdate, academicSummary, GRADE_POINTS, hundredths, evaluateCourseGrade, evaluateEligibility };

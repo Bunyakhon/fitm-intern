@@ -61,7 +61,10 @@ export function createAdminView(document) {
     get('adminQuickActions').replaceChildren();
     if (has('accounts.read')) get('adminQuickActions').append(link('จัดการบัญชีผู้ใช้งาน', 'ค้นหาและตรวจสอบบัญชีในระบบ', '#accounts', 'accounts'));
     if (has('accounts.read') && has('overview.read')) get('adminQuickActions').append(link('พื้นที่ปฏิบัติงานข้ามบทบาท', 'อาจารย์ / ที่ปรึกษา / หัวหน้าภาค / เจ้าหน้าที่ / ประธานสหกิจ', '#workspaces', 'data'));
-    if (['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`))) get('adminQuickActions').append(link('เกณฑ์การออกสหกิจศึกษา', 'จัดการปีการศึกษา GPAX และรายวิชาตามสิทธิ์รายสาขา', '#workspaces', 'data'));
+    if (['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`))) {
+      const criteria = link('จัดการเกณฑ์การออกสหกิจศึกษา', 'จัดการปีการศึกษา GPAX และรายวิชาตามสิทธิ์รายหลักสูตร', '#workspaces', 'data');
+      criteria.dataset.adminCriteriaLink = ''; get('adminQuickActions').append(criteria);
+    }
     if (has('topic-exams.manage')) get('adminQuickActions').append(link('เอกสารและตารางสอบ CO-09', 'ใช้โมดูลสอบหัวข้อเดิมตามสิทธิ์ที่ได้รับ', '#data', 'data'));
     if (has('audit.read')) get('adminQuickActions').append(link('ประวัติการดำเนินการ', 'ตรวจสอบรายการที่บันทึกแล้ว', '#audit', 'audit'));
     if (teacher) get('adminQuickActions').append(link('พื้นที่อาจารย์', 'เข้าถึงงานตามสิทธิ์อาจารย์เดิม', '/src/teacher_coop/teacher_coop.html', 'self'));

@@ -46,6 +46,7 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   function access() {
     management.controls(); workspaces.controls();
     for (const link of get('adminNav').querySelectorAll('[data-panel]')) link.hidden = !canOpen(link.dataset.panel);
+    get('adminCriteriaShortcut').hidden = !['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`));
     for (const node of document.querySelectorAll('[data-admin-requires]')) node.hidden = !has(node.dataset.adminRequires);
     get('adminCo09Section').hidden = !has('topic-exams.manage');
     if (me && !has('topic-exams.manage') && topicManager) { topicManager.revoke(); topicManager = null; get('co09Manager').replaceChildren(); delete get('co09Manager').dataset.co09Mounted; }
@@ -154,7 +155,25 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
         if (summaryError) { status('เปิดโมดูลที่มีสิทธิ์แล้ว แต่โหลดข้อมูลสรุปไม่ได้ กรุณาลองอีกครั้ง', true); return; }
       } else if (current === 'settings') {
         const result = await request('/settings'); if (!live()) return; get('adminSettings').replaceChildren();
-        for (const setting of result) { const form = el('form'), label = el('label', setting.label), input = el('input'), note = el('p', `ค่าเริ่มต้น ${setting.default} · ${setting.min}–${setting.max} · มีผลทันทีในการโหลดรายการครั้งถัดไป`, 'admin-muted'), button = el('button', 'เปลี่ยนการตั้งค่า', 'admin-button'); input.type = 'number'; input.min = setting.min; input.max = setting.max; input.step = '1'; input.required = true; input.value = setting.value; button.type = 'submit'; label.append(input); form.append(label, note, button); form.addEventListener('submit', event => { event.preventDefault(); const value = Number(input.value); if (!Number.isInteger(value) || value < setting.min || value > setting.max) { toast('ค่าการตั้งค่าไม่อยู่ในช่วงที่อนุญาต', 'error'); return; } beginEdit('เปลี่ยนการตั้งค่า', `${setting.label}: ${setting.value} → ${value}`, [], password => request('/settings/' + encodeURIComponent(setting.key), { method: 'PUT', version: '"' + setting.version + '"', body: { password, confirmed: true, value } })); }); get('adminSettings').append(form); }
+        for (const setting of result) {
+          const period = setting.type === 'academic_period', form = el('form'), label = el('label', setting.label), input = el(period ? 'select' : 'input');
+          const choices = period ? [{ value: '', label: 'ปิดรับคำร้อง / ยังไม่กำหนด' }, ...(setting.options || [])] : [];
+          if (period) {
+            for (const item of choices) { const option = el('option', item.label); option.value = item.value; input.append(option); }
+            const saved = setting.value?.academic_period_id || '';
+            if (!choices.some(item => item.value === saved)) { const option = el('option', 'ภาคที่กำหนดไม่อยู่ในระบบ กรุณาเลือกใหม่'); option.value = saved; option.disabled = true; input.append(option); }
+            input.value = saved;
+          } else { input.type = 'number'; input.min = setting.min; input.max = setting.max; input.step = '1'; input.required = true; input.value = setting.value; }
+          const note = el('p', period ? 'นักศึกษาใช้ภาคนี้โดยอัตโนมัติ ต้องมีชุดเกณฑ์รายปีที่ตรงกับหลักสูตร คำร้องที่ยื่นแล้วคงข้อมูลเดิม' : `ค่าเริ่มต้น ${setting.default} · ${setting.min}–${setting.max} · มีผลทันทีในการโหลดรายการครั้งถัดไป`, 'admin-muted');
+          const button = el('button', 'เปลี่ยนการตั้งค่า', 'admin-button'); button.type = 'submit'; label.append(input); form.append(label, note, button);
+          form.addEventListener('submit', event => {
+            event.preventDefault(); const value = period ? { academic_period_id: input.value || null } : Number(input.value);
+            if (period ? !choices.some(item => item.value === input.value) : !Number.isInteger(value) || value < setting.min || value > setting.max) { toast('ค่าการตั้งค่าไม่อยู่ในช่วงที่อนุญาต', 'error'); return; }
+            const before = period ? choices.find(item => item.value === (setting.value?.academic_period_id || ''))?.label || 'ภาคเดิมไม่อยู่ในระบบ' : setting.value;
+            const after = period ? input.selectedOptions[0].textContent : value;
+            beginEdit('เปลี่ยนการตั้งค่า', `${setting.label}: ${before} → ${after}`, [], password => request('/settings/' + encodeURIComponent(setting.key), { method: 'PUT', version: '"' + setting.version + '"', body: { password, confirmed: true, value } }));
+          }); get('adminSettings').append(form);
+        }
       } else if (current === 'audit') {
         const result = await request('/audit?' + new URLSearchParams({ page: String(auditPage), action: get('adminAuditAction').value, target_type: get('adminAuditTarget').value })); if (!live()) return;
         view.audit(result); paging('adminAuditPrevious', 'adminAuditNext', 'adminAuditPage', result);
@@ -212,7 +231,8 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   get('adminEditorForm').addEventListener('submit', event => {
     event.preventDefault(); if (writing || !editAction) return;
     let password = get('adminConfirmPassword').value, accountsRefreshed = false; const values = formValues(), action = editAction, lifecycleIntent = document.body.dataset.adminLifecycleIntent;
-    const description = get('adminEditorDescription').textContent + (values.actor_type ? ` บัญชีเป้าหมาย: ${roles[values.actor_type]} · ${values.first_name || ''} ${values.last_name || ''} · ${values.email || ''}${values.actor_type === 'student' && values.student_id_preview ? ` · รหัสนักศึกษา ${values.student_id_preview}` : ''}` : '');
+    const catalogSummary = Object.hasOwn(values, 'manage_IT') ? ' · ' + ['IT', 'INE'].map(p => `${p}: จัดการเกณฑ์ ${values[`manage_${p}`] ? 'เปิดสิทธิ์' : 'ปิดสิทธิ์'} / ดูผล ${values[`review_${p}`] ? 'เปิดสิทธิ์' : 'ปิดสิทธิ์'}`).join(' · ') : '';
+    const description = get('adminEditorDescription').textContent + (values.actor_type ? ` บัญชีเป้าหมาย: ${roles[values.actor_type]} · ${values.first_name || ''} ${values.last_name || ''} · ${values.email || ''}${values.actor_type === 'student' && values.student_id_preview ? ` · รหัสนักศึกษา ${values.student_id_preview}` : ''}` : '') + catalogSummary;
     if (values.new_password !== undefined && values.new_password !== values.confirm_password) { get('adminEditorError').textContent = 'ยืนยันรหัสผ่านใหม่ไม่ตรงกัน'; return; }
     if (values.initial_password !== undefined && values.initial_password !== values.confirm_initial_password) { get('adminEditorError').textContent = 'ยืนยันรหัสผ่านบัญชีใหม่ไม่ตรงกัน'; return; }
     if (values.actor_type === 'teacher' && values.initial_password) { get('adminEditorError').textContent = 'อาจารย์ใช้กระบวนการรหัสเริ่มต้นเดิม กรุณาเว้นช่องรหัสบัญชีใหม่'; return; }
@@ -275,15 +295,15 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   });
   const catalogPermissionsButton = document.createElement('button');
   catalogPermissionsButton.type = 'button'; catalogPermissionsButton.className = get('adminEditPermissions').className;
-  catalogPermissionsButton.textContent = 'สิทธิ์เกณฑ์ / ดูผล C04'; catalogPermissionsButton.hidden = true;
+  catalogPermissionsButton.textContent = 'จัดการสิทธิ์เกณฑ์ / ดูผล C04'; catalogPermissionsButton.hidden = true;
   get('adminEditPermissions').after(catalogPermissionsButton);
   catalogPermissionsButton.addEventListener('click', () => {
     const current = selected;
     if (writing || !has('permissions.write') || !has('accounts.read') || current?.data.actor_type !== 'department_staff') return;
     const specs = [];
     for (const [key, permission, label] of [['manage', 'coop_prerequisite_catalog.manage', 'จัดการเกณฑ์'], ['review', 'coop_eligibility.review', 'ดูผล C04 (อ่านอย่างเดียว)']]) for (const program of ['IT', 'INE'])
-      specs.push({ key: `${key}_${program}`, label: `${label} · ${program}`, type: 'checkbox', value: current.data.catalog_grants?.some(g => g.permission === permission && g.program === program && g.is_active) });
-    beginEdit('กำหนดสิทธิ์ C04 ตามสาขา', 'สิทธิ์จัดการเกณฑ์และดูผลแยกกัน ดูผลไม่ให้สิทธิ์อนุมัติ ตรวจยืนยัน หรือส่งกลับ การถอนมีผลกับคำขอใหม่ทันที', specs,
+      specs.push({ key: `${key}_${program}`, label: `${label} · ${program}${has(`coop-prerequisite-catalog.${program}.manage`) ? '' : ' (คุณไม่มีสิทธิ์เปลี่ยนหลักสูตรนี้)'}`, type: 'checkbox', disabled: !has(`coop-prerequisite-catalog.${program}.manage`), value: current.data.catalog_grants?.some(g => g.permission === permission && g.program === program && g.is_active) });
+    beginEdit('กำหนดสิทธิ์ C04 ตามหลักสูตร', `บัญชีเจ้าหน้าที่: ${current.data.first_name || ''} ${current.data.last_name || ''} · สถานะจากฐานข้อมูล เปลี่ยนได้เฉพาะหลักสูตรที่คุณมีสิทธิ์จัดการ สิทธิ์ดูผลไม่ให้สิทธิ์อนุมัติ การถอนมีผลกับคำขอใหม่ทันทีและจะบันทึกประวัติ`, specs,
       (password, values) => request(`/accounts/department_staff/${current.data.id}/catalog-permissions`, { method: 'PUT', version: current.version,
         body: { password, confirmed: true, programs: ['IT', 'INE'].filter(p => values[`manage_${p}`]), review_programs: ['IT', 'INE'].filter(p => values[`review_${p}`]) } }));
   });
@@ -314,6 +334,14 @@ export function mountSuperAdmin({ document, target = window, request = adminRequ
   get('adminMenuClose').addEventListener('click', () => drawer(false, true));
   get('adminDrawerBackdrop').addEventListener('click', () => drawer(false, true));
   get('adminNav').addEventListener('click', event => { if (event.target.closest('a') && narrow()) { drawer(false); get('adminMain').focus({ preventScroll: true }); } });
+  function openCriteria(event) {
+    event.preventDefault();
+    if (writing || editor.open || !['IT', 'INE'].some(p => has(`coop-prerequisite-catalog.${p}.manage`)) || active === 'week5' && !week5.canLeave() || !workspaces.canLeave()) return;
+    workspaces.selectCriteria();
+    if (target.location.hash === '#workspaces') navigate(); else target.location.hash = '#workspaces';
+  }
+  get('adminCriteriaShortcut').addEventListener('click', openCriteria);
+  get('adminQuickActions').addEventListener('click', event => { if (event.target.closest('[data-admin-criteria-link]')) openCriteria(event); });
   document.addEventListener('keydown', event => {
     if (!document.body.classList.contains('admin-drawer-open')) return;
     if (event.key === 'Escape') { event.preventDefault(); drawer(false, true); }

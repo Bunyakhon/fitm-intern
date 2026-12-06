@@ -75,6 +75,18 @@
 #panel-coop input[type="file"] { padding: 0; font-size: 14px; line-height: 44px; overflow: hidden; }
 #panel-coop input[type="file"]::file-selector-button { margin-right: 10px; min-height: 44px; padding: 8px 12px; border: 0; border-right: 1px solid var(--border); background: var(--primary-soft); color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
 
+#panel-coop .coop-document-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); width: 100%; }
+#panel-coop .coop-document-column { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+#panel-coop .coop-document-column :is(.coop-document-file, .coop-file-actions) { margin: 0; }
+#panel-coop .coop-document-file .coop-file-name { margin: 0; }
+#panel-coop .coop-document-column > .coop-state-chip { align-self: flex-start; margin: 0; }
+#panel-coop .coop-document-column form { display: flex; flex: 1; margin: 0; padding: 0; border: 0; }
+#panel-coop .coop-document-column fieldset { display: flex; flex-direction: column; flex: 1; gap: 12px; }
+#panel-coop .coop-document-column legend { margin-bottom: 12px; font-size: 18px; }
+#panel-coop .coop-document-column :is(label, .coop-help) { margin: 0; }
+#panel-coop .coop-document-column button[type="submit"] { align-self: flex-start; margin-top: auto; white-space: nowrap; }
+#panel-coop .co09-widget .coop-pdf-upload { padding: 16px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg); }
+
 #panel-coop .coop-exam-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0 0; }
 #panel-coop .coop-exam-facts > div { display: grid; gap: 4px; }
 #panel-coop .coop-exam-facts dt { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
@@ -105,6 +117,7 @@
 
 @container (min-width: 760px) {
   #panel-coop .project-upload-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #panel-coop .coop-document-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 480px) {
   #panel-coop :is(.coop-project-card, .project-upload-card, .co09-card) { padding: 20px; border-radius: 12px; }

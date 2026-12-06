@@ -1571,10 +1571,10 @@
             </fieldset>
             <section class="coop-form-section coop-course-section">
               <h4>รายวิชาที่ต้องผ่านเกณฑ์ก่อนออกฝึกปฏิบัติงานสหกิจศึกษา</h4>
-              <p class="coop-unavailable" id="coopPrerequisiteContext"></p>
+              <div id="coopPrerequisiteContext" aria-label="ข้อมูลเกณฑ์จากระบบ"></div>
               <button id="coopCatalogRetry" type="button" class="btn-secondary" hidden>ลองโหลดรายวิชาอีกครั้ง</button>
-              <p class="coop-unavailable" id="coopPrerequisiteNotice">ยื่นคำร้องได้ขณะกำลังศึกษาโดยไม่ต้องระบุเกรด เลือกผ่านแล้วพร้อมเกรดที่ไม่ใช่ F หรือไม่ผ่านพร้อมเกรด F ข้อมูล ณวันยื่นจะเก็บไว้และแยกจากผลการเรียนที่อัปเดตภายหลัง การอนุมัติคำร้องไม่ใช่การรับรองคุณสมบัติ</p>
-              <div class="coop-course-table-wrap" tabindex="0" role="region" aria-label="ตารางข้อมูล เลื่อนแนวนอนเพื่อดูคอลัมน์ทั้งหมด"><table class="coop-course-table" aria-describedby="coopPrerequisiteContext coopPrerequisiteNotice"><thead><tr><th>รายวิชา</th><th>ผลการเรียน</th><th>สถานะ</th></tr></thead><tbody id="coopPrerequisiteCourses"></tbody></table></div>
+              <p class="coop-unavailable" id="coopPrerequisiteNotice">ระบบเติมผลเดิมที่เคยตรวจยืนยันให้อัตโนมัติ กรอกเฉพาะผลการเรียนที่ยังไม่มีข้อมูล แล้วตรวจสถานะคุณสมบัติก่อนยื่นคำร้อง</p>
+              <div class="coop-course-table-wrap" tabindex="0" role="region" aria-label="รายวิชาและคุณสมบัติที่ต้องผ่าน"><table role="table" class="coop-course-table" aria-describedby="coopPrerequisiteContext coopPrerequisiteNotice"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">รายวิชา</th><th role="columnheader" scope="col">เกรดขั้นต่ำ</th><th role="columnheader" scope="col">ผลการเรียน</th><th role="columnheader" scope="col">สถานะคุณสมบัติ</th></tr></thead><tbody role="rowgroup" id="coopPrerequisiteCourses"></tbody></table></div>
             </section>
             <section class="coop-form-section coop-signer-section">
               <h4>ลงชื่อผู้ยื่นคำร้อง</h4>
@@ -1595,7 +1595,7 @@
             </section>
             <p class="message" id="coopRequestFormMessage" role="alert" aria-live="assertive"></p>
           </div>
-          <div class="modal-footer coop-request-modal-foot"><button type="button" class="btn-secondary" id="cancelCoopRequestModal">ปิด</button><button type="submit" class="btn-primary" id="saveCoopRequestBtn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>ส่งคำร้อง</span></button></div>
+          <div class="modal-footer coop-request-modal-foot"><p id="coopSubmissionCounts" class="coop-submission-counts" role="status" aria-live="polite">ยังไม่มีผลประเมินล่าสุด</p><button type="button" class="btn-secondary" id="cancelCoopRequestModal">ปิด</button><button type="submit" class="btn-primary" id="saveCoopRequestBtn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>ยื่นคำร้อง</span></button></div>
         </form>
       </div>
     </div>
@@ -1615,10 +1615,10 @@
           <div id="coopRequestDetailData" hidden>
             <div class="coop-detail-status"><span>สถานะคำร้อง</span><strong class="coop-status-badge" id="coopDetailStatus"></strong></div>
             <section class="coop-form-section coop-system-section"><h4>เรื่อง / เรียน</h4><div class="coop-readonly-grid" id="coopDetailDocument"></div></section>
-            <section class="coop-form-section coop-student-section"><h4>ข้อมูลนักศึกษา</h4><div class="coop-readonly-grid" id="coopDetailStudent"></div></section>
-            <section class="coop-form-section coop-company-section"><h4>ข้อมูลหน่วยงาน / สถานประกอบการ</h4><div class="coop-readonly-grid" id="coopDetailRequest"></div></section>
+            <div class="coop-detail-columns"><section class="coop-form-section coop-student-section"><h4>ข้อมูลนักศึกษา</h4><div class="coop-readonly-grid" id="coopDetailStudent"></div></section>
+            <section class="coop-form-section coop-company-section"><h4>ข้อมูลหน่วยงาน / สถานประกอบการ</h4><div class="coop-readonly-grid" id="coopDetailRequest"></div></section></div>
             <section class="coop-form-section coop-delivery-detail"><h4>การดำเนินการจัดส่งหนังสือ</h4><div class="coop-detail-chip-list" id="coopDetailDeliveryMethods"></div></section>
-            <section class="coop-form-section coop-course-section"><h4>รายวิชาที่ต้องผ่านเกณฑ์ก่อนออกฝึกปฏิบัติงานสหกิจศึกษา</h4><p class="coop-unavailable">ข้อมูล ณวันยื่นคำร้อง (Original Snapshot)</p><p class="coop-unavailable" id="coopDetailPrerequisiteProgram"></p><div class="coop-course-table-wrap" tabindex="0" role="region" aria-label="ตารางข้อมูล เลื่อนแนวนอนเพื่อดูคอลัมน์ทั้งหมด"><table class="coop-course-table"><thead><tr><th>รายวิชา</th><th>ผลการเรียน</th><th>สถานะ</th></tr></thead><tbody id="coopDetailPrerequisites"></tbody></table></div></section>
+            <section class="coop-form-section coop-course-section"><h4>รายวิชาที่ต้องผ่านเกณฑ์ก่อนออกฝึกปฏิบัติงานสหกิจศึกษา</h4><p class="coop-unavailable">ข้อมูลรายวิชา ณ วันยื่นคำร้อง</p><p class="coop-unavailable" id="coopDetailPrerequisiteProgram"></p><div class="coop-course-table-wrap" tabindex="0" role="region" aria-label="ตารางข้อมูล เลื่อนแนวนอนเพื่อดูคอลัมน์ทั้งหมด"><table class="coop-course-table"><thead><tr><th>รายวิชา</th><th>ผลการเรียน</th><th>สถานะ</th></tr></thead><tbody id="coopDetailPrerequisites"></tbody></table></div></section>
             <section class="coop-form-section" id="coopAcademicDetail" aria-live="polite"></section>
             <section class="coop-form-section coop-signer-section"><h4>ลงชื่อผู้ยื่นคำร้อง</h4><div class="coop-readonly-grid" id="coopDetailSigner"></div></section>
             <section class="coop-form-section coop-approval-section"><h4>ความเห็นชอบของอาจารย์ที่ปรึกษา</h4><div id="coopDetailAdvisorApproval" class="coop-readonly-grid" aria-live="polite"></div></section>

@@ -118,7 +118,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       model: m.Student,
       as: "student",
       attributes: role !== "department_staff" ? STUDENT_FIELDS.filter(field => !["email", "track", "status"].includes(field)) : STUDENT_FIELDS,
-      ...(role === "department_head" ? { include: [{ model: m.Teacher, as: "advisorTeacher", attributes: ["id", "academic_title", "first_name", "last_name"] }] } : {}),
+      ...(['teacher', 'department_head'].includes(role) ? { include: [{ model: m.Teacher, as: "advisorTeacher", attributes: ["id", "academic_title", "first_name", "last_name"] }] } : {}),
       required: true,
       ...(where ? { where } : {}),
     };
@@ -166,7 +166,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     }
     const requests = await m.CoopRequest.findAll({
       where: requestWhere,
-      include: [studentInclude(where, role), prerequisiteInclude(m), ...(role === "department_head" ? [reviewInclude()] : [])],
+      include: [studentInclude(where, role), prerequisiteInclude(m), { model: m.CoopAcademicPeriod, as: 'academicPeriod' }, ...(role === "department_head" ? [reviewInclude()] : [])],
       order: [
         ["submitted_at", "ASC"],
         ["id", "ASC"],
@@ -231,6 +231,7 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
           },
           { model: m.Company, as: "company" },
           { model: m.JobPosting, as: "jobPosting" },
+          { model: m.CoopAcademicPeriod, as: 'academicPeriod' },
           prerequisiteInclude(m),
           ...(role === 'department_staff' ? [documentRead.documentInclude(m)] : []),
         ],

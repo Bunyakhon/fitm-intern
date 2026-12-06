@@ -77,21 +77,30 @@ async function readStudentResumeState(studentId, StudentFileModel, { recoverLayo
     if (resume.extraction_status !== "ready") return { text: "", revision, status: ["pending", "failed"].includes(resume.extraction_status) ? resume.extraction_status : "invalid" };
     let extractedText = resumeCandidatePart(resume.extracted_text);
     let layout = extractedText.includes('\n') ? 'section_lines' : 'legacy_flat_text';
-    if (recoverLayout && layout === 'legacy_flat_text' && isUsableResumeText(extractedText)) {
-      // Recover legacy flattened text from the owner's existing private PDF, read-only.
+    let structured;
+    if (recoverLayout) {
+      // Multiline legacy text can also follow PDF drawing order rather than layout.
+      // Recover from the owner's existing private PDF, read-only.
       // Do not mutate its metadata/version or revive a deleted/replaced Resume.
       try {
         const absolute = await require('../services/studentResume.service').ownedPath(studentId, resume.storage_path);
         const stat = await require('node:fs/promises').stat(absolute);
         if (stat.size <= 10 * 1024 * 1024) {
           const bytes = await require('node:fs/promises').readFile(absolute);
-          let recovered = await extractResumeText(bytes, { preserveLines: true });
+          const native = await require('../services/resumeOcr.client').extractResumeLayout(bytes);
+          let recovered = native?.text;
+          if (!isUsableResumeText(recovered)) recovered = await extractResumeText(bytes, { preserveLines: true, nativeLayout: false });
           if (!isUsableResumeText(recovered)) recovered = await require('../services/resumeOcr.client').extractResumeWithOcr(bytes);
           if (isUsableResumeText(recovered) && recovered.includes('\n')) { extractedText = resumeCandidatePart(recovered); layout = 'recovered_private_pdf'; }
+          if (native && isUsableResumeText(native.text)) {
+            extractedText = resumeCandidatePart(native.text);
+            structured = native.resume_structured;
+            layout = 'private_pdf_structured';
+          }
         }
       } catch { /* Conservative parser will ignore unclassified legacy text; no unsafe whole-CV fallback. */ }
     }
-    return isUsableResumeText(extractedText) ? { text: extractedText, revision, layout, status: "ready" } : { text: "", revision, layout, status: "invalid" };
+    return isUsableResumeText(extractedText) ? { text: extractedText, revision, layout, status: "ready", ...(structured ? { structured } : {}) } : { text: "", revision, layout, status: "invalid" };
   } catch {
     console.warn("Resume text is unavailable for matching");
     return { text: "", revision, status: "invalid" };

@@ -75,6 +75,15 @@ function contactSection(job) {
   return section;
 }
 
+export function semanticStatusLabel(model) {
+  if (model?.available) return `Local Model: ${model.name} · CPU · ไม่มี Paid API`;
+  if (model?.status === 'not_called_no_jobs') return 'ยังไม่ได้เรียกโมเดล เพราะไม่มีประกาศที่พร้อมวิเคราะห์';
+  if (model?.status === 'no_semantic_inputs') return 'ยังไม่มีคู่หลักฐานที่ใช้คำนวณ Semantic จึงยังไม่ได้เรียกโมเดล (ส่วนนี้เป็น 0)';
+  if (model?.status === 'local_model_missing') return 'ไม่พบ Local Model สำหรับ Semantic (ส่วนนี้เป็น 0)';
+  if (model?.status === 'local_inference_failed') return 'Local Model คำนวณ Semantic ไม่สำเร็จ (ส่วนนี้เป็น 0)';
+  return 'Local Model ยังไม่พร้อมสำหรับ Semantic (ส่วนนี้เป็น 0)';
+}
+
 export function renderMatchingAnalysis(target, analysis) {
   if (!target) return;
   target.replaceChildren(); target.hidden = !analysis;
@@ -93,10 +102,7 @@ export function renderMatchingAnalysis(target, analysis) {
   };
   if (analysis.fallback_reason) target.append(element('p', reasons[analysis.fallback_reason] || 'ใช้เฉพาะแหล่งข้อมูลที่พร้อมใช้งานตามผลจากระบบ', 'job-matching-note'));
   const model = analysis.model;
-  target.append(element('p', model?.available
-    ? `Local Model: ${model.name} · CPU · ไม่มี Paid API`
-    : model?.status === 'not_called_no_jobs' ? 'ยังไม่ได้เรียกโมเดล เพราะไม่มีประกาศที่พร้อมวิเคราะห์'
-      : 'Local Model ยังไม่พร้อมหรือไม่มีข้อมูลสำหรับ Semantic: ใช้ Skill/Title Normalization เท่านั้น ส่วน Semantic เป็น 0 และไม่แจกน้ำหนักเพิ่ม', 'job-matching-note'));
+  target.append(element('p', semanticStatusLabel(model), 'job-matching-note'));
   target.append(element('p', 'ปรับเทียบ Semantic: clamp((cosine − 0.70) / 0.30, 0, 1) · 0.70 cosine = 0 คะแนน ไม่ใช่คะแนนขั้นต่ำ 70% และไม่ใช่โอกาสได้งาน', 'job-matching-note'));
   for (const [source, skills] of Object.entries(analysis.normalized_skills || {})) target.append(element('p', `${source === 'profile' ? 'Profile' : 'Resume'} · ทักษะที่ Normalize ได้: ${skills.join(', ') || 'ยังไม่พบหลักฐาน'}`, 'job-matching-note'));
   if (analysis.target_titles) target.append(element('p', `ตำแหน่งที่ระบุว่าสนใจ: ${analysis.target_titles.join(', ') || 'ไม่พบหัวข้อหรือข้อความระบุความสนใจชัดเจน'}`, 'job-matching-note'));

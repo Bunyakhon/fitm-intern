@@ -214,7 +214,7 @@ function toErrorResponse(error, res, fallbackMessage) {
   if ([404, 409].includes(error.status) && !error.code) return res.status(error.status).json({ success: false, message: error.message });
   if (error.status === 400 && error.code?.startsWith('CLASS_ADVISOR_')) return res.status(400).json({ success: false, code: error.code, message: error.message });
   if (error.status === 403 && error.code === 'ACCOUNT_UNAUTHORIZED') return res.status(403).json({ success: false, code: error.code, message: error.message });
-  if (error.status === 409 && (error.code?.startsWith('COOP_PREREQUISITE_') || error.code?.startsWith('COOP_ACADEMIC_'))) return res.status(409).json({ success: false, code: error.code, message: error.message });
+    if (error.status === 409 && (error.code?.startsWith('COOP_PREREQUISITE_') || error.code?.startsWith('COOP_ACADEMIC_') || error.code === 'COOP_DEPARTMENT_HEAD_NOT_READY')) return res.status(409).json({ success: false, code: error.code, message: error.message });
   if (error.status === 400) {
     return res.status(400).json({ success: false, message: error.message, ...(error.code === "COOP_REFERENCE_INVALID" ? { code: error.code } : {}) });
   }
@@ -269,7 +269,7 @@ exports.getCoopRequestById = async (req, res) => {
   try {
     const data = await sequelize.transaction({ isolationLevel: 'REPEATABLE READ', readOnly: true }, async transaction => {
       const request = await findOwnedRequest(req.params.id, req.user.id, {
-        include: [DELIVERY_METHOD_INCLUDE, STUDENT_INCLUDE, PREREQUISITE_INCLUDE, REVIEW_INCLUDE, documentRead.documentInclude(registry)], transaction,
+        include: [DELIVERY_METHOD_INCLUDE, STUDENT_INCLUDE, PREREQUISITE_INCLUDE, REVIEW_INCLUDE, { model: registry.CoopAcademicPeriod, as: 'academicPeriod' }, documentRead.documentInclude(registry)], transaction,
       });
       if (!request) throw Object.assign(new Error('ไม่พบคำร้องสหกิจศึกษา'), { status: 404 });
       const row = (await academic.attach([request], { history: true, transaction }))[0];
@@ -358,6 +358,7 @@ exports.createCoopRequest = async (req, res) => {
     // including changes committed while this submission was waiting.
     authorizeActor(student, 'student');
     await requireClassAdvisor(require('../models'), student, transaction);
+    await require('../services/coopDepartmentHead.service').requireDepartmentHead(require('../models'), student, transaction);
     const criteria = await eligibility.submission(student, req.body, transaction);
     const prerequisiteRows = criteria.courses;
     if (prerequisiteRows.some(row => row.status === 'failed') && !await academic.ready(transaction)) {
@@ -479,7 +480,8 @@ exports.previewEligibility = async (req, res) => {
       if (!student) throw Object.assign(new Error('ไม่พบข้อมูลนักศึกษา'), { status: 404 });
       authorizeActor(student, 'student');
       const catalog = await eligibility.catalog(student, req.body.academic_period_id, transaction);
-      if (catalog.revision !== req.body.prerequisite_catalog_revision) throw Object.assign(new Error('เกณฑ์เปลี่ยนแล้ว กรุณาโหลดรายวิชาใหม่'), { status: 409 });
+      if (!catalog.academic_period_id || req.body.academic_period_id !== catalog.academic_period_id) throw Object.assign(new Error(catalog.message || 'ภาคการศึกษาที่เปิดรับคำร้องเปลี่ยนแล้ว กรุณาโหลดเกณฑ์ใหม่'), { status: 409, code: 'COOP_ACADEMIC_PERIOD_CHANGED' });
+      if (catalog.revision !== req.body.prerequisite_catalog_revision) throw Object.assign(new Error('เกณฑ์เปลี่ยนแล้ว กรุณาโหลดรายวิชาใหม่'), { status: 409, code: 'COOP_PREREQUISITE_CATALOG_CHANGED' });
       const { object } = require('../validators/roleWorkflow.validator');
       const input = req.body.prerequisite_courses;
       if (!Array.isArray(input) || input.length !== catalog.courses.length || new Set(input.map(c => c?.course_code)).size !== input.length) throw validationError('รายการวิชาไม่ตรงกับชุดเกณฑ์');
@@ -489,6 +491,7 @@ exports.previewEligibility = async (req, res) => {
           || c.grade != null && (typeof c.grade !== 'string' || c.grade.length > 10)) throw validationError('ข้อมูลผลการเรียนไม่ถูกต้อง');
         return { ...c, program: student.major };
       });
+      eligibility.assertSavedResults(catalog, rows);
       return evaluateEligibility(catalog.criteria, rows);
     });
     return res.json({ success: true, data });

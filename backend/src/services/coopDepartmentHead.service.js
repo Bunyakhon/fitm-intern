@@ -35,4 +35,11 @@ async function readDepartmentHead(models, student, { transaction } = {}) {
   return context;
 }
 
-module.exports = { readDepartmentHead };
+async function requireDepartmentHead(models, student, transaction) {
+  const context = await readDepartmentHead(models, student, { transaction });
+  // Multiple eligible heads retain the existing department scope; no reviewer is assigned here.
+  if (!['resolved', 'ambiguous'].includes(context.resolution)) throw Object.assign(new Error('ยังไม่มีหัวหน้าภาควิชาที่พร้อมรับพิจารณา กรุณาติดต่อเจ้าหน้าที่ก่อนยื่นคำร้อง'),
+    { status: 409, code: 'COOP_DEPARTMENT_HEAD_NOT_READY' });
+  return context;
+}
+module.exports = { readDepartmentHead, requireDepartmentHead };

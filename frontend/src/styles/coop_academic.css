@@ -10,3 +10,9 @@
 .coop-academic-course select { width: 100%; padding: .5rem; }
 .coop-academic ol { padding-inline-start: 1.5rem; }
 .coop-academic li { margin-block: .5rem; }
+
+/* Derived qualification state, separate from the request's approval stage. */
+.coop-academic > .coop-academic-summary[data-status] { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); font-size: 15px; }
+.coop-academic > .coop-academic-summary[data-status="eligible"] { border-color: var(--color-success); background: var(--color-success-soft); }
+.coop-academic > .coop-academic-summary[data-status="pending_grades"] { border-color: var(--color-warning); background: var(--color-warning-soft); }
+.coop-academic > .coop-academic-summary[data-status="ineligible"] { border-color: var(--color-danger); background: var(--color-danger-soft); }

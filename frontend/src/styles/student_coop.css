@@ -4205,3 +4205,104 @@ textarea::placeholder {
   #resumeUploadArea { padding: var(--space-4); }
   #resumeUploadArea .resume-file-label, #uploadResumeBtn { width: 100%; }
 }
+
+/* Student submission only: fit the modal content, with one footer outside its scroll area. */
+#coopRequestModal .coop-request-modal { width: min(960px,calc(100vw - 24px)); max-height: 92dvh; overflow: hidden; }
+#coopRequestModal .coop-request-modal-head { flex: 0 0 auto; }
+#coopRequestModal .coop-request-modal > form { overflow: hidden; min-height: 0; }
+#coopRequestModal .coop-request-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+#coopRequestModal .coop-course-section { --criteria-surface: var(--surface); container: student-criteria / inline-size; font-size: 16px; }
+#coopRequestModal .coop-criteria-context { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 16px; margin: 0; }
+#coopRequestModal .coop-criteria-context div { min-width: 0; }
+#coopRequestModal .coop-criteria-context dt { color: var(--muted); font-size: 14px; line-height: 1.6; }
+#coopRequestModal .coop-criteria-context dd { margin: 4px 0 0; color: var(--text); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+#coopRequestModal .coop-criteria-context [data-context-field="gpax-status"] { font-size: 15px; }
+#coopRequestModal .coop-criteria-context [data-status="passed"] { color: var(--color-success); }
+#coopRequestModal .coop-criteria-context [data-status="failed"] { color: var(--color-danger); }
+#coopRequestModal .coop-course-section .coop-unavailable { font-size: 14px; background: var(--bg); }
+#coopRequestModal .coop-course-table { width: 100%; min-width: 0; table-layout: fixed; color: var(--text); font-size: 15px; line-height: 1.6; }
+#coopRequestModal .coop-course-table :is(th,td) { padding: 12px 10px; vertical-align: middle; overflow-wrap: normal; }
+#coopRequestModal .coop-course-table thead th { background: var(--bg); color: var(--text); font-weight: 600; }
+#coopRequestModal .coop-course-table th:nth-child(1) { width: 42%; }
+#coopRequestModal .coop-course-table th:nth-child(2) { width: 10%; }
+#coopRequestModal .coop-course-table th:nth-child(3) { width: 30%; }
+#coopRequestModal .coop-course-table th:nth-child(4) { width: 18%; }
+#coopRequestModal .coop-course-table :is(th,td):nth-child(2) { text-align: center; }
+#coopRequestModal .coop-course-table tbody th { background: var(--criteria-surface); color: var(--text); font-weight: 500; }
+#coopRequestModal .coop-course-table tbody th strong { display: block; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+#coopRequestModal .coop-course-table tbody tr:last-child th { border-bottom: 0; }
+#coopRequestModal .coop-course-table small { display: block; color: var(--muted); font-size: 14px; }
+#coopRequestModal .coop-course-table select { width: 100%; min-width: 0; min-height: 42px; padding: 8px; font: inherit; font-size: 15px; }
+#coopRequestModal .coop-course-table :is(select,button):focus-visible, #coopRequestModal .coop-course-table-wrap:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+#coopRequestModal .coop-course-table select:disabled { color: var(--color-disabled); background: var(--color-disabled-surface); cursor: not-allowed; }
+#coopRequestModal .coop-course-status { display: inline-block; padding: 4px 8px; border-radius: var(--radius-sm); margin: 0; font-size: 14px; color: var(--muted); background: var(--color-disabled-surface); }
+#coopRequestModal .coop-course-status[data-status="passed"] { color: var(--color-success); background: var(--color-success-soft); }
+#coopRequestModal .coop-course-status[data-status="studying_pending"] { color: var(--color-warning); background: var(--color-warning-soft); }
+#coopRequestModal .coop-course-status[data-status="failed"] { color: var(--color-danger); background: var(--color-danger-soft); }
+#coopRequestModal .coop-course-section .coop-academic-summary { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.6; }
+#coopRequestModal .coop-course-section .coop-academic-summary:empty { display: none; }
+#coopRequestModal .coop-course-section .coop-academic-summary p { margin: 0; }
+#coopRequestModal .coop-course-section .coop-academic-summary strong { font-size: 16px; }
+#coopRequestModal .coop-course-section .coop-academic-summary[data-status="eligible"] { border-color: var(--color-success); background: var(--color-success-soft); }
+#coopRequestModal .coop-course-section .coop-academic-summary[data-status="pending_grades"] { border-color: var(--color-warning); background: var(--color-warning-soft); }
+#coopRequestModal .coop-course-section .coop-academic-summary[data-status="ineligible"] { border-color: var(--color-danger); background: var(--color-danger-soft); }
+#coopRequestModal .coop-request-modal-foot { position: static; flex: 0 0 auto; z-index: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; background: var(--surface); }
+#coopRequestModal .coop-submission-counts { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
+#coopRequestModal .coop-request-modal-foot button { flex: 0 0 auto; min-height: 42px; font-size: 15px; white-space: nowrap; }
+@container student-criteria (max-width: 700px) {
+  .coop-course-table, .coop-course-table tbody { display: block; width: 100%; }
+  .coop-course-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .coop-course-table tbody tr { display: grid; grid-template-columns: minmax(80px,1fr) minmax(0,2fr); gap: 12px; padding: 16px 12px; border-bottom: 1px solid var(--border); }
+  #coopRequestModal .coop-course-table tbody :is(th,td)[data-label] { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+  .coop-course-table tbody th, .coop-course-table tbody td:last-child { grid-column: 1 / -1; }
+  .coop-course-table tbody td::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; }
+}
+@container student-criteria (max-width: 400px) {
+  .coop-course-table tbody tr { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 600px) {
+  #coopRequestModal .coop-criteria-context { grid-template-columns: minmax(0,1fr); }
+  #coopRequestModal .coop-request-modal-head { padding: 16px; }
+  #coopRequestModal .coop-request-modal-body { padding: 16px; }
+  #coopRequestModal .coop-request-modal-foot { padding: 12px 16px; }
+  #coopRequestModal .coop-submission-counts { flex-basis: 100%; }
+  #coopRequestModal .coop-request-modal-foot button { flex: 1 1 0; }
+}
+
+/* Request detail only: neutral surfaces, semantic badges and one scroll body. */
+#coopRequestDetailModal .coop-request-modal { max-height: 92dvh; }
+#coopRequestDetailModal .coop-request-modal-head { flex: 0 0 auto; padding: 20px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#coopRequestDetailModal .coop-request-modal-head h3 { color: var(--primary); font-size: 24px; }
+#coopRequestDetailModal .modal-close { flex: 0 0 44px; width: 44px; height: 44px; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--border); border-radius: var(--radius-md); }
+#coopRequestDetailContent { background: var(--bg); }
+#coopRequestDetailModal .coop-detail-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+#coopRequestDetailModal .coop-form-section { margin: 0; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+#coopRequestDetailModal .coop-form-section h4 { color: var(--primary); font-size: 18px; }
+#coopRequestDetailModal .coop-readonly-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
+#coopRequestDetailModal .coop-readonly-grid > div { display: grid; grid-template-columns: minmax(90px,1fr) minmax(0,2fr); align-items: start; gap: 12px; padding: 0; background: transparent; border: 0; }
+#coopRequestDetailModal .coop-readonly-grid span { color: var(--muted); font-size: 14px; }
+#coopRequestDetailModal .coop-readonly-grid strong { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+#coopRequestDetailModal .coop-request-modal-foot { position: sticky; bottom: 0; flex: 0 0 auto; padding: 12px 24px; border-top: 1px solid var(--border); background: var(--surface); }
+#coopRequestDetailModal .coop-request-modal-foot button { min-height: 44px; font-size: 15px; }
+#coopRequestDetailModal .coop-academic-compact { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 15px; }
+#coopRequestDetailModal .coop-academic-compact p { margin: 8px 0 0; }
+#coopRequestDetailModal .coop-academic-badge { display: inline-block; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--color-disabled-surface); color: var(--muted); font-size: 14px; }
+#coopRequestDetailModal .coop-academic-badge:is([data-status="eligible"],[data-status="passed"]) { color: var(--color-success); background: var(--color-success-soft); }
+#coopRequestDetailModal .coop-academic-badge:is([data-status="pending_grades"],[data-status="studying_pending"]) { color: var(--color-warning); background: var(--color-warning-soft); }
+#coopRequestDetailModal .coop-academic-badge:is([data-status="ineligible"],[data-status="failed"]) { color: var(--color-danger); background: var(--color-danger-soft); }
+#coopRequestDetailModal .coop-academic-table-wrap { overflow-x: auto; margin-top: 16px; }
+#coopRequestDetailModal .coop-academic-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 14px; }
+#coopRequestDetailModal .coop-academic-table :is(th,td) { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; }
+#coopRequestDetailModal .coop-academic-table thead { background: var(--bg); }
+#coopRequestDetailModal .coop-academic-table tbody th { width: 26%; }
+#coopRequestDetailModal .coop-academic-table th :is(small,strong) { display: block; }
+#coopRequestDetailModal .coop-academic-table small { color: var(--muted); font-size: 13px; }
+#coopRequestDetailModal .coop-academic-table .coop-academic-course { border: 0; border-radius: 0; }
+#coopRequestDetailModal .coop-academic-table form { min-width: 160px; }
+#coopRequestDetailModal .coop-academic-table :is(select,button) { min-height: 42px; font-size: 14px; }
+#coopRequestDetailModal :is(button,select,[tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+@media (max-width: 760px) {
+  #coopRequestDetailModal .coop-detail-columns { grid-template-columns: minmax(0,1fr); }
+  #coopRequestDetailContent { padding: 16px; }
+  #coopRequestDetailModal .coop-form-section { padding: 16px; }
+}

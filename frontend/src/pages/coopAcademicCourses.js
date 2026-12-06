@@ -1,6 +1,6 @@
 import { updateCoopAcademicCourse } from '../api/coopRequest.api.js';
 import { showConfirmModal, showToast } from '../ui/feedback.js';
-import { renderEligibility } from './coopEligibilityView.js';
+import { renderEligibility, ELIGIBILITY_LABELS } from './coopEligibilityView.js';
 export const COURSE_STATUS_LABELS = { passed: 'ผ่านแล้ว', studying: 'กำลังศึกษา', failed: 'ไม่ผ่าน', unselected: 'ยังไม่ระบุ' };
 const GRADES = ['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F'];
 const WAITING_NOTICE = 'นักศึกษายังอยู่ระหว่างศึกษาบางรายวิชา ผลการเรียนยังไม่ครบ การอนุมัติคำร้องไม่ใช่การรับรองคุณสมบัติออกฝึกปฏิบัติงาน';
@@ -10,15 +10,15 @@ function node(doc, tag, text, className) { const e = doc.createElement(tag); if 
 export function academicSummaryNode(doc, academic) {
   const root = node(doc, 'section', undefined, 'coop-academic-summary');
   root.setAttribute('aria-label', 'สถานะคุณสมบัติรายวิชา แยกจากการอนุมัติคำร้อง');
-  const label = academic?.status === 'pending_grades' ? 'รอผลการเรียน' : academic?.status === 'pending_verification' ? 'มีผลการเรียนครบ รอตรวจสอบ' : 'ยังไม่มีข้อมูลการตรวจสอบคุณสมบัติ';
+  const label = academic?.status === 'pending_grades' ? 'รอผลการเรียน' : academic?.status === 'pending_verification' ? 'มีผลการเรียนครบ' : 'ยังไม่มีข้อมูลการตรวจสอบคุณสมบัติ';
   root.append(node(doc, 'strong', `คุณสมบัติรายวิชา: ${label}`));
   if (academic?.counts) root.append(node(doc, 'p', `กำลังศึกษา ${academic.counts.studying} วิชา · ผ่านแล้ว ${academic.counts.passed} วิชา · ไม่ผ่าน ${academic.counts.failed} วิชา · ยังไม่ระบุ ${academic.counts.unselected} วิชา`));
-  if (academic?.counts?.studying) root.append(node(doc, 'p', WAITING_NOTICE, 'coop-academic-notice'));
-  else root.append(node(doc, 'p', 'การอนุมัติคำร้องและการมีเกรดครบไม่ใช่การรับรองคุณสมบัติออกฝึกปฏิบัติงาน'));
+  if (academic?.counts?.studying) root.append(node(doc, 'p', academic?.criteria_snapshot
+    ? 'ยื่นคำร้องระหว่างรอผลการเรียนได้เมื่อ GPAX ผ่านและระบุรายวิชาครบ ต้องอัปเดตเกรดเมื่อผลออก และผ่านเกณฑ์ครบก่อนอนุมัติคำร้อง' : WAITING_NOTICE, 'coop-academic-notice'));
   if (academic?.counts?.legacy_unconfirmed) root.append(node(doc, 'p', `มีข้อมูลเดิม ${academic.counts.legacy_unconfirmed} วิชาที่ต้องตรวจสอบ ระบบยังคงแสดงค่าที่บันทึกไว้`));
   root.append(node(doc, 'p', academic?.verification?.criteria_confirmed
-    ? 'ใช้เกณฑ์ Snapshot ณวันยื่นสำหรับคำนวณ C04 ผลคำนวณไม่ใช่การรับรองของผู้มีอำนาจ'
-    : 'คำร้องนี้ยังไม่มี Snapshot เกณฑ์รายปี จึงไม่สรุปว่าผ่าน C04 โดยอัตโนมัติ', 'coop-academic-policy'));
+    ? 'ตรวจคุณสมบัติตามเกณฑ์ ณ วันยื่นคำร้อง การพิจารณายังคงเป็นหน้าที่ของอาจารย์และหัวหน้าภาค'
+    : 'คำร้องเดิมนี้ไม่มีเกณฑ์รายปีที่บันทึกไว้ จึงไม่สรุปว่าผ่านคุณสมบัติโดยอัตโนมัติ', 'coop-academic-policy'));
   return root;
 }
 function operationId() {
@@ -26,7 +26,7 @@ function operationId() {
   const hex = [...bytes].map(v => v.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-export function mountAcademicCourses({ document: doc, root, request, editable = false, save = updateCoopAcademicCourse,
+export function mountAcademicCourses({ document: doc, root, request, editable = false, table = false, save = updateCoopAcademicCourse,
   confirm = showConfirmModal, toast = showToast, isLive = () => true, onSaved = () => {} }) {
   let disposed = false, busy = false, closeConfirm, academic = request.academic;
   const operations = new Map();
@@ -35,12 +35,35 @@ export function mountAcademicCourses({ document: doc, root, request, editable = 
   function render() {
     root.replaceChildren(); root.classList.add('coop-academic');
     const heading = node(doc, 'h4', 'สถานะคุณสมบัติและผลการเรียนล่าสุด'); heading.tabIndex = -1;
-    root.append(heading, academicSummaryNode(doc, academic), node(doc, 'p', `อัปเดตผลการเรียนล่าสุด: ${date(academic?.last_updated_at)}`));
-    const eligibility = node(doc, 'section'); renderEligibility(eligibility, academic?.eligibility); root.append(eligibility);
-    const list = node(doc, 'div', undefined, 'coop-academic-grid');
+    root.append(heading);
+    if (table) {
+      const evaluation = academic?.eligibility, summary = node(doc, 'section', undefined, 'coop-academic-compact');
+      const badge = node(doc, 'strong', ELIGIBILITY_LABELS[evaluation?.status] || 'ยังไม่มีผลประเมิน', 'coop-academic-badge'); badge.dataset.status = evaluation?.status || 'unknown'; summary.append(badge);
+      if (evaluation?.gpax) summary.append(node(doc, 'p', `GPAX ณ วันยื่น ${evaluation.gpax.actual ?? 'ยังไม่ระบุ'} · เกณฑ์ > ${evaluation.gpax.threshold}`));
+      if (evaluation?.counts) { const c = evaluation.counts; summary.append(node(doc, 'p', `ผ่าน ${c.passed} · ไม่ผ่าน ${c.failed} · รอเกรด ${c.studying_pending} · ไม่ครบ / ไม่ถูกต้อง ${c.missing_invalid}`)); }
+      if (!evaluation) summary.append(academicSummaryNode(doc, academic));
+      root.append(summary);
+    } else {
+      root.append(academicSummaryNode(doc, academic));
+      const eligibility = node(doc, 'section'); renderEligibility(eligibility, academic?.eligibility); root.append(eligibility);
+    }
+    root.append(node(doc, 'p', `อัปเดตผลการเรียนล่าสุด: ${date(academic?.last_updated_at)}`));
+    const list = node(doc, table ? 'tbody' : 'div', undefined, table ? '' : 'coop-academic-grid');
+    if (table) {
+      const wrap = node(doc, 'div', undefined, 'coop-academic-table-wrap'), grid = node(doc, 'table', undefined, 'coop-academic-table'), head = node(doc, 'thead'), row = node(doc, 'tr');
+      wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'ผลรายวิชา ณ วันยื่นและล่าสุด');
+      for (const label of ['รายวิชา', 'ขั้นต่ำ', 'ณ วันยื่น', 'ล่าสุด', 'คุณสมบัติ', 'อัปเดตเกรด']) { const th = node(doc, 'th', label); th.scope = 'col'; row.append(th); }
+      head.append(row); grid.append(head, list); wrap.append(grid); root.append(wrap);
+    }
     for (const course of academic?.latest_courses || []) {
-      const card = node(doc, 'article', undefined, 'coop-academic-course');
-      card.append(node(doc, 'h5', `${course.course_code} ${course.course_name}`),
+      const card = node(doc, table ? 'tr' : 'article', undefined, 'coop-academic-course'); let actionTarget = card;
+      if (table) {
+        const name = node(doc, 'th'), code = node(doc, 'small', course.course_code); name.scope = 'row'; name.append(code, node(doc, 'strong', course.course_name));
+        const required = academic.criteria_snapshot?.courses?.find(c => c.course_code === course.course_code), evaluated = academic.eligibility?.courses?.find(c => c.course_code === course.course_code);
+        const badge = node(doc, 'span', ELIGIBILITY_LABELS[evaluated?.status] || COURSE_STATUS_LABELS[course.status] || 'ต้องตรวจสอบ', 'coop-academic-badge'); badge.dataset.status = evaluated?.status || 'unknown';
+        const state = node(doc, 'td'); state.append(badge); actionTarget = node(doc, 'td');
+        card.append(name, node(doc, 'td', required?.minimum_grade || 'ไม่มีเกณฑ์เดิม'), node(doc, 'td', courseResult(course.original_status, course.original_grade)), node(doc, 'td', courseResult(course.status, course.grade)), state, actionTarget);
+      } else card.append(node(doc, 'h5', `${course.course_code} ${course.course_name}`),
         node(doc, 'p', `ณวันยื่น: ${courseResult(course.original_status, course.original_grade)}`),
         node(doc, 'p', `ล่าสุด: ${courseResult(course.status, course.grade)}`));
       if (editable && academic.student_update_allowed && course.original_status === 'studying' && course.status === 'studying' && !course.legacy_unconfirmed) {
@@ -75,7 +98,7 @@ export function mountAcademicCourses({ document: doc, root, request, editable = 
                 if (!live()) return;
                 if (!response?.success || !response.data?.academic) throw Error('ข้อมูลตอบกลับไม่ครบ กรุณาโหลดคำร้องล่าสุด');
                 academic = response.data.academic; request.academic = academic; render();
-                onSaved(academic); toast('บันทึกผลการเรียนแล้ว ข้อมูลยังรอการตรวจสอบคุณสมบัติ', 'success');
+                onSaved(academic); toast('บันทึกผลการเรียนและคำนวณคุณสมบัติล่าสุดแล้ว', 'success');
               } catch (error) {
                 if (!live()) return;
                 const text = error.status === 409 ? 'ข้อมูลหรือสถานะคำร้องเปลี่ยนแล้ว กรุณาโหลดคำร้องล่าสุด ข้อมูลที่กรอกยังอยู่' : error.message || 'บันทึกไม่สำเร็จ ข้อมูลที่กรอกยังอยู่ กรุณาลองใหม่';
@@ -83,11 +106,12 @@ export function mountAcademicCourses({ document: doc, root, request, editable = 
               }
             } });
         });
-        card.append(form);
+        actionTarget.append(form);
       }
       list.append(card);
     }
-    root.append(list);
+    if (table && !list.children.length) { const row = node(doc, 'tr'), cell = node(doc, 'td', 'ยังไม่มีข้อมูลผลการเรียนล่าสุด'); cell.colSpan = 6; row.append(cell); list.append(row); }
+    if (!table) root.append(list);
     if (editable && !academic?.available) root.append(node(doc, 'p', 'ยังไม่เปิดให้อัปเดตผลการเรียน กรุณาติดต่อเจ้าหน้าที่'));
     else if (editable && !academic?.student_update_allowed) root.append(node(doc, 'p', 'อัปเดตได้เฉพาะวิชาที่ยังอยู่ระหว่างศึกษา ระหว่างพิจารณาหรืออนุมัติแล้วก่อนออกเอกสาร'));
     root.append(node(doc, 'h4', 'ประวัติการอัปเดตผลการเรียน'));

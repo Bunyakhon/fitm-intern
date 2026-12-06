@@ -29,7 +29,10 @@ const PERMISSIONS = Object.freeze({
 });
 const ALL_PERMISSIONS = Object.freeze(Object.keys(PERMISSIONS));
 const GOVERNANCE = ['accounts.read', 'accounts.status', 'permissions.write'];
-const SETTINGS = Object.freeze({ 'admin.page_size': { label: 'จำนวนบัญชีต่อหน้าเริ่มต้น', type: 'integer', min: 10, max: 100, default: 25, activation: 'immediate' } });
+const SETTINGS = Object.freeze({
+  'admin.page_size': { label: 'จำนวนบัญชีต่อหน้าเริ่มต้น', type: 'integer', min: 10, max: 100, default: 25, activation: 'immediate' },
+  'coop.request_period': { label: 'ภาคการศึกษาที่เปิดรับคำร้องสหกิจศึกษา', type: 'academic_period', default: { academic_period_id: null }, activation: 'immediate' },
+});
 const fail = (message, status = 400) => { throw new WorkflowError(message, status); };
 function developmentOnly(env = process.env) { if (env.NODE_ENV !== 'development') fail('Super Admin ยังไม่เปิดนอก Local Development ต้องมี Strong Authentication/MFA ก่อน', 403); }
 function permissions(value) {
@@ -44,6 +47,12 @@ function strongPassword(value) {
 }
 function settingValue(key, value) {
   const spec = Object.hasOwn(SETTINGS, key) ? SETTINGS[key] : null;
+  if (spec?.type === 'academic_period') {
+    object(value, ['academic_period_id']);
+    if (!Object.hasOwn(value, 'academic_period_id')) fail('กรุณาระบุภาคการศึกษาหรือปิดรับคำร้อง');
+    if (value.academic_period_id !== null) uuid(value.academic_period_id, 'academic_period_id');
+    return { academic_period_id: value.academic_period_id?.toLowerCase() ?? null };
+  }
   if (!spec || !Number.isInteger(value) || value < spec.min || value > spec.max) fail('ค่าการตั้งค่าไม่อยู่ในช่วงที่อนุญาต');
   return value;
 }
