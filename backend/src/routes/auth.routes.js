@@ -21,5 +21,8 @@ router.post("/login", studentLoginLimiter, loginStudent);
 router.post("/unified-login", studentLoginLimiter, require("../controllers/unifiedAuth.controller").createUnifiedLoginHandler());
 
 router.get("/me", authenticateToken, getCurrentStudent);
+router.get('/session', (req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); },
+  require('../middlewares/auth.middleware').authenticateToken,
+  require('../controllers/indexSession.controller').createIndexSessionHandler());
 
 module.exports = router;

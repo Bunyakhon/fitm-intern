@@ -38,7 +38,7 @@
           </li>
 
           <li>
-            <a href="/src/student_coop/student_coop.html#panel-job-matching">
+            <a href="#jobListings">
               ค้นหาสถานประกอบการ
             </a>
           </li>
@@ -68,7 +68,7 @@
 
         <!-- index.js จะสร้าง Login/Register
              หรือ ชื่อผู้ใช้/Logout ในส่วนนี้ -->
-        <div class="auth-buttons" id="navAuth"></div>
+        <div class="auth-buttons" id="navAuth" aria-live="polite" aria-busy="true"><span class="nav-session-status">กำลังตรวจสอบสถานะเข้าสู่ระบบ…</span></div>
       </div>
     </header>
 
@@ -90,6 +90,8 @@
             <input
               type="text"
               id="searchInput"
+              aria-label="ค้นหาตำแหน่งงานหรือชื่อสถานประกอบการ"
+              maxlength="255"
               placeholder="ค้นหาตำแหน่งงานหรือชื่อสถานประกอบการ (พิมพ์แล้วกด Enter)"
             />
           </div>
@@ -115,23 +117,27 @@
       </section>
 
       <!-- Job Recommend -->
-      <section class="job-recommend-section">
+      <section class="job-recommend-section" id="jobListings" aria-labelledby="jobsTitle" aria-busy="true">
         <div class="section-header">
-          <h2>ตำแหน่งสหกิจศึกษาแนะนำ</h2>
+          <h2 id="jobsTitle">ตำแหน่งสหกิจศึกษาแนะนำ</h2>
 
           <p>
             คัดเลือกจากสถานประกอบการที่เปิดรับนักศึกษาสหกิจศึกษาในระบบ
 
-            <a href="/src/student_coop/student_coop.html#panel-job-matching" class="link-all-jobs">
+            <a href="#cardsContainer" class="link-all-jobs">
               ดูตำแหน่งงานทั้งหมด
             </a>
           </p>
         </div>
 
+        <p id="jobsStatus" class="index-jobs-status" role="status" aria-live="polite">กำลังโหลดตำแหน่งงาน…</p>
+        <button id="retryJobs" class="btn-login" type="button" hidden>ลองโหลดอีกครั้ง</button>
+
         <div class="carousel-wrapper">
           <button
             class="nav-btn prev-btn"
             id="prevBtn"
+            hidden
             type="button"
             aria-label="ก่อนหน้า"
           >
@@ -141,11 +147,15 @@
           <div
             class="job-cards-container"
             id="cardsContainer"
+            tabindex="0"
+            role="region"
+            aria-label="ตำแหน่งงาน ใช้ปุ่มลูกศรซ้ายและขวาเพื่อเลื่อน"
           ></div>
 
           <button
             class="nav-btn next-btn"
             id="nextBtn"
+            hidden
             type="button"
             aria-label="ถัดไป"
           >
@@ -157,6 +167,11 @@
           class="slider-dots"
           id="dotsContainer"
         ></div>
+        <nav id="jobPagination" class="index-pagination" aria-label="หน้ารายการตำแหน่งงาน" hidden>
+          <button id="previousPage" class="btn-login" type="button">หน้าก่อน</button>
+          <span id="pageStatus" role="status"></span>
+          <button id="nextPage" class="btn-login" type="button">หน้าถัดไป</button>
+        </nav>
       </section>
     </main>
 
@@ -177,6 +192,8 @@
         </div>
 
         <div class="filter-modal-body">
+          <p id="filterOptionsStatus" role="status">กำลังโหลดตัวเลือก…</p>
+          <button id="retryOptions" type="button" class="btn-login" hidden>ลองโหลดตัวเลือกอีกครั้ง</button>
           <div class="filter-field">
             <label for="filterCompany">
               ชื่อสถานประกอบการ
@@ -184,6 +201,7 @@
 
             <input
               id="filterCompany"
+              maxlength="255"
               type="text"
               class="filter-input"
               placeholder="เช่น เทค โซลูชันส์"
@@ -197,10 +215,16 @@
 
             <input
               id="filterPosition"
+              maxlength="255"
               type="text"
               class="filter-input"
               placeholder="เช่น Frontend Developer"
             />
+          </div>
+
+          <div class="filter-field">
+            <label for="filterCategory">ประเภทงาน</label>
+            <select id="filterCategory" class="filter-select" disabled><option value="">ทั้งหมด</option></select>
           </div>
 
           <div class="filter-field">
@@ -211,11 +235,9 @@
             <select
               id="filterProvince"
               class="filter-select"
+              disabled
             >
-              <option>ทั้งหมด</option>
-              <option>กรุงเทพมหานคร</option>
-              <option>เชียงใหม่</option>
-              <option>ชลบุรี</option>
+              <option value="">ทั้งหมด</option>
             </select>
           </div>
 
@@ -227,12 +249,12 @@
             <select
               id="filterOrganization"
               class="filter-select"
+              disabled
+              aria-describedby="organizationNotice"
             >
-              <option>ทั้งหมด</option>
-              <option>บริษัทเอกชน</option>
-              <option>หน่วยงานรัฐบาล / รัฐวิสาหกิจ</option>
-              <option>Startup</option>
+              <option value="">ยังไม่รองรับตัวกรองนี้</option>
             </select>
+            <small id="organizationNotice">ยังไม่มีข้อมูลรูปแบบองค์กรสำหรับค้นหา</small>
           </div>
 
           <div class="filter-field">
@@ -243,11 +265,9 @@
             <select
               id="filterWorkType"
               class="filter-select"
+              disabled
             >
-              <option>ทั้งหมด</option>
-              <option>On-site</option>
-              <option>Work from Home</option>
-              <option>Hybrid</option>
+              <option value="">ทั้งหมด</option>
             </select>
           </div>
 
@@ -260,25 +280,29 @@
               id="filterWorkDays"
               class="filter-select"
             >
-              <option>ทั้งหมด</option>
-              <option>5 วัน/สัปดาห์</option>
-              <option>6 วัน/สัปดาห์</option>
+              <option value="">ทั้งหมด</option>
+              <option value="1">1 วัน/สัปดาห์</option>
+              <option value="2">2 วัน/สัปดาห์</option>
+              <option value="3">3 วัน/สัปดาห์</option>
+              <option value="4">4 วัน/สัปดาห์</option>
+              <option value="5">5 วัน/สัปดาห์</option>
+              <option value="6">6 วัน/สัปดาห์</option>
+              <option value="7">7 วัน/สัปดาห์</option>
             </select>
           </div>
 
           <div class="filter-field">
             <label for="filterSalary">
-              ค่าตอบแทน
+              ค่าตอบแทน (ค้นจากข้อความประกาศ)
             </label>
 
-            <select
+            <input
               id="filterSalary"
-              class="filter-select"
-            >
-              <option>ทั้งหมด</option>
-              <option>มีเบี้ยเลี้ยง / ค่าตอบแทน</option>
-              <option>ไม่มีเบี้ยเลี้ยง / ค่าตอบแทน</option>
-            </select>
+              class="filter-input"
+              type="text"
+              maxlength="255"
+              placeholder="ระบุคำค้นค่าตอบแทน"
+            />
           </div>
         </div>
 
