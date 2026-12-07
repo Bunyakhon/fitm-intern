@@ -18,7 +18,7 @@
     />
   </head>
 
-  <body class="landing-page">
+  <body class="landing-page index-page">
     <!-- Navbar -->
     <header class="navbar">
       <div class="nav-container">
@@ -38,7 +38,7 @@
           </li>
 
           <li>
-            <a href="#jobListings">
+            <a href="/jobs.html">
               ค้นหาสถานประกอบการ
             </a>
           </li>
@@ -124,7 +124,7 @@
           <p>
             คัดเลือกจากสถานประกอบการที่เปิดรับนักศึกษาสหกิจศึกษาในระบบ
 
-            <a href="#cardsContainer" class="link-all-jobs">
+            <a href="/jobs.html" class="link-all-jobs">
               ดูตำแหน่งงานทั้งหมด
             </a>
           </p>
@@ -139,9 +139,10 @@
             id="prevBtn"
             hidden
             type="button"
-            aria-label="ก่อนหน้า"
+            aria-label="เลื่อนชุดตำแหน่งงานก่อนหน้าในหน้านี้"
+            aria-controls="cardsContainer"
           >
-            <i class="fa-solid fa-chevron-left"></i>
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
           </button>
 
           <div
@@ -157,21 +158,19 @@
             id="nextBtn"
             hidden
             type="button"
-            aria-label="ถัดไป"
+            aria-label="เลื่อนชุดตำแหน่งงานถัดไปในหน้านี้"
+            aria-controls="cardsContainer"
           >
-            <i class="fa-solid fa-chevron-right"></i>
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
 
         <div
           class="slider-dots"
           id="dotsContainer"
+          role="group"
+          aria-label="เลือกชุดตำแหน่งงานในหน้าปัจจุบัน"
         ></div>
-        <nav id="jobPagination" class="index-pagination" aria-label="หน้ารายการตำแหน่งงาน" hidden>
-          <button id="previousPage" class="btn-login" type="button">หน้าก่อน</button>
-          <span id="pageStatus" role="status"></span>
-          <button id="nextPage" class="btn-login" type="button">หน้าถัดไป</button>
-        </nav>
       </section>
     </main>
 

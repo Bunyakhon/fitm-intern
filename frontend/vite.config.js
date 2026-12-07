@@ -9,6 +9,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        publicJobs: fileURLToPath(new URL('./jobs.html', import.meta.url)),
         login: fileURLToPath(new URL('./login.html', import.meta.url)),
         superAdmin: fileURLToPath(new URL('./src/super_admin/super_admin.html', import.meta.url)),
         teacherLogin: fileURLToPath(new URL('./teacher-login.html', import.meta.url)),

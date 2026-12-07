@@ -157,30 +157,47 @@ class Node {
   querySelector() { return this.panel ||= new Node('section'); }
   addEventListener(key, fn) { this.listeners[key] = fn; }
   scrollTo({ left }) { this.scrollLeft = left; this.listeners.scroll?.(); }
+  focus() { this.focused = true; }
+  scrollIntoView() { this.scrolled = true; }
   get scrollWidth() { return this.children.length ? this.children.at(-1).offsetLeft + this.children.at(-1).offsetWidth : 0; }
   get textContent() { return this._text || this.children.map(child => child.textContent).join(' '); }
   set textContent(value) { this._text = String(value); }
 }
-function frontendHarness() {
+function frontendHarness({ searchPage = false, initialSearch = '' } = {}) {
   const nodes = new Map(), events = {}, tokens = {}, cleared = [], requests = [];
   const byId = id => { if (!nodes.has(id)) nodes.set(id, new Node()); return nodes.get(id); };
   let sessionRequest = async snapshot => snapshot, jobsRequest = async () => ({ jobs: [], pagination: { page: 1, totalItems: 0, totalPages: 0 } });
+  let optionsRequest = async () => ({ provinces: [], categories: [], modes: [] });
+  const location = { pathname: searchPage ? '/jobs.html' : '/index.html', search: initialSearch, assign: value => { context.redirect = value; } };
+  const history = { entries: [location.pathname + initialSearch], index: 0,
+    apply(url) { const parsed = new URL(url, 'http://isolated.invalid'); location.pathname = parsed.pathname; location.search = parsed.search; },
+    pushState(state, title, url) { this.entries.splice(++this.index); this.entries.push(url); this.apply(url); },
+    replaceState(state, title, url) { this.entries[this.index] = url; this.apply(url); },
+    async go(offset) { this.index += offset; this.apply(this.entries[this.index]); await events.popstate?.(); },
+  };
   const destinations = { student: '/src/student_coop/student_coop.html', teacher: '/src/teacher_coop/teacher_coop.html', department_head: '/src/department_head/department_head.html', department_staff: '/src/department_staff/department_staff.html', super_admin: '/src/super_admin/super_admin.html' };
-  const context = vm.createContext({ console, AbortController, Date, atob, Option: class extends Node { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } },
+  const context = vm.createContext({ console, AbortController, Date, atob, URLSearchParams, Option: class extends Node { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } },
     document: { getElementById: byId, createElement: tag => new Node(tag), addEventListener() {} },
-    window: { setTimeout: () => 1, clearTimeout() {}, addEventListener: (key, fn) => { events[key] = fn; }, matchMedia: () => ({ matches: true }), location: { assign: value => { context.redirect = value; } } },
+    window: { setTimeout: () => 1, clearTimeout() {}, addEventListener: (key, fn) => { events[key] = fn; }, matchMedia: () => ({ matches: true }), location, history },
     ResizeObserver: class { observe() {} }, requestAnimationFrame: callback => callback(),
     getStudentToken: () => tokens.student || null, getRoleToken: type => tokens[type] || null,
     clearStudentSession: options => { if (tokens.student === options.expectedToken) { delete tokens.student; cleared.push('student'); } },
     clearRoleSession: (type, options) => { if (tokens[type] === options.expectedToken) { delete tokens[type]; cleared.push(type); } },
     STUDENT_AUTH_EVENT_KEY: 'studentAuthEvent', destinations,
     getIndexSession: (...args) => sessionRequest(...args), getPublicJobs: (...args) => { requests.push(args[0]); return jobsRequest(...args); },
-    getPublicJobOptions: async () => ({ provinces: [], categories: [], modes: [] }),
+    getPublicJobOptions: (...args) => optionsRequest(...args),
     mountContentModal: () => ({ open() {}, close() {} }), showToast() {},
   });
-  const source = fs.readFileSync(page, 'utf8').replace(/^import .*;\r?\n/gm, '').replace('checkAuth(); loadJobs(); loadOptions();', '');
-  vm.runInContext(source + '\nglobalThis.qa = {checkAuth,loadJobs,layoutCarousel,moveCarousel,renderJobs,search,jobStatus,capacityDisplay, getJobs:()=>jobs,setJobs:v=>{jobs=v;},getSession:()=>verifiedSession};', context);
-  return { context, byId, tokens, cleared, requests, events, qa: context.qa, destinations, session: fn => { sessionRequest = fn; }, jobs: fn => { jobsRequest = fn; } };
+  for (const file of ['frontend/src/ui/publicJobCards.js', 'frontend/src/auth/publicSession.js', 'frontend/src/pages/publicSearchQuery.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, ''), context);
+  }
+  const source = fs.readFileSync(searchPage ? path.join(root, 'frontend/src/pages/publicSearch.js') : page, 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace(searchPage ? 'session.checkAuth(); readLocation(); loadOptions();' : 'checkAuth(); loadJobs(); loadOptions();', '');
+  const qa = searchPage ? '{readLocation,navigate,loadResults,loadOptions,parseSearchQuery,publicSearchUrl,pageNumbers,session,getQuery:()=>activeQuery,getPagination:()=>pagination}'
+    : '{checkAuth,loadJobs,layoutCarousel,moveCarousel,renderJobs,search,jobStatus,capacityDisplay, getJobs:()=>jobs,setJobs:v=>{jobs=v;},getSession:()=>verifiedSession}';
+  vm.runInContext(source + '\nglobalThis.qa = ' + qa + ';', context);
+  return { context, byId, tokens, cleared, requests, events, history, location, qa: context.qa, destinations,
+    session: fn => { sessionRequest = fn; }, jobs: fn => { jobsRequest = fn; }, options: fn => { optionsRequest = fn; } };
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 async function frontendQA() {
@@ -232,7 +249,7 @@ async function frontendQA() {
   h.jobs(async params => ({ jobs: [], pagination: { page: Number(params.page), totalItems: 0, totalPages: 0 } }));
   await h.byId('retryJobs').onclick(); check(h.requests.at(-1).page === '3', 'retry failed requested page');
   h.byId('searchInput').value = 'QA'; await h.qa.search(); await new Promise(resolve => setImmediate(resolve));
-  check(h.requests.at(-1).q === 'QA' && h.requests.at(-1).page === '1', 'search server request resets page');
+  check(h.context.redirect === '/jobs.html?q=QA', 'Index search opens dedicated public results with a query');
   await h.byId('btnResetFilter').onclick(); await new Promise(resolve => setImmediate(resolve));
   check(!Object.hasOwn(h.requests.at(-1), 'q') && h.byId('searchInput').value === '', 'reset keyword and filters');
   for (const width of [1920, 1440, 1366, 1024, 768, 390, 320]) {
@@ -283,4 +300,70 @@ async function storageQA() {
   check(student.getToken() === null, 'old student tab does not adopt new actor'); now = 2000001;
   check(teacher.getToken() === null, 'session expiry returns guest');
 }
-(async () => { await backendQA(); await sessionEndpointQA(); await frontendQA(); await storageQA(); console.log(`Index scoped isolated QA: ${checks} assertions PASS (no DB/browser/real-account verification)`); })().catch(error => { console.error(error); process.exitCode = 1; });
+async function publicSearchQA() {
+  const initialSearch = '?q=developer&province=ชลบุรี&category=IT+Support&mode=hybrid&days=5&compensation=ตามตกลง&company=QA&position=Support&page=2';
+  const h = frontendHarness({ searchPage: true, initialSearch });
+  const rows = Array.from({ length: 59 }, (_, index) => ({ id: `isolated-${index}`, title: `งาน ${index} ${'Long title '.repeat(index % 3)}`,
+    company: { name: 'QA company ' + 'Long name '.repeat(index % 2), province: 'ชลบุรี', district: 'เมือง' },
+    category: 'IT Support', workModes: ['onsite', 'hybrid'], work_days_per_week: 5, compensation_text: 'ตามตกลง',
+    capacity: { total: 2, remaining: 1, availability: 'last_place' }, status: 'open' }));
+  const server = async params => {
+    const page = Number(params.page), items = params.q === 'NOT_FOUND' ? [] : rows;
+    return { jobs: items.slice((page - 1) * 12, page * 12), pagination: { page, pageSize: 12, totalItems: items.length, totalPages: Math.ceil(items.length / 12) } };
+  };
+  h.jobs(server); await h.qa.session.checkAuth(); await h.qa.readLocation();
+  check(h.requests.at(-1).page === '2' && h.requests.at(-1).province === 'ชลบุรี' && h.requests.at(-1).compensation === 'ตามตกลง', 'deep link sends real combined query contract');
+  check(h.byId('searchJobGrid').children.length === 12 && h.qa.getPagination().totalItems === rows.length, 'grid displays one server page');
+  check(h.byId('searchJobGrid').querySelectorAll('.job-company-location')[0].textContent === 'ชลบุรี · เมือง', 'compact card company location hierarchy');
+  check(h.byId('searchJobGrid').querySelectorAll('.job-capacity-progress').length === 0, 'compact grid omits capacity progress');
+  check(h.byId('searchJobGrid').querySelectorAll('.job-action')[0].href === '/login.html?next=student-job-search', 'search guest uses shared safe action');
+  h.options(async () => ({ provinces: ['ชลบุรี', 'กรุงเทพมหานคร'], categories: ['IT Support'], modes: ['onsite', 'hybrid', 'work_from_home'] }));
+  await h.qa.loadOptions();
+  check(h.byId('filterProvince').value === 'ชลบุรี' && h.byId('filterWorkType').value === 'hybrid', 'options preserve deep-linked selections');
+  check(h.byId('filterProvince').children.length === 3 && !h.byId('filterProvince').disabled, 'options come from API');
+  const totalPages = Math.ceil(rows.length / 12);
+  for (let page = 1; page <= totalPages; page++) {
+    await h.qa.navigate({ page: String(page) });
+    check(h.byId('searchJobGrid').children.length === rows.slice((page - 1) * 12, page * 12).length, `server page ${page} card count`);
+    check(h.byId('previousPage').disabled === (page === 1) && h.byId('nextPage').disabled === (page === totalPages), `pagination boundary ${page}`);
+    check(h.byId('pageNumbers').children.some(node => node.attributes['aria-current'] === 'page' && node.textContent === String(page)), `active page ${page}`);
+    check(h.location.search.includes(`page=${page}`) === (page !== 1), `canonical page URL ${page}`);
+  }
+  check(h.byId('resultsTitle').focused && h.byId('resultsTitle').scrolled, 'pagination focuses and scrolls results heading');
+  await h.history.go(-1); check(h.qa.getPagination().page === totalPages - 1, 'popstate restores previous page');
+  await h.history.go(1); check(h.qa.getPagination().page === totalPages, 'popstate restores forward page');
+  const refreshed = frontendHarness({ searchPage: true, initialSearch: h.location.search }); refreshed.jobs(server); await refreshed.qa.readLocation();
+  check(refreshed.qa.getPagination().page === totalPages, 'refresh restores URL page without local state');
+  h.byId('searchInput').value = 'NOT_FOUND'; h.byId('publicSearchForm').listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  check(h.qa.getQuery().page === '1' && h.qa.getPagination().totalItems === 0 && h.byId('retrySearch').hidden, 'new filters reset page and show no results');
+  await h.byId('resetSearch').onclick();
+  check(h.location.search === '' && h.byId('searchInput').value === '' && h.qa.getPagination().totalItems === rows.length, 'reset clears URL/form and reloads server page one');
+  for (const role of Object.keys(h.destinations)) {
+    for (const key of Object.keys(h.tokens)) delete h.tokens[key];
+    h.tokens[role === 'department_head' ? 'teacher' : role] = 'e30.' + Buffer.from(JSON.stringify({ exp: Date.now() / 1000 + 60 })).toString('base64url') + '.synthetic';
+    h.session(async () => ({ role, redirect: h.destinations[role], user: { first_name: 'QA' } })); await h.qa.session.checkAuth();
+    check(h.byId('searchJobGrid').querySelectorAll('.job-action')[0].href === (role === 'student' ? h.destinations.student + '#panel-job-matching' : h.destinations[role]), `search shared role action ${role}`);
+  }
+  const first = deferred(), second = deferred(); let request = 0;
+  h.jobs(() => (++request === 1 ? first.promise : second.promise));
+  const old = h.qa.navigate({ q: 'old' }), current = h.qa.navigate({ q: 'new' });
+  second.resolve(await server({ page: '1' })); await current; first.reject({ status: 503 }); await old;
+  check(h.qa.getQuery().q === 'new' && h.qa.getPagination().totalItems === rows.length && h.byId('retrySearch').hidden, 'stale error cannot replace latest results');
+  h.jobs(async () => { throw { status: 503, message: 'PRIVATE SQL' }; }); await h.qa.readLocation();
+  check(!h.byId('retrySearch').hidden && !h.byId('searchMessage').textContent.includes('PRIVATE') && !h.byId('searchSkeleton').hidden === false, 'API failure is redacted with retry and stops skeleton');
+  h.jobs(server); await h.byId('retrySearch').onclick(); check(h.qa.getQuery().q === 'new' && h.qa.getPagination().totalItems === rows.length, 'retry retains URL conditions');
+  h.options(async () => { throw new Error('options failure'); }); await h.qa.loadOptions(); check(!h.byId('retryOptions').hidden, 'options failure offers separate retry');
+  await h.qa.navigate({ q: 'new', category: 'IT Support' }); h.byId('filterCategory').disabled = true;
+  h.byId('publicSearchForm').listeners.submit({ preventDefault() {} }); await new Promise(resolve => setImmediate(resolve));
+  check(h.qa.getQuery().category === 'IT Support', 'disabled options preserve existing filters');
+  for (const query of ['?q=a&q=b', '?page=0', '?page=1001', '?days=8', '?q=%00', '?sort=random']) {
+    h.location.search = query; const before = h.requests.length; await h.qa.readLocation();
+    check(h.requests.length === before && h.byId('searchFeedback').hidden === false && h.qa.getPagination() === null, 'invalid URL rejected before API');
+  }
+  check(h.qa.publicSearchUrl({ q: 'ไทย & <script>', page: '1' }).startsWith('/jobs.html?q='), 'safe fixed-route encoded URL');
+  check(h.qa.pageNumbers(500, 1000).length <= 7, 'bounded pagination controls');
+  h.jobs(server); await h.qa.navigate({ page: '99' }); await new Promise(resolve => setImmediate(resolve));
+  check(h.qa.getPagination().page === totalPages && h.location.search === `?page=${totalPages}`, 'out-of-range deep link replaces URL with last real page');
+}
+(async () => { await backendQA(); await sessionEndpointQA(); await frontendQA(); await publicSearchQA(); await storageQA(); console.log(`Public search + Index scoped isolated QA: ${checks} assertions PASS (no DB/browser/real-account verification)`); })().catch(error => { console.error(error); process.exitCode = 1; });

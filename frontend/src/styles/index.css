@@ -638,8 +638,6 @@
 .landing-page .slider-dot::after { content: ''; width: 8px; height: 8px; border-radius: 999px; background: var(--border); }
 .landing-page .slider-dot.active::after { width: 24px; background: var(--primary); }
 .landing-page .slider-dots { flex-wrap: wrap; gap: 0; margin-top: 4px; }
-.landing-page .index-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-.landing-page .index-pagination button { cursor: pointer; }
 .landing-page #jobListings { scroll-margin-top: 110px; }
 .landing-page :is(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .landing-page #filterOptionsStatus, .landing-page #organizationNotice { color: var(--muted); font-size: var(--ui-text-sm); }
@@ -664,4 +662,29 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .landing-page *, .landing-page *::before, .landing-page *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
+}
+
+/* Final Index refinement: jobs.html also imports this file; keep these overrides on Index only. */
+.index-page .main-content { max-width: 1360px; padding-bottom: var(--space-6); }
+.index-page .carousel-wrapper { padding-inline: calc(44px + var(--space-2)); }
+.index-page .job-cards-container { --index-card-gap: var(--space-3); padding-block: var(--space-2); }
+.index-page .job-card { flex-basis: min(320px, calc((100% - (var(--index-card-columns) - 1) * var(--index-card-gap)) / var(--index-card-columns))); padding: var(--space-3); gap: var(--space-1); line-height: 1.4; }
+.index-page .job-title { font-size: var(--ui-text-body); line-height: 1.4; }
+.index-page .company-name { font-size: var(--ui-text-sm); }
+.index-page .job-details { gap: var(--space-1); }
+/* Stretch keeps actions aligned; put free space above compensation, rather than below it. */
+.index-page .job-compensation { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin-top: auto; padding-top: var(--space-1); }
+.index-page .job-compensation > small { flex-basis: 100%; }
+.index-page .job-capacity { margin-top: 0; padding-top: 0; }
+.index-page .job-action { padding: var(--space-2) var(--space-3); scroll-margin-block: 110px; }
+.index-page .nav-btn { box-shadow: var(--shadow-sm); }
+.index-page .nav-btn:disabled { color: var(--color-disabled); background: var(--color-disabled-surface); border-color: var(--border); box-shadow: none; opacity: 1; cursor: not-allowed; transform: translateY(-50%); }
+.index-page .slider-dots { margin-top: 0; }
+@media (max-width: 550px) {
+  .index-page .carousel-wrapper { padding-inline: 0; }
+  .index-page .carousel-wrapper:has(.nav-btn:not([hidden])) { padding-bottom: calc(44px + var(--space-2)); }
+  .index-page .nav-btn { top: auto; bottom: 0; transform: none; }
+  .index-page .nav-btn:is(:hover, :disabled) { transform: none; }
+  .index-page .prev-btn { left: calc(50% - 44px - var(--space-1)); }
+  .index-page .next-btn { right: calc(50% - 44px - var(--space-1)); }
 }

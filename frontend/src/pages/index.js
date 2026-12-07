@@ -1,180 +1,31 @@
 import '../ui/coopAssistant.js';
-import { getIndexSession, getPublicJobs, getPublicJobOptions } from '../api/index.api.js';
-import { getStudentToken, clearStudentSession, STUDENT_AUTH_EVENT_KEY } from '../auth/studentAuthStorage.js';
-import { getRoleToken, clearRoleSession } from '../auth/roleAuthStorage.js';
-import { destinations } from '../auth/loginSession.js';
-import { mountContentModal, showToast } from '../ui/feedback.js';
+import { getPublicJobs, getPublicJobOptions } from '../api/index.api.js';
+import { mountContentModal } from '../ui/feedback.js';
+
+import { createPublicSession } from '../auth/publicSession.js';
+import { element, modeNames, createPublicJobCard } from '../ui/publicJobCards.js';
+import { publicSearchUrl } from './publicSearchQuery.js';
 
 const byId = id => document.getElementById(id);
-const navAuth = byId('navAuth');
-const roleNames = { student: 'นักศึกษา', teacher: 'อาจารย์', department_head: 'หัวหน้าภาควิชา', department_staff: 'เจ้าหน้าที่ภาควิชา', super_admin: 'ผู้ดูแลระบบ' };
-const modeNames = { onsite: 'On-site', hybrid: 'Hybrid', work_from_home: 'Work from Home' };
-let verifiedSession = null, authSequence = 0, authController, authTimer;
-const sessions = () => [{ type: 'student', token: getStudentToken() }, ...['teacher', 'department_staff', 'super_admin'].map(type => ({ type, token: getRoleToken(type) }))].filter(row => row.token);
-const sameSession = snapshot => {
-  const current = sessions();
-  return current.length === 1 && current[0].type === snapshot.type && current[0].token === snapshot.token;
-};
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-function link(text, href, className = 'btn-login') {
-  const node = element('a', className, text); node.href = href; return node;
-}
-function authMessage(text, retry = false) {
-  navAuth.replaceChildren(element('span', 'nav-session-status', text));
-  if (retry) {
-    const button = element('button', 'btn-login', 'ลองใหม่'); button.type = 'button';
-    button.onclick = () => checkAuth(); navAuth.append(button);
-  }
-}
-function renderGuest() {
-  navAuth.replaceChildren(link('เข้าสู่ระบบ', '/login.html'), link('สมัครสมาชิก', '/register.html', 'btn-register'));
-}
-function logoutButton(snapshot) {
-  const logout = element('button', 'btn-register', 'ออกจากระบบ'); logout.type = 'button';
-  logout.onclick = () => {
-    if (!sameSession(snapshot)) { checkAuth(); return; }
-    if (snapshot.type === 'student') clearStudentSession({ expectedToken: snapshot.token });
-    else clearRoleSession(snapshot.type, { expectedToken: snapshot.token });
-    checkAuth();
-  };
-  return logout;
-}
-function renderAccount(result, snapshot) {
-  const identity = element('span', 'index-user');
-  identity.append(element('span', 'nav-user-name', `${result.user.first_name || ''} ${result.user.last_name || ''}`.trim() || 'ผู้ใช้งาน'),
-    element('small', 'index-role', roleNames[result.role]));
-  const dashboard = link('เข้าสู่ Dashboard', result.redirect);
-  dashboard.onclick = async event => {
-    event.preventDefault();
-    const current = await checkAuth();
-    if (current && sameSession(snapshot)) window.location.assign(current.redirect);
-  };
-  navAuth.replaceChildren(identity, dashboard, logoutButton(snapshot));
-}
-async function checkAuth() {
-  const sequence = ++authSequence;
-  authController?.abort(); authController = new AbortController();
-  window.clearTimeout(authTimer);
-  const current = sessions(), snapshot = current[0];
-  const previousSession = verifiedSession;
-  verifiedSession = previousSession && sameSession(previousSession) ? previousSession : null;
-  navAuth.setAttribute('aria-busy', 'true');
-  if (!current.length) { renderGuest(); navAuth.setAttribute('aria-busy', 'false'); updateJobActions(); return null; }
-  if (current.length !== 1) {
-    authMessage('พบหลาย Session กรุณาเข้าสู่ระบบใหม่');
-    navAuth.append(link('เข้าสู่ระบบ', '/login.html')); navAuth.setAttribute('aria-busy', 'false'); updateJobActions(); return null;
-  }
-  if (!previousSession || !sameSession(previousSession)) authMessage('กำลังตรวจสอบสถานะเข้าสู่ระบบ…');
-  updateJobActions();
-  let expiresAt = Date.now() + 30000;
-  // Shape/expiry only; the response from the existing Backend guards authorizes the UI.
-  try {
-    const claims = JSON.parse(atob(snapshot.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    expiresAt = claims.exp * 1000;
-    authTimer = window.setTimeout(checkAuth, Math.max(1, Math.min(expiresAt - Date.now(), 2147483647)));
-  } catch { /* Storage already handles malformed tokens. */ }
-  try {
-    const result = await getIndexSession(snapshot.token, authController.signal);
-    if (sequence !== authSequence || !sameSession(snapshot)) return null;
-    const expectedType = result.role === 'department_head' ? 'teacher' : result.role;
-    if (!Object.hasOwn(destinations, result.role) || expectedType !== snapshot.type || result.redirect !== destinations[result.role] || !result.user) throw new Error('Invalid session response');
-    verifiedSession = { ...snapshot, ...result };
-    if (!previousSession || !sameSession(previousSession) || previousSession.role !== result.role
-      || previousSession.user.first_name !== result.user.first_name || previousSession.user.last_name !== result.user.last_name) renderAccount(result, snapshot);
-    return result;
-  } catch (error) {
-    if (sequence !== authSequence || !sameSession(snapshot)) return null;
-    verifiedSession = null;
-    if ([401, 403].includes(error.status)) {
-      if (snapshot.type === 'student') clearStudentSession({ expectedToken: snapshot.token });
-      else clearRoleSession(snapshot.type, { expectedToken: snapshot.token });
-      renderGuest();
-    } else if (error.status === 428 && error.data?.code === 'TEACHER_PASSWORD_CHANGE_REQUIRED' && snapshot.type === 'teacher') {
-      authMessage('กรุณาเปลี่ยนรหัสผ่านเริ่มต้น');
-      navAuth.append(link('เปลี่ยนรหัสผ่าน', '/src/teacher_coop/first_password_change.html'), logoutButton(snapshot));
-    } else {
-      authMessage('ยังตรวจสอบ Session ไม่ได้', true); navAuth.append(logoutButton(snapshot));
-    }
-    return null;
-  } finally {
-    if (sequence === authSequence) {
-      navAuth.setAttribute('aria-busy', 'false'); updateJobActions();
-      window.clearTimeout(authTimer);
-      if (sameSession(snapshot)) authTimer = window.setTimeout(checkAuth, Math.max(1, Math.min(expiresAt - Date.now(), 30000)));
-    }
-  }
-}
-window.addEventListener('storage', event => {
-  if (event.key === null || [STUDENT_AUTH_EVENT_KEY, 'token', 'teacherToken', 'staffToken', 'superAdminToken'].includes(event.key)) checkAuth();
-});
-window.addEventListener('focus', () => checkAuth());
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAuth(); });
-
+let verifiedSession = null;
+const publicSession = createPublicSession({ onChange: session => { verifiedSession = session; updateJobActions(); } });
+const { checkAuth, sessions, sameSession } = publicSession;
 const cards = byId('cardsContainer'), dots = byId('dotsContainer');
 const previous = byId('prevBtn'), next = byId('nextBtn');
-let jobs = [], page = 1, pagination = null, activeFilters = {}, jobSequence = 0, jobController;
+let jobs = [], activeFilters = {}, jobSequence = 0, jobController;
 let stops = [], activeStop = 0;
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-function updateJobActions() {
-  cards.querySelectorAll('.job-action').forEach(action => {
-    const guest = sessions().length === 0;
-    const authenticated = verifiedSession && sameSession(verifiedSession);
-    const student = authenticated && verifiedSession.role === 'student';
-    action.hidden = !guest && !authenticated;
-    action.href = student ? '/src/student_coop/student_coop.html#panel-job-matching'
-      : authenticated ? verifiedSession.redirect : '/login.html?next=student-job-search';
-    action.textContent = student ? 'ดูรายละเอียดในระบบนักศึกษา' : authenticated ? 'เข้าสู่ Dashboard' : 'เข้าสู่ระบบเพื่อดูรายละเอียด';
-  });
-}
-function jobStatus(job) {
-  if (job.status === 'full') return { label: 'เต็มแล้ว', tone: 'danger' };
-  if (job.status !== 'open') return { label: 'ปิดรับสมัคร', tone: 'neutral' };
-  return job.capacity?.availability === 'last_place'
-    ? { label: 'เหลือ 1 อัตรา', tone: 'warning' } : { label: 'เปิดรับสมัคร', tone: 'success' };
-}
-function capacityDisplay(capacity) {
-  const total = Number.isInteger(capacity?.total) && capacity.total >= 0 ? capacity.total : null;
-  const remaining = Number.isInteger(capacity?.remaining) && capacity.remaining >= 0 ? capacity.remaining : null;
-  return { total, remaining, percent: total > 0 && remaining !== null ? Math.min(100, remaining / total * 100) : null };
-}
-function jobDetail(icon, text) {
-  const row = element('p', 'job-detail'), symbol = element('i', `fa-solid ${icon}`);
-  symbol.setAttribute('aria-hidden', 'true'); row.append(symbol, element('span', '', text)); return row;
-}
+function updateJobActions() { publicSession.updateActions(cards); }
 function renderJobs() {
   cards.classList.remove('is-centered'); cards.replaceChildren(); cards.scrollLeft = 0;
   for (const job of jobs) {
-    const card = element('article', 'job-card');
-    const top = element('div', 'job-card-top'), companyIcon = element('span', 'company-logo-icon');
-    const icon = element('i', 'fa-solid fa-building'); icon.setAttribute('aria-hidden', 'true'); companyIcon.append(icon);
-    const status = jobStatus(job);
-    top.append(companyIcon, element('span', `job-status job-status--${status.tone}`, status.label));
-    const heading = element('div', 'job-card-heading');
-    heading.append(element('h3', 'job-title', job.title || 'ไม่ระบุชื่อตำแหน่ง'),
-      element('p', 'company-name', job.company?.name || 'ไม่ระบุสถานประกอบการ'));
-    const details = element('div', 'job-details');
-    details.append(jobDetail('fa-location-dot', job.company?.province || job.company?.district || 'ไม่ระบุสถานที่ปฏิบัติงาน'),
-      jobDetail('fa-briefcase', job.workModes?.map(mode => modeNames[mode] || mode).join(' / ') || 'ไม่ระบุรูปแบบการทำงาน'),
-      jobDetail('fa-calendar-days', job.work_days_per_week ? `${job.work_days_per_week} วัน/สัปดาห์` : 'ไม่ระบุวันปฏิบัติงาน'));
-    const compensation = element('div', 'job-compensation');
-    compensation.append(element('span', 'job-field-label', 'ค่าตอบแทน'), element('strong', '', job.compensation_text || 'ไม่ระบุ'));
-    if (job.compensation_text && /^[\d,.\s]+$/.test(job.compensation_text)) compensation.append(element('small', 'job-field-label', 'ประกาศไม่ได้ระบุหน่วย'));
-    const counts = capacityDisplay(job.capacity), capacity = element('div', 'job-capacity');
-    const summary = element('div', 'job-capacity-counts');
-    summary.append(element('span', '', `รับทั้งหมด ${counts.total ?? 'ไม่ระบุ'} อัตรา`), element('strong', '', `ยังว่าง ${counts.remaining ?? 'ไม่ระบุ'} อัตรา`));
-    const progress = element('progress', 'job-capacity-progress'); progress.max = 100; progress.value = counts.percent ?? 0;
-    progress.hidden = counts.percent === null;
-    progress.setAttribute('aria-label', 'สัดส่วนอัตราที่ยังว่าง');
-    progress.setAttribute('aria-valuetext', `ยังว่าง ${counts.remaining ?? 'ไม่ระบุ'} จาก ${counts.total ?? 'ไม่ระบุ'} อัตรา`);
-    const progressLabel = element('small', 'job-field-label', 'สัดส่วนอัตราที่ยังว่าง'); progressLabel.hidden = progress.hidden;
-    capacity.append(summary, progress, progressLabel);
-    const action = link('', '#', 'btn-register job-action');
-    card.append(top, heading, details, compensation, capacity, action); cards.append(card);
+    const card = createPublicJobCard(job);
+    // A completely vacant one-place job is open, rather than nearly full (Index presentation only).
+    if (job.status === 'open' && job.capacity?.total === 1 && job.capacity?.remaining === 1) {
+      const badge = card.querySelector('.job-status');
+      badge.className = 'job-status job-status--success'; badge.textContent = 'เปิดรับสมัคร';
+    }
+    cards.append(card);
   }
   updateJobActions(); requestAnimationFrame(layoutCarousel);
 }
@@ -225,34 +76,24 @@ function jobState(text, error = false) {
   status.textContent = text; status.setAttribute('role', error ? 'alert' : 'status');
   retry.hidden = !error;
 }
-function pageControls() {
-  const available = pagination && pagination.totalPages > 1;
-  byId('jobPagination').hidden = !available;
-  byId('previousPage').disabled = !available || page <= 1;
-  byId('nextPage').disabled = !available || page >= pagination.totalPages;
-  byId('pageStatus').textContent = available ? `หน้า ${page} จาก ${pagination.totalPages} · ${pagination.totalItems} ตำแหน่ง` : '';
-}
-async function loadJobs(targetPage = 1) {
+async function loadJobs() {
   const sequence = ++jobSequence; jobController?.abort(); jobController = new AbortController();
-  page = targetPage; jobs = []; pagination = null; renderJobs(); pageControls();
+  jobs = []; renderJobs();
   byId('jobListings').setAttribute('aria-busy', 'true'); jobState('กำลังโหลดตำแหน่งงาน…');
   try {
-    const result = await getPublicJobs({ ...activeFilters, page: String(targetPage) }, jobController.signal);
+    const result = await getPublicJobs({ page: '1' }, jobController.signal);
     if (sequence !== jobSequence) return;
     if (!Array.isArray(result.jobs) || !result.pagination || result.jobs.some(job => !job.capacity
       || !Number.isFinite(job.capacity.total) || job.capacity.total < 0 || !Number.isFinite(job.capacity.remaining) || job.capacity.remaining < 0)) throw new Error('Invalid jobs response');
-    jobs = result.jobs; pagination = result.pagination; page = pagination.page;
-    renderJobs(); pageControls();
-    const filtered = Object.values(activeFilters).some(Boolean);
-    jobState(jobs.length ? `พบ ${pagination.totalItems} ตำแหน่ง · เรียงตามประกาศล่าสุด`
-      : filtered ? 'ไม่พบตำแหน่งงานตามเงื่อนไขค้นหา' : 'ยังไม่มีประกาศที่เปิดรับสมัคร');
+    jobs = result.jobs;
+    renderJobs();
+    jobState(jobs.length ? `แสดง ${jobs.length} ตำแหน่งล่าสุด` : 'ยังไม่มีประกาศที่เปิดรับสมัคร');
   } catch {
     if (sequence === jobSequence) jobState('โหลดตำแหน่งงานไม่สำเร็จ กรุณาลองใหม่', true);
   } finally { if (sequence === jobSequence) byId('jobListings').setAttribute('aria-busy', 'false'); }
 }
-retry.onclick = () => loadJobs(page);
-byId('previousPage').onclick = () => loadJobs(page - 1); byId('nextPage').onclick = () => loadJobs(page + 1);
-function search() { activeFilters.q = byId('searchInput').value.trim(); loadJobs(); }
+retry.onclick = () => loadJobs();
+function search() { window.location.assign(publicSearchUrl({ ...activeFilters, q: byId('searchInput').value.trim() })); }
 byId('btnSearch').onclick = search;
 byId('searchInput').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); search(); } });
 
@@ -273,7 +114,7 @@ byId('btnResetFilter').onclick = () => {
 byId('btnApplyFilter').onclick = () => {
   activeFilters = { q: byId('searchInput').value.trim() };
   for (const [key, id] of Object.entries(filterFields)) activeFilters[key] = byId(id).value.trim();
-  filterModal.close(); loadJobs();
+  filterModal.close(); window.location.assign(publicSearchUrl(activeFilters));
 };
 async function loadOptions() {
   byId('retryOptions').hidden = true;
@@ -291,19 +132,7 @@ async function loadOptions() {
   }
 }
 byId('retryOptions').onclick = loadOptions;
-cards.addEventListener('click', async event => {
-  const action = event.target.closest('.job-action');
-  const snapshot = verifiedSession;
-  if (action && snapshot && sameSession(snapshot) && snapshot.role !== 'student') {
-    event.preventDefault();
-    const current = await checkAuth();
-    if (current && sameSession(snapshot)) window.location.assign(current.redirect);
-    return;
-  }
-  if (action && sessions().length && !(verifiedSession?.role === 'student' && sameSession(verifiedSession))) {
-    event.preventDefault(); showToast('กรุณารอการตรวจสอบ Session หรือใช้ Dashboard ตามบทบาทของคุณ', 'info'); checkAuth();
-  }
-});
+publicSession.bindActions(cards);
 checkAuth(); loadJobs(); loadOptions();
-window.addEventListener('pagehide', () => { authController?.abort(); jobController?.abort(); window.clearTimeout(authTimer); filterModal.close(); });
-window.addEventListener('pageshow', event => { if (event.persisted) { checkAuth(); loadJobs(page); } });
+window.addEventListener('pagehide', () => { jobController?.abort(); filterModal.close(); });
+window.addEventListener('pageshow', event => { if (event.persisted) { checkAuth(); loadJobs(); } });
