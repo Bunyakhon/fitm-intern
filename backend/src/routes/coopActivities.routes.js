@@ -9,9 +9,13 @@ function createCoopActivitiesRouter({ models = require('../models') } = {}) {
   // Student claims alone cannot access the calendar after the account is removed.
   router.use('/student', async (req,res,next) => { try { if (!await models.Student.findOne({ where: { id: req.user.id, student_id: req.user.student_id }, attributes: ['id'] })) return res.status(403).json({ message: 'Student authorization is required' }); next(); } catch { res.status(500).json({ message: 'Unable to verify student authorization' }); } });
   router.get('/student', action(async (req,res) => res.json(await service.list(req.query))));
+  router.get('/student/schedule', action(async (req,res) => res.json(await service.schedule(req.query,'student'))));
   router.get('/student/:id', action(async (req,res) => res.json(await service.detail(req.params.id))));
   router.use('/staff', authenticateToken, createRequireDepartmentStaff({ StaffModel: models.DepartmentStaff }));
   router.get('/staff', action(async (req,res) => res.json(await service.list(req.query,true))));
+  router.get('/staff/schedule', action(async (req,res) => res.json(await service.schedule(req.query,'staff'))));
+  router.post('/staff/groups', action(async (req,res) => res.status(201).json(await service.saveGroup(req.departmentStaff.id,null,req.body))));
+  router.put('/staff/groups/:id', action(async (req,res) => res.json(await service.saveGroup(req.departmentStaff.id,req.params.id,req.body))));
   router.get('/staff/:id', action(async (req,res) => res.json(await service.detail(req.params.id,true))));
   router.post('/staff', action(async (req,res) => { const result = await service.create(req.departmentStaff.id,req.body); res.status(result.replayed ? 200 : 201).json(result); }));
   router.put('/staff/:id', action(async (req,res) => res.json(await service.update(req.departmentStaff.id,req.params.id,req.body))));

@@ -5,6 +5,10 @@ import { mountContentModal } from '../ui/feedback.js';
 import { createPublicSession } from '../auth/publicSession.js';
 import { element, modeNames, createPublicJobCard } from '../ui/publicJobCards.js';
 import { publicSearchUrl } from './publicSearchQuery.js';
+import { mountAnnualSchedule } from './coopAnnualSchedule.js';
+import { getPublicActivitySchedule } from '../api/coopActivities.api.js';
+
+mountAnnualSchedule({ root: document.getElementById('publicAnnualSchedule'), load: getPublicActivitySchedule });
 
 const byId = id => document.getElementById(id);
 let verifiedSession = null;

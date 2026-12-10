@@ -6,3 +6,6 @@ export const getActivity = (id, staff = false) => (staff ? staffRequest : apiReq
 export const createActivity = body => staffRequest(`${root}/staff`, { method: 'POST', body });
 export const editActivity = (id, body) => staffRequest(`${root}/staff/${encodeURIComponent(id)}`, { method: 'PUT', body });
 export const cancelActivity = (id, body) => staffRequest(`${root}/staff/${encodeURIComponent(id)}/cancel`, { method: 'POST', body });
+export const getActivitySchedule = (query = {}, staff = false) => (staff ? staffRequest : apiRequest)(`${root}/${staff ? 'staff' : 'student'}/schedule?${new URLSearchParams(query)}`);
+export const getPublicActivitySchedule = (query = {}) => apiRequest(`/api/public/coop-activities/schedule?${new URLSearchParams(query)}`, { auth: false });
+export const saveActivityGroup = (id, body) => staffRequest(`${root}/staff/groups${id ? '/' + encodeURIComponent(id) : ''}`, { method: id ? 'PUT' : 'POST', body });

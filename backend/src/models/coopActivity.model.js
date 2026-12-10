@@ -8,11 +8,18 @@ module.exports = sequelize => {
     status: DataTypes.STRING(16), published_at: DataTypes.DATE, version: DataTypes.INTEGER,
     created_by: DataTypes.UUID, updated_by: DataTypes.UUID,
     creation_key: DataTypes.UUID, creation_hash: DataTypes.CHAR(64), duplicate_key: DataTypes.CHAR(64),
-  }, { tableName: 'coop_activities', underscored: true, timestamps: true });
+    academic_year: { type: DataTypes.INTEGER, allowNull: true },
+    is_all_day: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    show_on_index: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    schedule_presentation: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+  }, { tableName: 'coop_activities', underscored: true, timestamps: true, indexes: [
+    { name: 'coop_activities_annual_lookup', fields: ['academic_year','starts_at','id'] },
+  ] });
   model.associate = m => {
     model.belongsTo(m.DepartmentStaff, { foreignKey: 'created_by', as: 'creator', onDelete: 'RESTRICT' });
     model.belongsTo(m.DepartmentStaff, { foreignKey: 'updated_by', as: 'updater', onDelete: 'RESTRICT' });
     model.hasMany(m.CoopActivityHistory, { foreignKey: 'activity_id', as: 'history', onDelete: 'RESTRICT' });
+    model.hasMany(m.CoopActivityTarget, { foreignKey: 'activity_id', as: 'targets', constraints: false });
   };
   return model;
 };

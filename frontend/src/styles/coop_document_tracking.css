@@ -56,3 +56,16 @@
 .coop-document-tracking .coop-document-timeline li { overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .coop-tracking-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .coop-document-tracking .coop-document-grid { grid-template-columns: minmax(0, 1fr); } .coop-tracking-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .coop-tracking-summary article { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); } }
+
+/* S06 student cards only; other workspaces keep their existing presentation. */
+.coop-document-tracking--student .coop-document-grid { gap: var(--space-4); }
+.coop-document-tracking--student .coop-letter-card { padding: var(--space-4); gap: var(--space-3); border-color: var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.coop-document-tracking--student .coop-document-card-heading { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.coop-document-tracking--student .coop-document-icon { display: grid; place-items: center; flex: 0 0 44px; height: 44px; border-radius: var(--radius-sm); color: var(--primary); background: var(--primary-soft); font-size: var(--font-size-lg); }
+.coop-document-tracking--student .coop-letter-card[data-state="missing"] .coop-document-icon { color: var(--muted); background: var(--color-disabled-surface); }
+.coop-document-tracking--student .coop-document-card-help { margin: 0; color: var(--muted); font-size: var(--font-size-sm); line-height: 1.6; }
+.coop-document-tracking--student .coop-document-actions { padding-top: var(--space-1); max-width: 100%; }
+:is(#coopCurrentDocuments, #coopDetailDocuments).coop-document-tracking--student :is(.btn-primary, .btn-secondary) { min-height: 44px; max-width: 100%; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); font-size: var(--font-size-sm); line-height: 1.5; white-space: normal; }
+.coop-document-tracking--student .btn-secondary { border-color: var(--primary); color: var(--primary); background: var(--surface); }
+.coop-document-tracking--student .btn-secondary:hover:enabled { background: var(--primary-soft); }
+.coop-document-tracking.coop-document-tracking--student button:disabled { color: var(--color-disabled); background: var(--color-disabled-surface); border: 1px solid var(--border); opacity: 1; cursor: not-allowed; }

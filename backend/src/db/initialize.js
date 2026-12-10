@@ -9,6 +9,17 @@ const { defaultValueSchemable } = require("sequelize/lib/utils");
 const normalizeDefinition = sql => sql.trim();
 
 async function compareConstraintDefinitions(sequelize, transaction, item, actualDefinition) {
+  if (item.fields && ['u', 'f'].includes(item.type)) {
+    const rows = await sequelize.query(`SELECT k.contype, rc.relname AS target, rc.relnamespace='public'::regnamespace AS target_public, k.confdeltype, k.confupdtype,
+      ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY x(num,ord) JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=x.num ORDER BY ord) AS fields,
+      ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY x(num,ord) JOIN pg_attribute a ON a.attrelid=k.confrelid AND a.attnum=x.num ORDER BY ord) AS target_fields
+      FROM pg_constraint k LEFT JOIN pg_class rc ON rc.oid=k.confrelid
+      WHERE k.conrelid=to_regclass(:table) AND k.conname=:name`,
+    { replacements: { table: `public.${item.table_name}`, name: item.name }, type: QueryTypes.SELECT, transaction });
+    const row = rows[0];
+    return !!row && row.contype === item.type && JSON.stringify(row.fields) === JSON.stringify(item.fields)
+      && (item.type !== 'f' || (row.target_public && row.target === item.target && JSON.stringify(row.target_fields) === JSON.stringify(item.targetFields) && row.confdeltype === 'r' && row.confupdtype === 'a'));
+  }
   if (normalizeDefinition(actualDefinition) === normalizeDefinition(item.definition)) return true;
   if (item.type !== "c" || !transaction) return false;
   const check = /^CHECK\s*\([\s\S]*\)(?:\s+NOT VALID)?$/;

@@ -364,6 +364,7 @@ function mountStaffWorkspace({ document, target, sessionReady }) {
       showToast('กรุณาบันทึกหรือยกเลิกร่าง และรอให้การดำเนินการเอกสารเสร็จก่อนเปลี่ยนหน้า', 'warning'); return;
     }
     if (activeView === 'co09Manager' && view !== activeView && get('co09Manager')?.staffCanLeave?.() === false) { target.history.replaceState(null, '', '#co09Manager'); showToast('กรุณาปิดรายละเอียดและจัดการร่าง CO-09 ก่อนเปลี่ยนหน้า', 'warning'); return; }
+    if (activeView === 'activities' && view !== activeView && get('activities')?.staffCanLeave?.() === false) { target.history.replaceState(null, '', '#activities'); showToast('กรุณาปิดแบบฟอร์มกิจกรรมและรอให้การดำเนินการเสร็จก่อนเปลี่ยนหน้า', 'warning'); return; }
     if (activeView === 'own-account' && view !== activeView && get('own-account')?.staffCanLeave?.() === false) {
       target.history.replaceState(null, '', '#own-account');
       showToast('กรุณาบันทึกหรือยกเลิกร่าง และรอให้การดำเนินการเสร็จก่อนเปลี่ยนหน้า', 'warning'); return;

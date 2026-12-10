@@ -890,3 +890,4 @@ for (const key of ['constraints', 'functions', 'triggers']) module.exports[key].
 const recovery = require('./week4DocumentRecoveryIntegrity');
 module.exports.constraints = module.exports.constraints.filter(item => !recovery.constraints.some(next => next.table_name === item.table_name && next.name === item.name));
 module.exports.constraints.push(...recovery.constraints);
+module.exports.constraints.push(...require('./coopActivityAnnualIntegrity').constraints);

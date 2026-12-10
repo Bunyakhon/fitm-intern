@@ -401,13 +401,18 @@ async function frontendQA() {
       const id = /\bid="([^"]+)"/.exec(attrs)?.[1]; if (id) nodes.set('#' + id, document.createElement(tag));
     }
     for (const id of ['activityView', 'activityCategory', 'activityStatus']) nodes.get('#' + id).value = id === 'activityView' ? 'month' : '';
+    const formFields = new Map([...markup.matchAll(/name="([^"]+)"/g)].map(([,name]) => [name,document.createElement('input')]));
+    nodes.get('#activityForm').elements = { namedItem: name => formFields.get(name) };
     nodes.set('.activity-paging', document.createElement('div'));
   } });
-  const calendarUI = viewModule('frontend/src/pages/coopActivities.js', { ...calendar, crypto: { randomUUID } });
+  // This legacy month-navigation fixture does not exercise the shared form modal.
+  const calendarUI = viewModule('frontend/src/pages/coopActivities.js', { ...calendar, crypto: { randomUUID }, renderAnnualSchedule() {},
+    workspaceUi: () => ({ modal: () => ({ panel: document.createElement('section'), message: document.createElement('p'), isOpen: false }) }) });
   // Module constants are lexical in the VM; provide labels as the real imported mapping.
   vm.runInContext("globalThis.statusLabels = { draft: 'ร่าง', published: 'เผยแพร่', canceled: 'ยกเลิก' }", calendarUI);
-  const calendarWidget = calendarUI.mountCoopActivities({ document, container: calendarContainer, staff: true, storage: { getItem: () => 'fixture-session' }, confirm() {}, toast() {}, loading() {}, services: { getCurrentStaff: async () => ({ data: { is_active: true } }), listActivities: async query => { calendarQueries.push(query); return { activities: [], total: 0 }; } } });
+  const calendarWidget = calendarUI.mountCoopActivities({ document, container: calendarContainer, staff: true, storage: { getItem: () => 'fixture-session' }, confirm() {}, toast() {}, loading() {}, services: { getCurrentStaff: async () => ({ data: { is_active: true } }), getActivitySchedule: async () => ({ academic_year:null,years:[],groups:[],activities:[] }), listActivities: async query => { calendarQueries.push(query); return { activities: [], total: 0 }; } } });
   await calendarWidget.ready;
+  nodes.get('#activityView').value='month'; await nodes.get('#activityView').fire('change');
   check(calendarQueries.length === 1 && nodes.get('#activityMonthTitle').textContent, 'Calendar renders month controls and loads its existing API once');
   const month = nodes.get('#activityMonth').value;
   await nodes.get('#activityMonthNext').fire('click');
