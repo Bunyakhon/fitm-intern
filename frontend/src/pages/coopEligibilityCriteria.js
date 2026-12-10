@@ -8,7 +8,7 @@ const dateTime = value => value && Number.isFinite(new Date(value).getTime())
   ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : 'ไม่ระบุ';
 // One workspace and API contract for Staff and explicitly scoped Admins.
 export function mountEligibilityCriteria({ root, request, getToken, onUnauthorized = () => {} }) {
-  const doc = root.ownerDocument, token = getToken(), ui = workspaceUi(doc);
+  const doc = root.ownerDocument, token = getToken(), ui = workspaceUi(doc), staff = doc.body.dataset.workflowRole === 'department_staff';
   const { node, button } = ui, hadClass = root.classList.contains('prerequisite-catalog'), hadWorkspaceClass = root.classList.contains('coop-workspace');
   root.classList.add('prerequisite-catalog', 'coop-workspace', 'criteria-workspace'); root.tabIndex = -1;
   const dialog = ui.modal(root);
@@ -42,15 +42,16 @@ export function mountEligibilityCriteria({ root, request, getToken, onUnauthoriz
   const opening = node('section', undefined, 'criteria-opening'), message = node('p', '', 'criteria-message'), content = node('div'); message.setAttribute('aria-live', 'polite');
   opening.hidden = true;
   const reload = button('รีเฟรชข้อมูล', () => load(true)), addSet = button('เพิ่มชุดเกณฑ์', () => editSet(null), true);
-  reload.prepend(icon('arrow-rotate-right')); addSet.prepend(icon('plus')); heading.append(reload);
+  reload.prepend(icon('arrow-rotate-right')); addSet.prepend(icon('plus')); if (!staff) heading.append(reload);
   toolbar.append(addSet);
-  root.replaceChildren(heading, tabs, opening, summary, toolbar, message, content);
+  root.replaceChildren(heading, tabs, opening, summary, toolbar, message, ...(staff ? [reload] : []), content);
   function controls() {
     if (busy || confirming || dialog.isOpen) rowMenu.close();
     root.setAttribute('aria-busy', String(busy));
     for (const c of root.querySelectorAll('button,input,select')) c.disabled = busy || confirming || dialog.isOpen || !programs.length || c.dataset.locked === 'true';
     reload.disabled = busy || confirming || dialog.isOpen;
-    reload.replaceChildren(icon('arrow-rotate-right'), doc.createTextNode(busy ? 'กำลังโหลด...' : loadFailed ? 'ลองอีกครั้ง' : programs.length ? 'รีเฟรชข้อมูล' : 'ตรวจสอบสิทธิ์อีกครั้ง'));
+    reload.hidden = staff && (!loadFailed || !live() || message.getAttribute('role') !== 'alert' || !message.textContent);
+    reload.replaceChildren(icon('arrow-rotate-right'), doc.createTextNode(busy ? 'กำลังโหลด...' : staff || loadFailed ? 'ลองอีกครั้ง' : programs.length ? 'รีเฟรชข้อมูล' : 'ตรวจสอบสิทธิ์อีกครั้ง'));
     message.hidden = !message.textContent;
   }
   function error(e) {

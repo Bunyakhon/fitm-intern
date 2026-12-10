@@ -14,6 +14,7 @@ module.exports = sequelize => {
     metadata: { type: DataTypes.JSONB, allowNull: false }, snapshot: { type: DataTypes.JSONB, allowNull: false },
     template_version: { type: DataTypes.STRING(40), allowNull: false }, rendered_html: { type: DataTypes.TEXT, allowNull: true },
     content_sha256: { type: DataTypes.CHAR(64), allowNull: true },
+    reason: { type: DataTypes.STRING(2000), allowNull: true },
   }, { sequelize, modelName: 'CoopDocumentRevision', tableName: 'coop_document_revisions', underscored: true, timestamps: true, updatedAt: false });
   return CoopDocumentRevision;
 };

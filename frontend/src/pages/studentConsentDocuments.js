@@ -333,22 +333,23 @@ export function mountConsentDocuments({ root, role, studentId, isLive = () => tr
 // Existing Staff request search has no roster of students without a request.
 // Keep this bounded document lookup inside that workspace, with no new menu.
 export function mountStaffConsentSearch({ root, isLive = () => true }) {
+  root.classList.add('staff-student-documents');
   const doc = root.ownerDocument, ui = workspaceUi(doc), { node, button } = ui, api = consentApi('staff'), token = api.getToken(), dialog = ui.modal(root);
   let disposed = false, busy = false, page = 1, total = 0, child, serial = 0;
   const live = () => !disposed && !!token && api.getToken() === token && isLive() && root.isConnected;
   const form = node('form', undefined, 'catalog-toolbar'), query = ui.field(form, 'search', 'ค้นหารหัส / ชื่อนักศึกษาเพื่อดูเอกสาร (รวมผู้ที่ยังไม่ยื่นคำร้อง)'), rows = node('div'), pager = node('div'), message = node('p');
   query.maxLength = 100; query.minLength = 2; query.required = true; message.setAttribute('role', 'status');
-  const submit = node('button', 'ค้นหาเอกสารนักศึกษา', 'teacher-button'); submit.type = 'submit'; form.append(submit); root.append(node('h2', 'เอกสารประกอบสหกิจศึกษาของนักศึกษา'), form, message, rows, pager);
+  const submit = node('button', 'ค้นหาเอกสารนักศึกษา', 'teacher-button teacher-button--primary'); submit.type = 'submit'; form.append(submit); message.textContent = 'ค้นหาด้วยชื่อหรือรหัสนักศึกษาอย่างน้อย 2 ตัวอักษร รวมผู้ที่ยังไม่ยื่นคำร้อง'; root.append(node('h2', 'เอกสารประกอบสหกิจศึกษาของนักศึกษา'), form, message, rows, pager);
   async function search() {
-    if (!live() || busy || dialog.isOpen || !form.reportValidity()) return; busy = true; submit.disabled = true; query.disabled = true; const ticket = ++serial; message.textContent = 'กำลังค้นหานักศึกษา...'; rows.replaceChildren(); pager.replaceChildren();
+    if (!live() || busy || dialog.isOpen || !form.reportValidity()) return; busy = true; root.setAttribute('aria-busy', 'true'); message.setAttribute('role', 'status'); submit.disabled = true; query.disabled = true; const ticket = ++serial; message.textContent = 'กำลังค้นหานักศึกษา...'; rows.replaceChildren(); pager.replaceChildren();
     try {
       const result = await api.request('?' + new URLSearchParams({ search: query.value.trim(), page })); if (!live() || ticket !== serial) return;
       total = result.data.total; message.textContent = `${total} นักศึกษาที่ตรงตัวกรอง`;
       ui.table(rows, ['รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สาขา', 'เอกสาร'], result.data.students.map(s => [s.student_id, `${s.first_name} ${s.last_name}`, s.major, button('ดูเอกสาร (อ่านอย่างเดียว)', e => open(s, e.currentTarget))]), 'ผลค้นหาเอกสารนักศึกษา');
       if (!total) rows.append(node('p', 'ไม่พบนักศึกษาตามเงื่อนไข'));
       const prev = button('ก่อนหน้า', () => { page--; search(); }), next = button('ถัดไป', () => { page++; search(); }); prev.disabled = page <= 1; next.disabled = page * 20 >= total; pager.append(prev, node('span', ` หน้า ${page} `), next);
-    } catch (e) { if (live()) message.textContent = e.message || 'ค้นหาไม่สำเร็จ กรุณาลองใหม่'; }
-    finally { busy = false; submit.disabled = query.disabled = false; }
+    } catch (e) { if (live()) { message.setAttribute('role', 'alert'); message.textContent = e.message || 'ค้นหาไม่สำเร็จ กรุณาลองใหม่'; } }
+    finally { busy = false; root.setAttribute('aria-busy', 'false'); submit.disabled = query.disabled = !live(); }
   }
   function open(s, opener) {
     if (!live() || busy) return; dialog.open(`${s.student_id} · ${s.first_name} ${s.last_name}`, opener, () => { child?.dispose(); child = null; });
@@ -356,5 +357,5 @@ export function mountStaffConsentSearch({ root, isLive = () => true }) {
     child = mountConsentDocuments({ root: target, role: 'staff', studentId: s.id, isLive: () => live() && dialog.isOpen, parentModal: dialog.parent }); child.load();
   }
   form.addEventListener('submit', e => { e.preventDefault(); page = 1; search(); });
-  return { canLeave: () => !busy && !dialog.isOpen && (!child || child.canLeave()), dispose() { if (disposed) return; disposed = true; ++serial; child?.dispose(); dialog.dispose(); root.replaceChildren(); } };
+  return { load: search, canLeave: () => !busy && !dialog.isOpen && (!child || child.canLeave()), dispose() { if (disposed) return; disposed = true; ++serial; child?.dispose(); dialog.dispose(); root.replaceChildren(); } };
 }

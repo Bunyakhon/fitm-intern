@@ -11,18 +11,20 @@ function documentInclude(m) {
 // Filters narrow the caller's existing authorized query; they never grant access.
 function trackingFilters(m, query) {
   if (query.academic_year !== undefined && (typeof query.academic_year !== 'string' || !/^[0-9]{1,4}$/.test(query.academic_year) || Number(query.academic_year) < 1)) fail('ปีการศึกษาไม่ถูกต้อง');
+  if (query.semester !== undefined && (typeof query.semester !== 'string' || !/^[1-9][0-9]*$/.test(query.semester) || !Number.isSafeInteger(Number(query.semester)))) fail('ภาคเรียนไม่ถูกต้อง');
+  if (query.period !== undefined && (query.period !== 'legacy' || query.academic_year !== undefined || query.semester !== undefined)) fail('ตัวกรองรอบไม่ถูกต้อง');
   if (query.program !== undefined && (typeof query.program !== 'string' || !query.program.trim() || query.program.length > 80)) fail('สาขาไม่ถูกต้อง');
   if (query.document_type !== undefined && !TYPES.includes(query.document_type)) fail('ประเภทเอกสารไม่ถูกต้อง');
-  if (query.document_status !== undefined && !['all', 'missing', 'draft', 'generated'].includes(query.document_status)) fail('สถานะเอกสารไม่ถูกต้อง');
+  if (query.document_status !== undefined && !['all', 'missing', 'draft', 'generated', 'cancelled'].includes(query.document_status)) fail('สถานะเอกสารไม่ถูกต้อง');
   const documentType = query.document_type || 'cooperation';
   const predicate = query.document_status && query.document_status !== 'all'
     ? m.sequelize.literal(query.document_status === 'missing'
       ? `NOT EXISTS (SELECT 1 FROM public.coop_documents d WHERE d.coop_request_id="CoopRequest".id AND d.document_type='${documentType}')`
       : `EXISTS (SELECT 1 FROM public.coop_documents d WHERE d.coop_request_id="CoopRequest".id AND d.document_type='${documentType}' AND d.status='${query.document_status}')`)
     : null; // Only allowlisted enums are interpolated; search/year/program use bound ORM values.
-  return { predicate, studentWhere: query.program ? { major: query.program } : undefined,
+  return { predicate, requestWhere: query.period === 'legacy' ? { academic_period_id: null } : {}, studentWhere: query.program ? { major: query.program } : undefined,
     period: { model: m.CoopAcademicPeriod, as: 'academicPeriod', attributes: ['id', 'academic_year', 'semester'],
-      ...(query.academic_year ? { required: true, where: { academic_year: Number(query.academic_year) } } : { required: false }) } };
+      ...(query.academic_year || query.semester ? { required: true, where: { ...(query.academic_year && { academic_year: Number(query.academic_year) }), ...(query.semester && { semester: Number(query.semester) }) } } : { required: false }) } };
 }
 async function documentRevisions(m, documents, transaction) {
   if (!documents.length) return [];
@@ -47,6 +49,7 @@ async function readDocumentContent(m, id, type, query = {}, transaction) {
   }
   if (current.status !== 'generated' || !current.rendered_html) fail('เอกสารยังไม่มีฉบับตัวอย่างที่เปิดอ่านได้', 409);
   if (crypto.createHash('sha256').update(current.rendered_html).digest('hex') !== current.content_sha256) fail('ตรวจสอบเนื้อหาเอกสารไม่สำเร็จ', 500);
-  return { html: current.rendered_html, filename: `${type}-${document.id}-v${current.version}.html` };
+  const historical = document.status !== 'generated' || current.version !== document.version;
+  return { html: current.rendered_html, filename: `${historical ? 'historical-' : ''}${type}-${document.id}-v${current.version}.html` };
 }
 module.exports = { documentInclude, documentRevisions, trackingFilters, readDocumentContent };

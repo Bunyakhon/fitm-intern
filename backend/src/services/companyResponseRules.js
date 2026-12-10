@@ -1,8 +1,10 @@
-const { object, WorkflowError } = require('../validators/roleWorkflow.validator');
+const { object, uuid, WorkflowError } = require('../validators/roleWorkflow.validator');
 const ACCEPTED_REQUEST_STATUSES = ['approved', 'document_issued', 'in_progress'];
 function fail(status, code, message) { throw Object.assign(new WorkflowError(message, status), { code }); }
 function responseValues(body, correcting = false, now = Date.now()) {
-  object(body, ['status', 'responded_at', 'note', ...(correcting ? ['version', 'correction_reason'] : [])]);
+  object(body, ['status', 'responded_at', 'note', 'cooperation_document_id', 'cooperation_version', ...(correcting ? ['version', 'correction_reason'] : [])]);
+  uuid(body.cooperation_document_id);
+  if (!Number.isSafeInteger(body.cooperation_version) || body.cooperation_version < 1) fail(400, 'COOPERATION_VERSION_REQUIRED', 'กรุณาเปิดหนังสือขอความอนุเคราะห์ฉบับล่าสุดก่อนบันทึกผลตอบรับ');
   if (!['accepted', 'rejected'].includes(body.status)) fail(400, 'INVALID_COMPANY_RESPONSE_STATUS', 'กรุณาเลือกผลตอบรับหรือปฏิเสธ');
   const stamp = body.responded_at;
   const calendar = typeof stamp === 'string' ? stamp.slice(0, 10) : '';
@@ -25,6 +27,8 @@ function placementEligibility(request, cooperation, response) {
   if (cooperation?.status !== 'generated' || !cooperation.content_sha256 || !cooperation.generated_at) return { available: false, code: 'COOPERATION_LETTER_REQUIRED', message: 'กรุณาสร้างฉบับตัวอย่างหนังสือขอความอนุเคราะห์ให้เสร็จก่อน' };
   if (!response) return { available: false, code: 'COMPANY_RESPONSE_REQUIRED', message: 'กรุณาบันทึกผลตอบกลับจากสถานประกอบการก่อนสร้างหนังสือส่งตัว' };
   if (response.status !== 'accepted') return { available: false, code: 'COMPANY_RESPONSE_REJECTED', message: 'สถานประกอบการปฏิเสธ จึงยังสร้างหนังสือส่งตัวไม่ได้' };
+  if (response.cooperation_document_id !== cooperation.id || response.cooperation_version !== cooperation.version)
+    return { available: false, code: 'COOPERATION_RESPONSE_MISMATCH', message: 'ผลตอบรับอ้างหนังสือขอความอนุเคราะห์คนละฉบับ กรุณายกเลิกหนังสือส่งตัวเดิมถ้ามี แล้วบันทึกผลตอบรับจริงสำหรับฉบับล่าสุดพร้อมเหตุผล' };
   return { available: true, code: 'PLACEMENT_ELIGIBLE', message: 'สถานประกอบการตอบรับแล้ว สามารถจัดทำหนังสือส่งตัวฉบับตัวอย่างได้' };
 }
 module.exports = { responseValues, placementEligibility, fail };

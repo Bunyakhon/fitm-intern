@@ -180,11 +180,11 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
     }));
   }
   async function staffTrackingPage(query) {
-    object(query, ['status', 'search', 'academic_year', 'program', 'document_type', 'document_status', 'metadata', 'offset', 'limit'], { empty: true });
+    object(query, ['status', 'search', 'academic_year', 'semester', 'period', 'program', 'document_type', 'document_status', 'metadata', 'offset', 'limit'], { empty: true });
     if (query.status !== undefined && !REQUEST_STATUSES.includes(query.status)) throw new WorkflowError('สถานะคำร้องไม่ถูกต้อง');
     if (query.metadata !== undefined && query.metadata !== '1') throw new WorkflowError('รูปแบบรายการไม่ถูกต้อง');
     const filters = documentRead.trackingFilters(m, query), pagination = page(query);
-    const requestWhere = query.status ? { status: query.status } : {};
+    const requestWhere = { ...filters.requestWhere, ...(query.status ? { status: query.status } : {}) };
     if (filters.predicate) requestWhere[Op.and] = [filters.predicate];
     if (query.search !== undefined) {
       const pattern = `%${text(query.search, 'search', 100).replace(/[\\%_]/g, '\\$&')}%`;
@@ -207,11 +207,11 @@ function createRoleWorkflowService(m = models, { adminClaims = null } = {}) {
       const [total, pending, cancelled, cooperation, placement, years, programs] = await Promise.all([
         count(), count({ status: { [Op.in]: STAFF_CANCELLABLE_STATUSES } }), count({ status: 'cancelled' }),
         count(generated('cooperation')), count(generated('placement')),
-        m.CoopAcademicPeriod.findAll({ attributes: ['academic_year'], group: ['academic_year'], order: [['academic_year', 'DESC']], transaction }),
+        m.CoopAcademicPeriod.findAll({ attributes: ['academic_year', 'semester'], order: [['academic_year', 'DESC'], ['semester', 'ASC']], transaction }),
         m.Student.findAll({ attributes: ['major'], where: { major: { [Op.ne]: null } }, group: ['major'], order: [['major', 'ASC']], transaction }),
       ]);
       return { rows, total, ...pagination, summary: { total, pending, cancelled, cooperation, placement },
-        filters: { years: years.map(row => row.academic_year), programs: programs.map(row => row.major).filter(Boolean) } };
+        filters: { years: [...new Set(years.map(row => row.academic_year))], periods: years.map(row => ({ academic_year: row.academic_year, semester: row.semester })), programs: programs.map(row => row.major).filter(Boolean) } };
     });
   }
   async function requestDetail(role, actorId, id) {
