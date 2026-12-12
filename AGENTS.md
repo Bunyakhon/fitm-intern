@@ -6,11 +6,27 @@
 
 - ใช้ [Project Skill](.agents/skills/fitm-intern-workflow/SKILL.md) และ [Project Development Standard](docs/architecture/PROJECT_DEVELOPMENT_STANDARD.md). เป้าหมาย Simple, Consistent, Functional, Maintainable. ข้อตกลงใหม่แทนกฎวันที่ 8 พฤศจิกายน 2026 เฉพาะข้อจำกัด Static/Syntax, Schema/Migration และลำดับพัฒนา; ประวัติผลเดิมอยู่ใน Handoff ไม่ใช่ผลตรวจปัจจุบัน.
 - **User-Owned Manual Acceptance:** Codex ตรวจ Source, Static Check และ Syntax Validation เฉพาะไฟล์ที่แก้ได้โดยไม่ขอซ้ำ. Tests/Browser Automation/build/lint/typecheck ทั้งโครงการ/health ต้องได้รับอนุญาตเฉพาะงาน; ไม่รัน Database Mutation Tests บนข้อมูลจริง. Manual Acceptance เป็นหน้าที่ผู้ใช้เสมอ; แยกผล Static/Syntax ออกจาก `Tests: NOT RUN — USER-OWNED TESTING`.
-- **No Questions:** ทำงานอัตโนมัติภายในขอบเขต ไม่ถาม clarification, multiple choice หรือ confirmation สำหรับงานปกติที่อนุญาตแล้ว. อ่าน Source/Documentation และข้อตกลงเดิมก่อน เลือกวิธีรักษาพฤติกรรมเดิม; นโยบายที่ยังไม่ชัดให้บันทึก `Pending Decision` และทำส่วนอิสระต่อ ไม่เดานโยบายมหาวิทยาลัย.
+- **No Questions:** ไม่ถาม interactive questions, clarification choices หรือ confirmation ระหว่างงาน. อ่าน Source/Documentation และข้อตกลงเดิมก่อน; ส่วนที่กำกวมหรือติด Blocker ให้คงไว้ไม่แก้ บันทึกในรายงานสุดท้าย และทำส่วนอิสระที่อยู่ในขอบเขตต่อ ไม่เดานโยบายมหาวิทยาลัยและไม่ข้าม Security/Approval ของเครื่องมือ.
 - **Implementation First:** ทำ Source/Integration ให้ครบ Requirement; แก้ Model/Schema/API/Permission ที่จำเป็นได้ ไม่หยุดเพียงเพราะโครงสร้างเดิมไม่รองรับ. รักษา Architecture ที่ทำงานอยู่ ไม่ Rewrite/Full Audit/refactor นอกขอบเขต ไม่ออกแบบเกิน Requirement. สิทธิ์เครื่องมือและข้อมูลจริงยังต้องรักษา.
 - Workflow: Requirement → Design → Implementation → Activation → Manual Acceptance → Final Fix. ระหว่างรอผู้ใช้ Apply SQL ให้ทำ Source ส่วนอิสระต่อจนเสร็จ; รายงาน Pending Activation ตามจริง ไม่สร้างผลตรวจรับแทนผู้ใช้.
 - ไม่ข้าม Permission/Security Approval ของเครื่องมือ. หากสิทธิ์/เครื่องมือไม่พอ ให้ข้ามเฉพาะขั้นตอนนั้น บันทึกข้อจำกัด/Blocker และทำส่วนที่เหลือต่อ ไม่พยายามข้ามระบบหรือขออนุมัติซ้ำ.
 - อ่านเฉพาะไฟล์ที่เกี่ยวข้อง ไม่ตรวจซ้ำเมื่อมีหลักฐานเพียงพอ ไม่สร้าง Audit Report เพิ่มโดยไม่จำเป็น และสรุปงานสั้นเป็นภาษาไทย.
+
+## Mandatory Workflow — Effective 12 December 2026 (Asia/Bangkok)
+
+ข้อกำหนดนี้แทนแนวทางเดิมเฉพาะเรื่อง Ponytail และการถามระหว่างงาน; คำสั่งและข้อจำกัดอื่นที่ไม่เกี่ยวข้องคงเดิม.
+
+- ห้ามใช้ Ponytail skill.
+- ห้ามถาม interactive questions ระหว่างทำงาน.
+- ห้ามเสนอ interactive clarification choices.
+- ทำงานเฉพาะขอบเขตที่ได้รับอนุมัติ.
+- ทำส่วนอิสระต่อเมื่อสามารถดำเนินการได้.
+- หาก Requirement กำกวมหรือติด Blocker ให้คงส่วนนั้นไว้ไม่แก้ และระบุในรายงานสุดท้าย.
+- ห้ามสร้างหรือเดา Business Requirements ขึ้นเอง.
+- ห้ามข้าม Security Permissions หรือ Approval Mechanisms.
+- รายงานผลเป็นภาษาไทย.
+- เมื่อจบงานให้หยุดรอคำสั่งถัดไปของผู้ใช้.
+- Product Tests เป็นหน้าที่ผู้ใช้ เว้นแต่ได้รับอนุญาตชัดเจนสำหรับงานนั้น.
 
 ## ก่อนเริ่มงาน
 
@@ -80,7 +96,6 @@
 ## Skill Usage Policy
 
 - `$fitm-intern-workflow`: ใช้เป็น Workflow หลักทุกงาน
-- `$ponytail`: ใช้ลด Overengineering, KISS/YAGNI, Minimal Changes และ Reuse Existing Code
 - `$ui-ux-pro-max`: ใช้เฉพาะงานออกแบบ UX/UI, Layout, CSS และ Responsive ที่จำเป็น
 - ไม่โหลด Skill อื่นโดยไม่จำเป็น
 - AGENTS.md, Project Workflow และ Requirement มีความสำคัญเหนือ External Skills

@@ -13,9 +13,8 @@ import { mountStudentProjectLinks } from './studentProjectLinks.js';
 import { supportsStudentDashboard, canUseCoopFeatures, canOpenStudentPanel, applyStudentDashboardAccess } from "./studentDashboardAccess.js";
 import { mountStudentOverview } from "./studentOverview.js";
 import { renderProfileAdvisors } from "./studentProfileAdvisors.js";
-import { mountCoopActivities } from "./coopActivities.js";
-import { mountAnnualSchedule } from './coopAnnualSchedule.js';
-import { getPublicActivitySchedule } from '../api/coopActivities.api.js';
+import { mountAnnualSchedule, mountStudentAnnualCalendar } from './coopAnnualSchedule.js';
+import { getPublicActivitySchedule, getActivitySchedule } from '../api/coopActivities.api.js';
 import { mountStudentGoogleAccount } from "./studentGoogleAccount.js";
 import { renderAccountProfile, accountProfileState } from "./studentAccountOverview.js";
 import { MAX_PERSON_NAME_LENGTH, isThaiPersonName } from "../validators/personName.js";
@@ -2140,7 +2139,14 @@ function activateDashboardPanel(targetId, { recordHistory = true, preserveEvalua
   studentCompanyWorkspace.setActive(targetId === 'panel-job-matching');
   if (targetId === 'panel-activities') {
     if (!studentActivities || !document.getElementById('activityCalendar').activityController) {
-      studentActivities = mountCoopActivities({ document, container: document.getElementById('activityCalendar'), staff: false, storage: { getItem: key => key === 'token' ? getStudentToken() : null } });
+      const token = getStudentToken();
+      studentActivities = mountStudentAnnualCalendar({
+        root: document.getElementById('activityCalendar'),
+        loadPeriod: async () => (await getCoopPrerequisiteCatalog()).data?.period,
+        load: query => getActivitySchedule(query),
+        isLive: () => !!token && getStudentToken() === token && !studentLogoutCompleted,
+        onUnauthorized: () => { if (clearAuthentication({ expectedToken: token })) redirectToLogin(); },
+      });
       return studentActivities.ready.then(() => true);
     }
     return studentActivities.refresh().then(() => true);

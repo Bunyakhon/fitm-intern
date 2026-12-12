@@ -1,0 +1,459 @@
+{
+  "schema_version": 1,
+  "academic_year": 2569,
+  "source": "User supplied text table, 12 December 2026",
+  "image_verified": false,
+  "ready_for_import": false,
+  "expected_activity_count": 19,
+  "expected_presentation_rows": 18,
+  "review_notes": [
+    "ไม่มีไฟล์ภาพต้นฉบับใน attachment จึงยังไม่ยืนยันข้อความ คอลัมน์และ merged cells จากภาพ",
+    "target_group_keys null ต้องยืนยันกลุ่มเป้าหมายจริง ไม่อนุมานจากเซลล์ที่รวม",
+    "column_group_keys null ต้องตรวจจากภาพก่อนยืนยัน spans/แถวร่วม โดยเฉพาะแถว 15 สองกิจกรรมต่างช่วงวัน",
+    "cohort_code เป็นข้อความตามผู้ใช้ ไม่แปลงเป็น cohort_year ของ Database จนยืนยัน",
+    "proposed_category/tone เป็นข้อเสนอจากชื่อกิจกรรมและข้อกำหนดสี ไม่ใช่ผลเทียบภาพ; other ใช้กับรายการที่ไม่มีหลักฐานประเภทเฉพาะ",
+    "วันที่เป็น ค.ศ. ช่วงสิ้นสุด inclusive; import ภายหลังต้องแปลงเป็นเที่ยงคืนวันถัดไป +07:00",
+    "ไม่ใช่ seed หรือ API payload และไม่มีการ import/publish อัตโนมัติ"
+  ],
+  "groups": [
+    {
+      "reference_key": "year4-code66",
+      "display_name": "นักศึกษาปี 4 (รหัส 66)",
+      "year_level": 4,
+      "cohort_code": "66",
+      "cohort_year": null,
+      "header_tone": "yellow"
+    },
+    {
+      "reference_key": "year3-code67",
+      "display_name": "นักศึกษาปี 3 (รหัส 67)",
+      "year_level": 3,
+      "cohort_code": "67",
+      "cohort_year": null,
+      "header_tone": "blue",
+      "source_color": "cyan; mapped to existing blue allowlist"
+    }
+  ],
+  "activities": [
+    {
+      "reference_key": "activity-1",
+      "academic_year": 2569,
+      "source_row": 1,
+      "start_date": "2026-06-08",
+      "end_date_inclusive": "2026-06-15",
+      "is_all_day": true,
+      "title": "นักศึกษาสหกิจศึกษา IT ลงทะเบียนเรียนวิชาเตรียมสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 1,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-2",
+      "academic_year": 2569,
+      "source_row": 2,
+      "start_date": "2026-07-06",
+      "end_date_inclusive": "2026-09-25",
+      "is_all_day": true,
+      "title": "นักศึกษาสหกิจศึกษาหาสถานประกอบการ",
+      "description": "ยื่นขอหนังสือ “ขอความอนุเคราะห์รับนักศึกษาสหกิจศึกษาเข้าปฏิบัติงาน” กับภาควิชาฯ เพื่อส่งไปยังสถานประกอบการภายใน 30 ก.ย. 69\n\nรอ “แบบตอบรับนักศึกษาสหกิจศึกษา” และ “แบบแจ้งตำแหน่งงาน” จากสถานประกอบการ",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 2,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-3",
+      "academic_year": 2569,
+      "source_row": 3,
+      "start_date": "2026-09-09",
+      "end_date_inclusive": "2026-09-09",
+      "is_all_day": true,
+      "title": "แนะแนวนักศึกษาฝึกงาน/สหกิจ",
+      "description": "",
+      "proposed_category": "orientation",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 3,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-4",
+      "academic_year": 2569,
+      "source_row": 4,
+      "start_date": "2026-09-30",
+      "end_date_inclusive": "2026-09-30",
+      "is_all_day": true,
+      "title": "ปฐมนิเทศนักศึกษาสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "orientation",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 4,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-5",
+      "academic_year": 2569,
+      "source_row": 5,
+      "start_date": "2026-09-30",
+      "end_date_inclusive": "2026-10-22",
+      "is_all_day": true,
+      "title": "รับหนังสือขอส่งตัวนักศึกษาสหกิจศึกษาเข้าปฏิบัติงาน",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 5,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-6",
+      "academic_year": 2569,
+      "source_row": 6,
+      "start_date": "2026-10-12",
+      "end_date_inclusive": "2026-10-22",
+      "is_all_day": true,
+      "title": "นักศึกษาสอบปลายภาค 1/69",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 6,
+        "column_group_keys": null,
+        "proposed_tone": "exam",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-7",
+      "academic_year": 2569,
+      "source_row": 7,
+      "start_date": "2026-11-02",
+      "end_date_inclusive": "2027-02-26",
+      "is_all_day": true,
+      "title": "นักศึกษาปี 4 ออกฝึกปฏิบัติสหกิจศึกษา ณ สถานประกอบการ",
+      "description": "17 สัปดาห์/80 วัน/640 ชั่วโมง ลาได้ไม่เกิน 12 วัน",
+      "proposed_category": "other",
+      "target_group_keys": [
+        "year4-code66"
+      ],
+      "presentation": {
+        "row_order": 7,
+        "column_group_keys": null,
+        "proposed_tone": "practice",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-8",
+      "academic_year": 2569,
+      "source_row": 8,
+      "start_date": "2026-11-30",
+      "end_date_inclusive": "2026-12-25",
+      "is_all_day": true,
+      "title": "นักศึกษา IT และ INE ยื่นความจำนงเข้าร่วมโครงการสหกิจ",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 8,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-9",
+      "academic_year": 2569,
+      "source_row": 9,
+      "start_date": "2026-11-09",
+      "end_date_inclusive": "2026-11-20",
+      "is_all_day": true,
+      "title": "ยื่นเสนอหัวข้อโครงงานสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 9,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-10",
+      "academic_year": 2569,
+      "source_row": 10,
+      "start_date": "2026-11-23",
+      "end_date_inclusive": "2026-12-04",
+      "is_all_day": true,
+      "title": "สอบหัวข้อโครงงานสหกิจศึกษา (Online)",
+      "description": "",
+      "proposed_category": "presentation",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 10,
+        "column_group_keys": null,
+        "proposed_tone": "exam",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-11",
+      "academic_year": 2569,
+      "source_row": 11,
+      "start_date": "2026-12-14",
+      "end_date_inclusive": "2027-01-08",
+      "is_all_day": true,
+      "title": "อาจารย์นิเทศงานนักศึกษาสหกิจศึกษาครั้งที่ 1",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 11,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-12",
+      "academic_year": 2569,
+      "source_row": 12,
+      "start_date": "2027-01-15",
+      "end_date_inclusive": "2027-01-15",
+      "is_all_day": true,
+      "title": "ประกาศผลนักศึกษาที่ผ่านการพิจารณาเข้าร่วมโครงการสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 12,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-13",
+      "academic_year": 2569,
+      "source_row": 13,
+      "start_date": "2027-02-08",
+      "end_date_inclusive": "2027-02-26",
+      "is_all_day": true,
+      "title": "อาจารย์นิเทศงานนักศึกษาสหกิจศึกษาครั้งที่ 2",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 13,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-14",
+      "academic_year": 2569,
+      "source_row": 14,
+      "start_date": "2027-02-23",
+      "end_date_inclusive": "2027-03-12",
+      "is_all_day": true,
+      "title": "กิจกรรมโหวต Poster โครงงานสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 14,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-15",
+      "academic_year": 2569,
+      "source_row": 15,
+      "start_date": "2027-03-01",
+      "end_date_inclusive": "2027-03-19",
+      "is_all_day": true,
+      "title": "ยื่นสอบร้อยโครงงานสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 15,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-16",
+      "academic_year": 2569,
+      "source_row": 15,
+      "start_date": "2027-03-15",
+      "end_date_inclusive": "2027-03-26",
+      "is_all_day": true,
+      "title": "นักศึกษาสอบปลายภาค 2/69",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 15,
+        "column_group_keys": null,
+        "proposed_tone": "exam",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-17",
+      "academic_year": 2569,
+      "source_row": 16,
+      "start_date": "2027-03-29",
+      "end_date_inclusive": "2027-04-09",
+      "is_all_day": true,
+      "title": "สอบร้อยโครงงานสหกิจศึกษา",
+      "description": "",
+      "proposed_category": "presentation",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 16,
+        "column_group_keys": null,
+        "proposed_tone": "exam",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-18",
+      "academic_year": 2569,
+      "source_row": 17,
+      "start_date": "2027-04-16",
+      "end_date_inclusive": "2027-04-28",
+      "is_all_day": true,
+      "title": "ส่งเล่มให้ภาควิชาตรวจ",
+      "description": "[[red]]*ต้องส่งเล่มให้ภาคตรวจภายใน 10 วันหลังวันสอบร้อย โดยไม่นับวันหยุดราชการ*[[/red]]",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 17,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "marks"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    },
+    {
+      "reference_key": "activity-19",
+      "academic_year": 2569,
+      "source_row": 18,
+      "start_date": "2027-05-07",
+      "end_date_inclusive": "2027-05-07",
+      "is_all_day": true,
+      "title": "ส่งเล่มฉบับสมบูรณ์พร้อมลายเซ็นคณะกรรมการ",
+      "description": "",
+      "proposed_category": "other",
+      "target_group_keys": null,
+      "presentation": {
+        "row_order": 18,
+        "column_group_keys": null,
+        "proposed_tone": "neutral",
+        "text_format": "plain"
+      },
+      "status": "draft",
+      "show_on_index": false,
+      "location": null,
+      "meeting_url": null
+    }
+  ]
+}

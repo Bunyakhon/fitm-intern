@@ -138,3 +138,44 @@
 }
 .activity-widget .activity-important { color: var(--color-danger); font-weight: 600; }
 .activity-widget .activity-format-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
+
+/* F06 management components only; Student/Public annual widgets retain their own tokens. */
+#activities .activity-widget, .activity-management-dialog {
+  --primary: #174D91; --primary-soft: #E8F0FB; --bg: #F4F6FA;
+  --surface: #FFFFFF; --text: #1E293B; --muted: #64748B; --border: #DBE3ED;
+  --radius-md: 12px; color: var(--text);
+}
+#activities .activity-widget .activity-calendar-card, #activities .activity-widget .activity-filters { border-radius: 12px; background: var(--surface); padding: 20px; }
+#activities .activity-widget #activityYearContext { color: var(--muted); font-size: .875rem; margin-top: 8px; }
+.activity-management-dialog { width: min(1100px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--surface); }
+.activity-management-dialog > header { flex-shrink: 0; padding: 20px 24px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.activity-management-dialog .coop-workspace-modal-body { overflow-y: auto; min-height: 0; padding: 24px; overscroll-behavior: contain; }
+.activity-management-dialog .activity-form { display: block; margin: 0; }
+.activity-management-dialog .activity-editor-section, .activity-management-dialog .activity-batch-row { margin: 0 0 24px; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; }
+.activity-management-dialog :is(legend,summary) { color: var(--primary); font-weight: 600; }
+.activity-management-dialog summary { min-height: 44px; cursor: pointer; }
+.activity-management-dialog .activity-editor-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.activity-management-dialog label { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.activity-management-dialog .activity-form-actions { position: sticky; bottom: -24px; z-index: 2; margin: 0 -24px -24px; padding: 16px 24px; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -4px 12px #1e293b0a; }
+.activity-management-dialog :is(.activity-description-preview,.activity-unsaved-preview) { min-width: 0; padding: 16px; margin-block: 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.activity-management-dialog .activity-group-card { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.activity-management-dialog .activity-group-card[data-header-tone="yellow"] { background: #fff2a6; }
+.activity-management-dialog .activity-group-card[data-header-tone="blue"] { background: #dceefc; }
+.activity-management-dialog .activity-group-card:has(input:checked) { outline: 2px solid var(--primary); outline-offset: -2px; }
+.activity-management-dialog .activity-batch-row > fieldset { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--border); margin-block: 16px; }
+.activity-management-dialog .activity-batch-row > button { margin: 4px; }
+.activity-management-dialog > footer:not(:empty) { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--border); }
+.activity-management-dialog :is(input,select,textarea,button) { min-height: 44px; font: inherit; }
+.activity-management-dialog :is(input,select,textarea,button,a,summary,[tabindex]):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.activity-management-dialog button.teacher-button--primary { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+.activity-management-dialog button.teacher-button--primary:hover:enabled { background: var(--primary-dark); color: #FFFFFF; }
+.activity-management-dialog .activity-batch-rows { min-width: 0; }
+.activity-management-dialog button:disabled { background: var(--color-disabled-surface); border-color: var(--border); color: var(--color-disabled); cursor: not-allowed; }
+@media (max-width: 600px) {
+  .activity-management-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .activity-management-dialog .activity-editor-grid { grid-template-columns: minmax(0,1fr); }
+  .activity-management-dialog > header, .activity-management-dialog .coop-workspace-modal-body, .activity-management-dialog > footer:not(:empty) { padding: 16px; }
+  .activity-management-dialog .activity-editor-section, .activity-management-dialog .activity-batch-row { padding: 12px; }
+  .activity-management-dialog .activity-form-actions { bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px; }
+  .activity-management-dialog .activity-form-actions > button { flex: 1 1 120px; }
+}

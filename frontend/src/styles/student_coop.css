@@ -9,6 +9,50 @@
   --danger-light: var(--color-danger-soft);
 }
 
+/* Student Calendar only: shared Staff/Public annual presentation remains unchanged. */
+#panel-activities {
+  --primary: #174D91;
+  --text: #1E293B;
+  --muted: #64748B;
+  --border: #DBE3ED;
+  min-width: 0;
+  padding: 24px;
+  background: #F4F6FA;
+  color: var(--text);
+}
+#panel-activities .student-calendar-heading { margin-bottom: 20px; }
+#panel-activities .student-calendar-heading h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--primary); font-size: 1.5rem; line-height: 1.5; }
+#panel-activities .student-calendar-heading p { margin: 8px 0 0; color: var(--muted); }
+#panel-activities .student-annual-calendar { min-width: 0; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: #FFFFFF; overflow-wrap: anywhere; }
+#panel-activities .annual-document-heading { padding: 8px 0 20px; }
+#panel-activities .annual-document-heading h2 { color: var(--primary); font-size: 1.25rem; line-height: 1.6; }
+#panel-activities .student-calendar-meta { margin-top: 12px; color: var(--muted); font-size: .875rem; }
+#panel-activities .annual-schedule-scroll { border-color: var(--border); border-radius: 8px; }
+#panel-activities .annual-schedule caption { color: var(--muted); }
+#panel-activities .annual-schedule :is(th,td) { padding: 14px 16px; border-color: var(--border); }
+#panel-activities .annual-schedule thead tr:first-child th { color: #FFFFFF; background: var(--primary); }
+#panel-activities .annual-schedule thead th[data-header-tone="neutral"] { color: var(--primary); background: #EAF1FA; }
+#panel-activities .annual-schedule tbody tr:nth-child(even) > :is(th,td:not([data-tone="exam"]):not([data-tone="practice"]):not(.annual-empty-cell)) { background: #F8FAFC; }
+#panel-activities .student-calendar-empty { text-align: center; color: var(--muted); padding-block: 36px; }
+#panel-activities .student-calendar-empty > i { display: block; margin-bottom: 12px; font-size: 2rem; color: var(--primary); }
+#panel-activities .student-calendar-empty strong { display: block; margin-bottom: 8px; color: var(--text); font-size: 1.125rem; }
+#panel-activities .student-calendar-state { margin: 0 0 16px; color: var(--muted); font-size: .875rem; }
+#panel-activities .student-calendar-detail { margin-top: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 8px; }
+#panel-activities .student-calendar-detail > button { margin-bottom: 16px; }
+#panel-activities .student-calendar-footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: .875rem; text-align: center; }
+#panel-activities button { min-height: 44px; font-family: inherit; }
+#panel-activities :is(button,a,[tabindex]):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+@media (max-width: 768px) {
+  #panel-activities { padding: 16px; }
+  #panel-activities .student-annual-calendar { padding: 20px; }
+  #panel-activities .student-calendar-heading h1 { font-size: 1.25rem; }
+  #panel-activities .annual-schedule :is(th,td) { padding: 12px; }
+}
+@media (max-width: 390px) {
+  #panel-activities { padding: 8px; }
+  #panel-activities .student-calendar-heading h1 { gap: 8px; }
+}
+
 #panel-google-account { max-width: 1200px; margin-inline: auto; }
 #panel-google-account .account-management-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 22px; align-items: start; }
 #panel-google-account .section-card { min-width: 0; margin-top: 0; padding: 24px; overflow-wrap: anywhere; }
